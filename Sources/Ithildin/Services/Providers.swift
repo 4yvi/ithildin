@@ -12,6 +12,12 @@ import SyncCore
 @MainActor
 protocol Provider: AnyObject {
     var onChange: () -> Void { get set }
+    /// False while there is no service behind it. The settings show its buttons switched off and say why.
+    var isReady: Bool { get }
+}
+
+extension Provider {
+    var isReady: Bool { true }
 }
 
 @MainActor
@@ -20,6 +26,15 @@ protocol ClaudeProviding: Provider {
     var hookStatus: HookStatus { get }
     func answer(_ decision: PermissionDecision, session: String)
     func openHost(session: String)
+    /// Adds the hooks to the settings of Claude Code. Returns the copy of the file as it was before, if one was made.
+    func connect() throws -> URL?
+    func disconnect() throws -> URL?
+}
+
+/// A calendar to choose from.
+struct CalendarChoice: Equatable, Identifiable {
+    var id: String
+    var title: String
 }
 
 @MainActor
@@ -28,6 +43,15 @@ protocol CalendarProviding: Provider {
     /// 0 is today. In any order, without events that last all day.
     func events(dayOffset: Int) -> [DayEvent]
     func requestAccess()
+    /// What may be chosen as the calendar of this kind.
+    func choices(for source: DayEvent.Source) -> [CalendarChoice]
+}
+
+/// Another program that does the work of a part. Until the owner takes over, the part keeps still.
+struct Takeover: Equatable {
+    var app: String
+    /// It has to quit first.
+    var isRunning: Bool
 }
 
 @MainActor
@@ -42,8 +66,19 @@ protocol RecorderProviding: Provider {
     func declineOffer()
     func keepRecording()
     func openSummary(_ id: String)
+    func openTranscript(_ id: String)
+    /// Transcribes a recording that has no transcript yet.
+    func transcribe(_ id: String)
     /// The summary is not wanted now.
     func putSummaryOff()
+    /// The microphone and the sound of the calls.
+    var soundAccess: AccessState { get }
+    func requestSoundAccess()
+    /// Where the recordings lie while the owner has not chosen a place.
+    var usualFolder: String { get }
+    /// Nil once it is done, or when there is nothing to take over.
+    var recorderTakeover: Takeover? { get }
+    func takeOverRecording()
 }
 
 @MainActor
@@ -51,15 +86,28 @@ protocol SyncProviding: Provider {
     var state: SyncState { get }
     /// What the last pass has changed.
     var lastReport: SyncReport? { get }
+    /// What the last dry run would have changed.
+    var dryRunReport: SyncReport? { get }
+    /// How many events `removeAllMirrors` would remove.
+    var mirroredCount: Int { get }
     var personalName: String { get }
     var workName: String { get }
     func syncNow(dryRun: Bool)
     func removeAllMirrors()
+    /// Nil once it is done, or when there is nothing to take over.
+    var syncTakeover: Takeover? { get }
+    func takeOverSync()
 }
 
 @MainActor
 protocol CountryProviding: Provider {
     var state: CountryState { get }
+}
+
+/// Starting together with the Mac.
+@MainActor
+protocol LoginProviding: Provider {
+    func setLaunchesAtLogin(_ isOn: Bool)
 }
 
 /// Which states are on, the newest first. The real one works them out of the other providers.
@@ -83,6 +131,9 @@ struct Services {
     var recorder: any RecorderProviding
     var sync: any SyncProviding
     var country: any CountryProviding
+    var login: any LoginProviding
+    /// Everything is made up.
+    var isDemo = false
 
-    var all: [any Provider] { [states, claude, calendar, recorder, sync, country] }
+    var all: [any Provider] { [states, claude, calendar, recorder, sync, country, login] }
 }

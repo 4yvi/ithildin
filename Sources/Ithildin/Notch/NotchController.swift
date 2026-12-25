@@ -9,6 +9,8 @@ final class NotchController {
     var settings: Settings {
         didSet {
             if settings == oldValue { return }
+            if settings.zoom != oldValue.zoom { buildStage() }
+            if settings.language != oldValue.language { stage?.islandWindow.island.menu = makeMenu() }
             // Some states may be hidden or shown by it.
             perform(machine.handle(.activity(states, byUser: false), settings: settings))
             refresh()
@@ -31,6 +33,7 @@ final class NotchController {
 
     var presentation: Presentation { machine.presentation }
     var visible: [StateID] { machine.visible }
+    var main: StateID { machine.main }
 
     let tracker: ScreenTracker
     private let panel: any IslandPanel
@@ -45,6 +48,7 @@ final class NotchController {
     private var clockwork: Timer?
     private var settle: Task<Void, Never>?
     private var outsideClicks: Any?
+    private var hint: Task<Void, Never>?
 
     /// Everything that belongs to one screen.
     private struct Stage {
@@ -98,9 +102,41 @@ final class NotchController {
         stage?.clock.isRunning = !tracker.isAsleep
     }
 
+    /// One flash of an effect that is being tried in the settings, instead of all the others.
+    func flash(_ effect: BurstEffect, colors: [RGBA]) {
+        if presentation.mode != .shut { send(.present(.shut)) }
+        queue.removeAll()
+        if reduceMotion { return }
+        queue.fire(count: 1, effect: effect, colors: colors, nowMs: FrameClock.nowMs)
+        stage?.clock.isRunning = !tracker.isAsleep
+    }
+
+    func endFlash() {
+        hint?.cancel()
+        send(.showHint(false))
+        queue.removeAll()
+        refresh()
+    }
+
+    /// Answers for a moment as if the pointer were on the notch.
+    func showHint() {
+        hint?.cancel()
+        send(.showHint(true))
+        hint = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.8))
+            if !Task.isCancelled { self?.send(.showHint(false)) }
+        }
+    }
+
     /// A click inside the panel keeps it open and may change its size.
     func panelInteraction() {
         send(.panelInteraction)
+        refresh()
+    }
+
+    /// The same state has news of its own: another session asks while the first one is still waiting.
+    func repeated(_ state: StateID) {
+        perform(machine.handle(.repeated(state), settings: settings))
         refresh()
     }
 
@@ -149,7 +185,7 @@ final class NotchController {
     // MARK: - Windows
 
     private func screenChanged() {
-        if tracker.metrics != stage?.metrics { buildStage() }
+        if tracker.metrics?.zoomed(settings.zoom) != stage?.metrics { buildStage() }
         refresh()
     }
 
@@ -181,12 +217,13 @@ final class NotchController {
         timers.values.forEach { $0.cancel() }
         timers = [:]
         scheduleClockwork()
-        guard let metrics = tracker.metrics else { return }
-        let bar = BarView(barHeight: metrics.barHeight, scale: metrics.scale, reduceMotion: reduceMotion)
+        guard let metrics = tracker.metrics?.zoomed(settings.zoom) else { return }
+        let bar = BarView(barHeight: metrics.barHeight, scale: metrics.pictureScale, reduceMotion: reduceMotion)
         let lightWindow = LightWindow(metrics: metrics)
         let islandWindow = IslandWindow(metrics: metrics, bar: bar, panel: panel)
         islandWindow.island.onPointer = { [weak self] in self?.pointerChanged($0) }
         islandWindow.island.menu = makeMenu()
+        bar.onPress = { [weak self] in self?.send(.barClicked) }
         islandWindow.onEscape = { [weak self] in self?.send(.escape) }
         islandWindow.onFocusLost = { [weak self] in self?.send(.focusLost) }
         let clock = FrameClock(view: lightWindow.light)
@@ -214,6 +251,7 @@ final class NotchController {
         guard let stage else { return }
         let presentation = presentation, visible = visible, metrics = stage.metrics, isOpen = presentation.mode != .shut
         stage.bar.show(isHidden ? .empty : Ordering.bar(visible, content: content))
+        stage.bar.describe(visible.map(content), isOpen: isOpen, lang: settings.language)
 
         let side = stage.bar.sideWidth
         let width = SizeRules.openWidth(
@@ -249,9 +287,8 @@ final class NotchController {
         settle?.cancel()
         settle = nil
         let target = stage.animator.target, window = stage.islandWindow, isOpen = stage.isOpen
-        // What was the panel a moment ago belongs to the windows under it from now on.
-        window.ignoresMouseEvents = wasOpen && !isOpen
-        let grows = target.width >= window.frame.width && target.height >= window.frame.height
+        window.passClicks(wasOpen: wasOpen, isOpen: isOpen)
+        let fitted = window.fittedSize, grows = target.width >= fitted.width && target.height >= fitted.height
         if grows || window.frame.isEmpty || reduceMotion {
             window.fit(target)
             window.ignoresMouseEvents = false
@@ -259,7 +296,7 @@ final class NotchController {
             return
         }
         window.fit(IslandSize(
-            width: max(target.width, window.frame.width), height: max(target.height, window.frame.height),
+            width: max(target.width, fitted.width), height: max(target.height, fitted.height),
             barWidth: target.barWidth, barScale: target.barScale
         ))
         settle = Task { [weak self] in
@@ -309,15 +346,19 @@ final class NotchController {
         if clockwork?.timeInterval == pace { return }
         clockwork?.invalidate()
         clockwork = pace.map { pace in
-            // Whole minutes change on the minute.
-            let first = pace == 60 ? 60 - Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 60) + 0.1 : pace
-            let timer = Timer(fire: Date().addingTimeInterval(first), interval: pace, repeats: true) { [weak self] _ in
+            let timer = Timer(fire: Self.nextBeat(of: pace, after: Date()), interval: pace, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.timePassed() }
             }
             timer.tolerance = pace == 60 ? 1 : 0.05
             RunLoop.main.add(timer, forMode: .common)
             return timer
         }
+    }
+
+    /// Whole seconds change on the second and whole minutes on the minute, a little later to be surely over it.
+    static func nextBeat(of pace: Double, after now: Date) -> Date {
+        let late = pace == 60 ? 0.1 : 0.01, time = now.timeIntervalSince1970
+        return Date(timeIntervalSince1970: ((time - late) / pace).rounded(.down) * pace + pace + late)
     }
 
     private func timePassed() {

@@ -71,3 +71,33 @@ private let events = [event("b", 795, 825), event("a", 750, 810), event("c", 900
     #expect(find(notes: "https://zoom.us.evil.example/j/1 https://notzoom.us/j/1 https://support.zoom.us/hc/en") == nil)
     #expect(find(url: "ftp://zoom.us/j/1") == nil)
 }
+
+/// In Amsterdam the clocks go from 3:00 back to 2:00 on 2030-10-27, and from 2:00 on to 3:00 on 2030-03-31.
+@Test func countsMeetingsOnTheDaysTheClocksChange() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "Europe/Amsterdam"))
+    var utc = calendar
+    utc.timeZone = try #require(TimeZone(identifier: "UTC"))
+    func cut(_ month: Int, _ day: Int, _ from: (Int, Int), _ to: (Int, Int)) throws -> DayEvent? {
+        func date(_ time: (Int, Int)) throws -> Date {
+            try #require(utc.date(from: DateComponents(year: 2030, month: month, day: day, hour: time.0, minute: time.1)))
+        }
+        return DayEvent(id: "x", title: "x", from: try date(from), to: try date(to), on: try date((12, 0)), calendar: calendar, source: .work)
+    }
+    // From 2:30 to 2:30 an hour later.
+    let back = try #require(try cut(10, 27, (0, 30), (1, 30)))
+    #expect(back.start == 150 && back.end == 210)
+    // From 2:45 to 2:15.
+    let short = try #require(try cut(10, 27, (0, 45), (1, 15)))
+    #expect(short.start == 165 && short.end == 195)
+    // From 1:30 to 3:30, though it takes an hour.
+    let on = try #require(try cut(3, 31, (0, 30), (1, 30)))
+    #expect(on.start == 90 && on.end == 210)
+}
+
+@Test func aMeetingWithoutALengthIsOnForAMinute() {
+    let moment = event("m", 600, 600)
+    #expect(DaySchedule(events: [moment], now: 599).phase(of: moment) == .ahead)
+    #expect(DaySchedule(events: [moment], now: 600).current == moment)
+    #expect(DaySchedule(events: [moment], now: 601).phase(of: moment) == .past)
+}

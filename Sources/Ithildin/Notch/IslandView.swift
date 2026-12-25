@@ -13,6 +13,9 @@ final class IslandView: NSView {
 
     var onPointer: (Pointer) -> Void = { _ in }
 
+    /// Everything lies in it, in points of the notch.
+    private let stage = FlippedView()
+    private let zoom: Double
     private let clip = FlippedView(), bar: BarView, panel: any IslandPanel
     private var isInside = false
     private var isOpen = false
@@ -29,7 +32,8 @@ final class IslandView: NSView {
         override var isFlipped: Bool { true }
     }
 
-    init(bar: BarView, panel: any IslandPanel) {
+    init(bar: BarView, panel: any IslandPanel, zoom: Double = 1) {
+        self.zoom = zoom
         self.bar = bar
         self.panel = panel
         super.init(frame: .zero)
@@ -44,7 +48,8 @@ final class IslandView: NSView {
         panel.view.isHidden = true
         clip.addSubview(panel.view)
         clip.addSubview(bar)
-        addSubview(clip)
+        stage.addSubview(clip)
+        addSubview(stage)
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.activeAlways, .mouseEnteredAndExited, .mouseMoved, .inVisibleRect], owner: self
         ))
@@ -54,15 +59,22 @@ final class IslandView: NSView {
     required init?(coder: NSCoder) { nil }
 
     override var isFlipped: Bool { true }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        stage.frame = bounds
+        if zoom != 1 { stage.setBoundsSize(CGSize(width: bounds.width / zoom, height: bounds.height / zoom)) }
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     /// Lays everything out for one tick of the animation. `panelSize` is final from the first tick.
     func arrange(_ size: IslandSize, panelSize: CGSize, barHeight: Double, radius: Double) {
-        let arrangement = Arrangement(size: size, panelSize: panelSize, bounds: bounds.size, isOpen: isOpen)
+        let arrangement = Arrangement(size: size, panelSize: panelSize, bounds: stage.bounds.size, isOpen: isOpen)
         if arrangement == arranged { return }
         arranged = arrangement
         self.barHeight = barHeight
-        clip.frame = CGRect(x: (bounds.width - size.width) / 2, y: 0, width: size.width, height: size.height)
+        clip.frame = CGRect(x: (stage.bounds.width - size.width) / 2, y: 0, width: size.width, height: size.height)
         clip.layer?.cornerRadius = radius
         bar.frame = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         bar.arrange(viewWidth: size.width, barWidth: size.barWidth, scale: size.barScale)
@@ -111,7 +123,7 @@ final class IslandView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
+        let point = stage.convert(event.locationInWindow, from: nil)
         if contains(point) && (!isOpen || point.y <= barHeight) { onPointer(.clickedBar) }
     }
 
@@ -129,7 +141,7 @@ final class IslandView: NSView {
     }
 
     private func update(_ location: CGPoint) {
-        let point = convert(location, from: nil), inside = contains(point)
+        let point = stage.convert(location, from: nil), inside = contains(point)
         if inside != isInside {
             isInside = inside
             onPointer(inside ? .entered : .exited)

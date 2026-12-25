@@ -77,8 +77,12 @@ struct DayView: View {
             HStack(spacing: 11) {
                 Line(Phrase.noCalendarAccess(lang), limit: 2).foregroundStyle(Ink.dim)
                 Spacer(minLength: 0)
-                Button(Phrase.allowAccess(lang)) { actions.perform(.askForCalendarAccess) }
-                    .buttonStyle(PanelButtonStyle(fill: Color(Palette.blue), isSmall: true))
+                if day.canAsk {
+                    Button(Phrase.allowAccess(lang)) { actions.perform(.askForCalendarAccess) }
+                        .buttonStyle(PanelButtonStyle(fill: Color(Palette.blue), isSmall: true))
+                } else {
+                    Line(Phrase.notYet(lang)).foregroundStyle(Ink.faint).fixedSize()
+                }
             }
             .padding(.vertical, 6)
         } else if day.schedule.events.isEmpty {

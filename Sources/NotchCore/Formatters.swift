@@ -28,6 +28,11 @@ public struct Formatters: Equatable, Sendable {
         return total % 60 == 0 ? hours : hours + " " + minutes(total % 60)
     }
 
+    /// "30 days"
+    public func days(_ count: Int) -> String {
+        "\(count) " + pick(count == 1 ? "day" : "days", Self.plural(count, "день", "дня", "дней"))
+    }
+
     public func starts(in minutes: Int) -> String { pick("in ", "через ") + duration(minutes) }
 
     /// The same at the beginning of a line.
@@ -88,6 +93,37 @@ public struct Formatters: Equatable, Sendable {
         (previous.map { pick("Was: ", "Было: ") + country($0) + ". " } ?? "") + pick("Address ", "Адрес ") + address
     }
 
+    /// "Dry run: 3 to add, 1 to remove. Nothing was changed."
+    public func dryRun(added: Int, changed: Int, removed: Int) -> String {
+        var parts: [String] = []
+        if added > 0 { parts.append(pick("\(added) to add", "добавить \(added)")) }
+        if changed > 0 { parts.append(pick("\(changed) to change", "изменить \(changed)")) }
+        if removed > 0 { parts.append(pick("\(removed) to remove", "удалить \(removed)")) }
+        if parts.isEmpty { return pick("Dry run: the calendars agree already.", "Пробный прогон: календари уже совпадают.") }
+        return pick("Dry run: ", "Пробный прогон: ") + parts.joined(separator: ", ") + pick(". Nothing was changed.", ". Ничего не изменено.")
+    }
+
+    public func removal(of count: Int) -> String {
+        let events = Self.plural(count, "перенесённое событие", "перенесённых события", "перенесённых событий")
+        let verb = Self.plural(count, "Удалится", "Удалятся", "Удалятся")
+        return pick(
+            "This removes \(count) mirrored event\(count == 1 ? "" : "s"). Your own events stay.",
+            "\(verb) \(count) \(events). Свои события останутся."
+        )
+    }
+
+    /// Which program still does the work of a part.
+    public func stillDoneBy(_ app: String) -> String { pick("\(app) still does this", "Этим ещё занимается \(app)") }
+
+    public func quitFirst(_ app: String) -> String { pick("Quit \(app) first, then take over", "Сначала заверши \(app), потом можно перенять") }
+
+    /// "today 10:00, 30 min", "December 23 12:10, 8 min"
+    public func recorded(_ start: Date, minutes: Int, now: Date, calendar: Calendar) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: now)).day ?? 0
+        let day = days == 0 ? Phrase.todaySmall(lang) : days == 1 ? Phrase.yesterday(lang) : longDay(start, calendar: calendar)
+        return "\(day) \(clock(DayMinute.of(start, calendar: calendar))), \(duration(minutes))"
+    }
+
     public func more(_ count: Int) -> String { pick("\(count) more", "ещё \(count)") }
 
     // MARK: - Days
@@ -114,5 +150,11 @@ public struct Formatters: Equatable, Sendable {
         let tens = count % 100, units = count % 10
         if (11...14).contains(tens) { return many }
         return units == 1 ? one : (2...4).contains(units) ? few : many
+    }
+}
+
+private enum DayMinute {
+    static func of(_ date: Date, calendar: Calendar) -> Int {
+        calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date)
     }
 }

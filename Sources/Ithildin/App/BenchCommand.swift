@@ -36,7 +36,7 @@ enum BenchCommand {
         Case(name: "work \($0.rawValue)", states: [.work], work: $0, limit: 3)
     }
 
-    static func run(_ controller: NotchController, world: DemoWorld, isAboutWork: Bool) async -> Bool {
+    static func run(_ controller: NotchController, world: DemoWorld, settings: SettingsWindowController, isAboutWork: Bool) async -> Bool {
         #if DEBUG
         print("This is a debug build, its numbers mean nothing. Use: swift build -c release")
         return false
@@ -94,8 +94,32 @@ enum BenchCommand {
             print(String(format: "all bursts together: %d frames, %.1f%% missed  %@", burstFrames, lost, lost < 2 ? "ok" : "misses frames"))
             isGood = isGood && lost < 2
         }
+        if !isAboutWork { isGood = await measure(settings, controller) && isGood }
         return isGood
         #endif
+    }
+
+    /// The previews of the settings move while the window is open. A closed window costs nothing.
+    private static func measure(_ settings: SettingsWindowController, _ controller: NotchController) async -> Bool {
+        var isGood = true
+        controller.set([.idle], mode: .shut)
+        for isOpen in [true, false] {
+            if isOpen { settings.show(.effects) } else { settings.window?.close() }
+            try? await Task.sleep(for: .seconds(1))
+            controller.clock?.resetCounters()
+            controller.film?.resetCounters()
+            let before = settings.clock.ticks, cpu = cpuSeconds(), start = CACurrentMediaTime()
+            try? await Task.sleep(for: .seconds(isOpen ? 4 : 10))
+            let share = (cpuSeconds() - cpu) / (CACurrentMediaTime() - start) * 100, previews = settings.clock.ticks - before
+            let ticks = previews + (controller.clock?.ticks ?? 0) + (controller.film?.frames ?? 0)
+            let isFine = isOpen ? previews > 0 : ticks == 0 && share < 0.5 && settings.window == nil
+            isGood = isGood && isFine
+            print(String(
+                format: "%@ %6.2f %6d  %@", (isOpen ? "settings, open" : "settings, closed").padding(toLength: 19, withPad: " ", startingAt: 0),
+                share, ticks, isFine ? "ok" : isOpen ? "does not move" : "moves at rest"
+            ))
+        }
+        return isGood
     }
 
     private static func percent(_ missed: Int, of shown: Int) -> Double { Double(missed) / Double(max(1, shown + missed)) * 100 }

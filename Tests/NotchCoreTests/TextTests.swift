@@ -66,3 +66,18 @@ import Testing
     summary.update(active: [.ready], isOpen: false, now: at(40))
     #expect(summary.nextDeadline == at(100))
 }
+
+@Test func wordsOfTheSettings() throws {
+    let en = Formatters(.en), ru = Formatters(.ru)
+    #expect([1, 7, 90].map(en.days) == ["1 day", "7 days", "90 days"])
+    #expect([1, 2, 5, 11, 21].map(ru.days) == ["1 день", "2 дня", "5 дней", "11 дней", "21 день"])
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+    func day(_ day: Int, _ hour: Int) throws -> Date {
+        try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour)))
+    }
+    let now = try day(25, 13)
+    #expect(try en.recorded(day(25, 10), minutes: 30, now: now, calendar: calendar) == "today 10:00, 30 min")
+    #expect(try ru.recorded(day(24, 16), minutes: 42, now: now, calendar: calendar) == "вчера 16:00, 42 мин")
+    #expect(try ru.recorded(day(23, 12), minutes: 8, now: now, calendar: calendar) == "23 декабря 12:00, 8 мин")
+}

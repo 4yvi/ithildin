@@ -90,6 +90,19 @@ public struct Settings: Codable, Equatable, Sendable {
     public static let glowRange = 0.0...140
     public static let speedRange = 50.0...180
 
+    /// Changes the language, and with it the title of the blocks unless it has been written by hand: coworkers read it.
+    public mutating func speak(_ new: Lang) {
+        if blockTitle == Phrase.busy(language) { blockTitle = Phrase.busy(new) }
+        language = new
+    }
+
+    /// Everything as it was at the first start. The calendars stay chosen: they are not a matter of taste.
+    public mutating func reset() {
+        let (personal, work) = (personalCalendarID, workCalendarID)
+        self = Settings()
+        (personalCalendarID, workCalendarID) = (personal, work)
+    }
+
     /// The flash for a part, or for everything when it has none of its own.
     public func burst(for part: Part?) -> BurstEffect {
         if picksRandomBurst { return BurstEffect.allCases.randomElement() ?? burst }

@@ -47,6 +47,8 @@ struct PanelState: Equatable {
         var selected: String?
         var style: CalendarStyle
         var access: AccessState
+        /// Whether asking for the access leads anywhere.
+        var canAsk: Bool
         /// Recordings with a summary, by event.
         var summaries: [String: String]
     }
@@ -90,8 +92,8 @@ extension ContentBuilder {
                 progress: id == .idle ? nil : session.steps.map { Double($0.done) / Double(max(1, $0.total)) }, content: content(of: id)
             )
         }
-        state.country = settings.enabledParts.contains(.flag) ? country : nil
-        state.sync = settings.enabledParts.contains(.mirror) ? sync : nil
+        state.country = settings.enabledParts.contains(.flag) && services.country.isReady ? country : nil
+        state.sync = settings.enabledParts.contains(.mirror) && services.sync.isReady ? sync : nil
         return state
     }
 
@@ -111,6 +113,7 @@ extension ContentBuilder {
         return PanelState.Day(
             offset: shown.id, title: shown.id > 1 ? texts.longDay(date(shown.id), calendar: calendar) : shown.title, tabs: tabs,
             schedule: schedule(dayOffset: shown.id), selected: selected, style: settings.calendarStyle, access: services.calendar.access,
+            canAsk: services.calendar.isReady,
             summaries: Dictionary(ready.compactMap { row in row.eventID.map { ($0, row.id) } }, uniquingKeysWith: { first, _ in first })
         )
     }

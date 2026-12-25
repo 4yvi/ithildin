@@ -26,7 +26,8 @@ final class PanelHost: IslandPanel {
 
     private let model: IslandModel
     private let hosting: PanelHostingView
-    private let strip = StripModel(), scroll = PanelScroll()
+    let strip = StripModel()
+    private let scroll = PanelScroll()
     private var state = PanelState()
     private(set) var dayOffset: Int
     private(set) var selected: String?
@@ -52,6 +53,12 @@ final class PanelHost: IslandPanel {
         }
     }
 
+    /// Which meeting the panel opens on the next time.
+    func look(at event: String?) {
+        dayOffset = 0
+        selected = event
+    }
+
     func update(_ presentation: Presentation, visible: [StateID]) {
         if presentation.mode == .shut && state.mode != .shut {
             // The next time it opens on today again. The picture stays while it fades away.
@@ -67,14 +74,17 @@ final class PanelHost: IslandPanel {
         if new == state { return }
         let isNewChoice = new.day?.selected != state.day?.selected
         state = new
-        if let day = new.day { strip.prepare(day, viewport: 590, reveals: isNewChoice, isAnimated: view.window != nil) }
+        // The first time the width comes a moment later.
+        if let day = new.day, shownWidth > 0 {
+            strip.prepare(day, viewport: shownWidth, reveals: isNewChoice, isAnimated: view.window != nil)
+        }
         render()
     }
 
     func height(mode: NotchMode, width: Double, limit: Double) -> Double {
         if width != shownWidth {
             shownWidth = width
-            if let day = state.day { strip.prepare(day, viewport: width, reveals: false, isAnimated: false) }
+            if let day = state.day { strip.prepare(day, viewport: width, reveals: day.selected != nil, isAnimated: false) }
             render()
         }
         let content = hosting.fittingSize.height.rounded(.up)
@@ -88,6 +98,7 @@ final class PanelHost: IslandPanel {
         if state.mode == .shut || shownWidth == 0 { return }
         hosting.rootView = AnyView(
             ScrolledPanel(content: PanelRoot(state: state, width: shownWidth)).environment(actions).environment(strip).environment(scroll)
+                .environment(\.displayScale, hosting.pixelsPerPoint)
         )
     }
 }
@@ -117,6 +128,27 @@ final class PanelHostingView: NSHostingView<AnyView> {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+
+    /// The notch may be larger than on the screen: its letters are drawn for that, not stretched.
+    var pixelsPerPoint: Double { window == nil ? 2 : convertToBacking(CGSize(width: 1, height: 1)).width }
+
+    /// SwiftUI draws text for the scale of the screen and does not see that it is magnified after that.
+    override func layout() {
+        super.layout()
+        let scale = pixelsPerPoint
+        if let layer, let window, scale != Double(window.backingScaleFactor) { sharpen(layer, scale) }
+    }
+
+    private func sharpen(_ layer: CALayer, _ scale: Double) {
+        for child in layer.sublayers ?? [] {
+            // Only the letters: pictures and plain shapes have nothing to draw again.
+            if String(describing: type(of: child)) == "CGDrawingLayer" && child.contentsScale < scale {
+                child.contentsScale = scale
+                child.setNeedsDisplay()
+            }
+            sharpen(child, scale)
+        }
+    }
 
     /// The first click already counts, even while another program has the keyboard.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

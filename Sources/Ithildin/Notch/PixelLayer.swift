@@ -167,7 +167,7 @@ struct PixelView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: View, context: Context) {
-        var key = PixelImages.Key(size: size, color: color, scale: Double(view.window?.backingScaleFactor ?? 2))
+        var key = PixelImages.Key(size: size, color: color, scale: context.environment.displayScale)
         switch content {
         case .art(let art, let mode):
             key.art = art

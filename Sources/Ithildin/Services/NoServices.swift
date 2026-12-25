@@ -1,0 +1,85 @@
+import CalendarCore
+import ClaudeCore
+import CountryCore
+import Foundation
+import NotchCore
+import RecorderCore
+import SyncCore
+
+/// Stands in for the services that are not written yet: knows nothing, does nothing and says so.
+@MainActor
+final class NoServices {
+    var onChange: () -> Void = {}
+    let isReady = false
+
+    private final class Country: CountryProviding {
+        var onChange: () -> Void = {}
+        let isReady = false
+        let state = CountryState.unknown
+    }
+
+    static func make() -> Services {
+        let none = NoServices()
+        return Services(states: none, claude: none, calendar: none, recorder: none, sync: none, country: Country(), login: none)
+    }
+}
+
+extension NoServices: StateProviding {
+    var active: [StateID] { [.idle] }
+    var now: Date { Date() }
+    var calendar: Calendar { .current }
+    func secondPassed() {}
+    func open(_ link: URL) {}
+}
+
+extension NoServices: ClaudeProviding {
+    var sessions: [ClaudeSession] { [] }
+    var hookStatus: HookStatus { .notInstalled }
+    func answer(_ decision: PermissionDecision, session: String) {}
+    func openHost(session: String) {}
+    func connect() throws -> URL? { nil }
+    func disconnect() throws -> URL? { nil }
+}
+
+extension NoServices: CalendarProviding {
+    var access: AccessState { .unknown }
+    func events(dayOffset: Int) -> [DayEvent] { [] }
+    func requestAccess() {}
+    func choices(for source: DayEvent.Source) -> [CalendarChoice] { [] }
+}
+
+extension NoServices: RecorderProviding {
+    var phase: RecorderPhase { .idle }
+    var eventID: String? { nil }
+    var recent: [RecordingRow] { [] }
+    func start() {}
+    func stop() {}
+    func declineOffer() {}
+    func keepRecording() {}
+    func openSummary(_ id: String) {}
+    func openTranscript(_ id: String) {}
+    func transcribe(_ id: String) {}
+    func putSummaryOff() {}
+    var soundAccess: AccessState { .unknown }
+    func requestSoundAccess() {}
+    var usualFolder: String { NSHomeDirectory() + "/Movies/MeetingReporter" }
+    var recorderTakeover: Takeover? { nil }
+    func takeOverRecording() {}
+}
+
+extension NoServices: SyncProviding {
+    var state: SyncState { .notConfigured }
+    var lastReport: SyncReport? { nil }
+    var dryRunReport: SyncReport? { nil }
+    var mirroredCount: Int { 0 }
+    var personalName: String { "" }
+    var workName: String { "" }
+    func syncNow(dryRun: Bool) {}
+    func removeAllMirrors() {}
+    var syncTakeover: Takeover? { nil }
+    func takeOverSync() {}
+}
+
+extension NoServices: LoginProviding {
+    func setLaunchesAtLogin(_ isOn: Bool) {}
+}

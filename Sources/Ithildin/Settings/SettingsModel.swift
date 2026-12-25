@@ -1,0 +1,373 @@
+import AppKit
+import CalendarCore
+import ClaudeCore
+import CountryCore
+import IthildinKit
+import LightCore
+import NotchCore
+import PixelCore
+import RecorderCore
+import SyncCore
+
+/// The pages of the settings. The names are those of the mock-up, `--settings` takes them.
+enum SettingsSection: String, CaseIterable, Sendable {
+    case general = "gen", notch, effects = "fx", calendar = "cal", recorder = "meet", sync = "mirror", country = "flag", claude
+
+    var title: Phrase {
+        switch self {
+        case .general: .general
+        case .notch: .notch
+        case .effects: .effects
+        case .calendar: .calendar
+        case .recorder: .meetingRecorder
+        case .sync: .calendarSync
+        case .country: .country
+        case .claude: .claudeCode
+        }
+    }
+
+    var icon: SettingsIcon {
+        switch self {
+        case .general: .gear
+        case .notch: .notch
+        case .effects: .spark
+        case .calendar: .calendar
+        case .recorder: .microphone
+        case .sync: .sync
+        case .country: .globe
+        case .claude: .terminal
+        }
+    }
+}
+
+/// What the page of effects is about.
+enum EffectTab: Hashable, CaseIterable, Sendable {
+    case all
+    case part(Part)
+    case work
+
+    static let allCases: [EffectTab] = [.all] + Part.allCases.map(EffectTab.part) + [.work]
+
+    var name: String {
+        switch self {
+        case .all: "all"
+        case .part(let part): part.rawValue
+        case .work: "work"
+        }
+    }
+
+    var title: Phrase {
+        switch self {
+        case .all: .allEvents
+        case .part(.claude): .claudeCode
+        case .part(.cal): .calendar
+        case .part(.meet): .recordingPart
+        case .part(.mirror): .calendarSync
+        case .part(.flag): .country
+        case .work: .whileWorking
+        }
+    }
+
+    var icon: SettingsIcon {
+        switch self {
+        case .all: .spark
+        case .part(.claude): .terminal
+        case .part(.cal): .calendar
+        case .part(.meet): .microphone
+        case .part(.mirror): .sync
+        case .part(.flag): .globe
+        case .work: .progress
+        }
+    }
+}
+
+/// The state of the window and everything its controls do.
+@MainActor @Observable
+final class SettingsModel {
+    /// What the services say, as plain values: the pages are drawn again only when something is different.
+    struct Facts: Equatable {
+        var isDemo = false
+        var calendarAccess = AccessState.unknown, soundAccess = AccessState.unknown
+        var hasCalendar = false, hasRecorder = false, hasSync = false, hasClaude = false, hasLogin = false, hasCountry = false
+        var personal: [CalendarChoice] = [], work: [CalendarChoice] = []
+        var recent: [RecordingRow] = []
+        var now = Date.distantPast, calendar = Calendar.current
+        var usualFolder = ""
+        var isBusyRecording = false
+        var hooks = HookStatus.notInstalled
+        var country: String?
+        var recorderTakeover, syncTakeover: Takeover?
+        var dryRun: SyncReport?
+        var mirroredCount = 0
+    }
+
+    /// The answer to a button, under the buttons of the page. Any other click takes it away.
+    enum Notice: Equatable {
+        case dryRun, askRemoval, removed, askTakeover
+        case hooks(backup: String?)
+        case failed(String)
+    }
+
+    private(set) var settings: Settings
+    private(set) var facts = Facts()
+    private(set) var section = SettingsSection.general
+    var tab = EffectTab.all
+    var search = ""
+    private(set) var notice: Notice?
+    /// The flag that is being tried, instead of the one of the real country.
+    private(set) var triedCountry: String?
+
+    /// Asks for a folder. The answer comes later or not at all.
+    @ObservationIgnored var askForFolder: (@escaping (String) -> Void) -> Void = { _ in }
+
+    @ObservationIgnored private let island: IslandModel
+    @ObservationIgnored private let preview: NotchPreview?
+
+    init(island: IslandModel, preview: NotchPreview? = nil) {
+        self.island = island
+        self.preview = preview
+        settings = island.settings
+        refresh()
+    }
+
+    var lang: Lang { settings.language }
+    var texts: Formatters { Formatters(lang) }
+    var country: String? { triedCountry ?? facts.country }
+    private var services: Services { island.services }
+
+    /// The services have changed, or the settings have.
+    func refresh() {
+        if settings != island.settings { settings = island.settings }
+        var new = Facts(isDemo: services.isDemo)
+        (new.calendarAccess, new.soundAccess) = (services.calendar.access, services.recorder.soundAccess)
+        (new.hasCalendar, new.hasRecorder, new.hasSync) = (services.calendar.isReady, services.recorder.isReady, services.sync.isReady)
+        (new.hasClaude, new.hasLogin, new.hasCountry) = (services.claude.isReady, services.login.isReady, services.country.isReady)
+        // One calendar cannot be both.
+        new.personal = services.calendar.choices(for: .personal).filter { $0.id != settings.workCalendarID }
+        new.work = services.calendar.choices(for: .work).filter { $0.id != settings.personalCalendarID }
+        new.recent = Array(services.recorder.recent.prefix(Self.recentLimit))
+        // Only the day matters here, a new second must not draw the page again.
+        new.calendar = services.states.calendar
+        new.now = new.calendar.startOfDay(for: services.states.now)
+        new.usualFolder = services.recorder.usualFolder
+        switch services.recorder.phase {
+        case .recording, .askingStop: new.isBusyRecording = true
+        default: break
+        }
+        new.hooks = services.claude.hookStatus
+        if case .known(let code, _, _, _) = services.country.state { new.country = code }
+        (new.recorderTakeover, new.syncTakeover) = (services.recorder.recorderTakeover, services.sync.syncTakeover)
+        (new.dryRun, new.mirroredCount) = (services.sync.dryRunReport, services.sync.mirroredCount)
+        if new != facts { facts = new }
+    }
+
+    private static let recentLimit = 5
+
+    // MARK: - Moving around
+
+    func open(_ section: SettingsSection) {
+        if section == self.section { return }
+        self.section = section
+        endTrial()
+    }
+
+    /// The window has been closed or put away.
+    func endTrial() {
+        notice = nil
+        triedCountry = nil
+        preview?.end()
+    }
+
+    func select(_ tab: EffectTab) {
+        self.tab = tab
+        if tab == .work { preview?.show(.work) }
+    }
+
+    // MARK: - Settings
+
+    func change(_ edit: (inout Settings) -> Void) {
+        notice = nil
+        var new = settings
+        edit(&new)
+        if new == settings { return }
+        settings = new
+        island.settings = new
+        refresh()
+    }
+
+    func setLanguage(_ lang: Lang) { change { $0.speak(lang) } }
+
+    func setLaunchesAtLogin(_ isOn: Bool) {
+        change { $0.launchesAtLogin = isOn }
+        services.login.setLaunchesAtLogin(isOn)
+    }
+
+    func reset() {
+        change { $0.reset() }
+        services.login.setLaunchesAtLogin(settings.launchesAtLogin)
+    }
+
+    func setOpening(_ mode: OpenMode) {
+        change { $0.opensOn = mode }
+        preview?.show(.hint)
+    }
+
+    func select(_ hover: HoverEffect) {
+        change { $0.hover = hover }
+        preview?.show(.hint)
+    }
+
+    /// The line and its glow cannot be judged on a dark notch.
+    func changeLight(_ edit: (inout Settings) -> Void) {
+        change(edit)
+        if island.shown.states.active.allSatisfy({ $0 == .idle }) { preview?.show(.work) }
+    }
+
+    /// The effect of the part that is being looked at.
+    var burst: BurstEffect? {
+        if case .part(let part) = tab { return settings.partBursts[part] }
+        return settings.burst
+    }
+
+    /// Nil: the same as everything else.
+    func select(_ burst: BurstEffect?) {
+        change {
+            if case .part(let part) = tab { $0.partBursts[part] = burst } else if let burst { $0.burst = burst }
+            $0.picksRandomBurst = false
+        }
+        preview?.show(.flash(burst ?? settings.burst, partColors ?? [Palette.blue, Palette.white, Palette.teal]))
+    }
+
+    /// The colours of the part. Nil when everything is meant.
+    var partColors: [RGBA]? {
+        switch tab {
+        case .all: nil
+        case .work: [Palette.coral]
+        case .part(.claude): [Palette.claude]
+        case .part(.cal): [Palette.blue]
+        case .part(.meet): [Palette.red]
+        case .part(.mirror): [Palette.teal]
+        case .part(.flag): Flags.lightColors(country ?? "NL")
+        }
+    }
+
+    func select(_ work: WorkEffect) {
+        change { $0.work = work }
+        preview?.show(.work)
+    }
+
+    func select(_ style: CalendarStyle) {
+        change { $0.calendarStyle = style }
+        preview?.show(.calendar)
+    }
+
+    func set(_ part: Part, isOn: Bool) {
+        change { if isOn { $0.enabledParts.insert(part) } else { $0.enabledParts.remove(part) } }
+    }
+
+    func tryCountry(_ code: String) {
+        notice = nil
+        triedCountry = code
+        preview?.show(.country(code))
+    }
+
+    func tryOut(_ trial: NotchPreview.Trial) {
+        notice = nil
+        preview?.show(trial)
+    }
+
+    // MARK: - Services
+
+    func allowCalendars() { services.calendar.requestAccess() }
+    func allowSound() { services.recorder.requestSoundAccess() }
+
+    func chooseFolder() {
+        notice = nil
+        askForFolder { [weak self] path in self?.change { $0.recordingsFolder = path } }
+    }
+
+    /// "Movies/MeetingReporter" for a folder in the home of the owner.
+    var folderTitle: String {
+        let path = settings.recordingsFolder.isEmpty ? facts.usualFolder : settings.recordingsFolder, home = NSHomeDirectory() + "/"
+        guard path.hasPrefix(home) else { return path }
+        var parts = path.dropFirst(home.count).split(separator: "/").map(String.init)
+        if parts.first == "Movies" { parts[0] = Phrase.moviesFolder(lang) }
+        return parts.joined(separator: "/")
+    }
+
+    func openSummary(_ id: String) { services.recorder.openSummary(id) }
+    func openTranscript(_ id: String) { services.recorder.openTranscript(id) }
+
+    /// The real recorder works on the real notch.
+    private func makeRoom() {
+        notice = nil
+        preview?.end()
+    }
+
+    func transcribe(_ id: String) {
+        makeRoom()
+        services.recorder.transcribe(id)
+    }
+
+    func startRecording() {
+        makeRoom()
+        services.recorder.start()
+    }
+
+    func stopRecording() {
+        makeRoom()
+        services.recorder.stop()
+    }
+
+    func takeOverRecording() { services.recorder.takeOverRecording() }
+
+    func syncNow() {
+        makeRoom()
+        services.sync.syncNow(dryRun: false)
+    }
+
+    func dryRun() {
+        services.sync.syncNow(dryRun: true)
+        notice = .dryRun
+    }
+
+    /// Asks first.
+    func removeMirrored() {
+        guard notice == .askRemoval else { return notice = .askRemoval }
+        services.sync.removeAllMirrors()
+        notice = .removed
+    }
+
+    /// Shows first what the first pass would do.
+    func takeOverSync() {
+        if notice == .askTakeover {
+            services.sync.takeOverSync()
+            notice = nil
+        } else {
+            services.sync.syncNow(dryRun: true)
+            notice = .askTakeover
+        }
+    }
+
+    func connectClaude(_ isOn: Bool) {
+        do {
+            let backup = isOn ? try services.claude.connect() : try services.claude.disconnect()
+            notice = .hooks(backup: backup.map { ($0.path as NSString).abbreviatingWithTildeInPath })
+        } catch {
+            notice = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Nil when there is nothing to say on this page.
+    var noticeText: String? {
+        switch notice {
+        case nil: nil
+        case .dryRun, .askTakeover: facts.dryRun.map { texts.dryRun(added: $0.added, changed: $0.changed, removed: $0.removed) }
+        case .askRemoval: texts.removal(of: facts.mirroredCount)
+        case .removed: Phrase.mirroredEventsRemoved(lang)
+        case .hooks where facts.isDemo: Phrase.demoNothingWritten(lang)
+        case .hooks(let backup): backup.map { Phrase.backupAt(lang) + " " + $0 }
+        case .failed(let message): message
+        }
+    }
+}

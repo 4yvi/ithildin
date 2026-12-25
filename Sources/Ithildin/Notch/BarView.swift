@@ -45,6 +45,30 @@ final class BarView: NSView {
 
     override var isFlipped: Bool { true }
 
+    // MARK: - VoiceOver
+
+    /// Opens and closes the notch, as a click does.
+    var onPress: () -> Void = {}
+
+    /// Says in words what the icons show.
+    func describe(_ states: [StateContent], isOpen: Bool, lang: Lang) {
+        let words = states.map { state in
+            [state.title, state.detail].filter { !$0.isEmpty }.joined(separator: ", ")
+        }
+        let label = words.isEmpty ? Phrase.notchAtRest(lang) : words.joined(separator: ". ")
+        if accessibilityLabel() != label { setAccessibilityLabel(label) }
+        setAccessibilityHelp((isOpen ? Phrase.closeNotch : .openNotch)(lang))
+        setAccessibilityExpanded(isOpen)
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+
+    override func accessibilityPerformPress() -> Bool {
+        onPress()
+        return true
+    }
+
     /// Clicks go to the island.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 

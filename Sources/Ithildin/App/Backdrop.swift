@@ -1,8 +1,19 @@
 import AppKit
+import ImageIO
 import IthildinKit
 
 /// What lies behind the notch in a picture.
 enum Backdrop {
+    /// A file from outside. Its size is read before its pixels are: a small file may hold a huge picture.
+    static func picture(_ path: String) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = about[kCGImagePropertyPixelWidth] as? Double, let height = about[kCGImagePropertyPixelHeight] as? Double,
+              PixelSize(CGSize(width: width, height: height), scale: 1) != nil
+        else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
     static func draw(_ name: String, in context: CGContext, size: CGSize) -> Bool {
         func color(_ hex: UInt32) -> CGColor {
             let color = RGBA(hex: hex)
@@ -40,8 +51,7 @@ enum Backdrop {
             if let own = RGBA(hexString: name) {
                 context.setFillColor(CGColor(srgbRed: own.r, green: own.g, blue: own.b, alpha: 1))
             } else {
-                guard let image = NSImage(contentsOfFile: name)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-                else { return false }
+                guard let image = picture(name) else { return false }
                 let height = size.width * Double(image.height) / Double(image.width)
                 context.saveGState()
                 context.translateBy(x: 0, y: height)

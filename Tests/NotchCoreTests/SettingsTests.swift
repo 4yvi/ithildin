@@ -51,3 +51,31 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     settings.speed = 50
     #expect(settings.light(reduceMotion: true).glow == 2 && settings.light(reduceMotion: true).speed == 0.5)
 }
+
+/// Coworkers read the title of a block, so it follows the language until it is written by hand.
+@Test func theLanguageTranslatesTheBlock() {
+    var settings = Settings()
+    settings.speak(.ru)
+    #expect(settings.language == .ru && settings.blockTitle == "Занято")
+    settings.blockTitle = "Занят"
+    settings.speak(.en)
+    #expect(settings.blockTitle == "Занят")
+}
+
+@Test func resettingKeepsTheCalendars() {
+    var settings = Settings()
+    settings.speak(.ru)
+    (settings.personalCalendarID, settings.workCalendarID, settings.glow) = ("a", "b", 10)
+    settings.reset()
+    var expected = Settings()
+    (expected.personalCalendarID, expected.workCalendarID) = ("a", "b")
+    #expect(settings == expected)
+}
+
+@Test func findsCountriesInBothLanguages() {
+    let list = CountryList.inOrder(.en)
+    #expect(list.find("").count == 250)
+    #expect(list.find("ger").map(\.name) == ["Algeria", "Germany", "Niger", "Nigeria"])
+    #expect(list.find(" ГЕРМ ").map(\.id) == ["DE"] && list.find("zzz").isEmpty)
+    #expect(CountryList.inOrder(.ru).find("germ").map(\.name) == ["Германия"])
+}

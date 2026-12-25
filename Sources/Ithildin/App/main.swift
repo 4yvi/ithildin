@@ -1,8 +1,13 @@
 import AppKit
 
+// Thin letters, as in the design: the system would thicken light ones on black.
+UserDefaults.standard.register(defaults: ["AppleFontSmoothing": 0])
 let options: LaunchOptions
 do {
-    options = try LaunchOptions(arguments: Array(CommandLine.arguments.dropFirst()))
+    let arguments = Array(CommandLine.arguments.dropFirst()), home = SettingsStore.home
+    options = try LaunchOptions(
+        arguments: arguments, settings: LaunchOptions.startingSettings(arguments, home: home, store: SettingsStore(home: home))
+    )
     if case .snapshot(let path) = options.command {
         try SnapshotCommand.run(options, path: path)
         exit(0)

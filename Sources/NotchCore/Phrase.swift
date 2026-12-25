@@ -31,6 +31,13 @@ public enum Phrase: String, CaseIterable, Sendable {
     case syncDone, tapeHint, wholeDay, openInNarsil, claudeHasQuestion, claudeNotConnected, noCalendarAccess
     case allowAccess, chooseCalendars, syncStandby, syncBlocked, syncFailed, syncNoAccess, noConnection
     case checkingCountry, openNotch, closeNotch, quit
+    case claudeCode, connection, hooksInstalled, hooksPartial, hooksMissing, hooksNote
+    case hooksInstalledNote, hooksPartialNote, connect, disconnect, demoNothingWritten
+    case backupAt, notAllowed, notYet, partNotReady, loginNotReady
+    case takeOver, takeOverReady, takeOverConfirm, recentEmpty, moviesFolder
+    case yesterday, todaySmall, transcribingNow, closeSettings, minimize
+    case zoomWindow, notchAtRest, edit, window, undo
+    case redo, cut, copy, paste, selectAll, untitled
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -272,5 +279,42 @@ public enum Phrase: String, CaseIterable, Sendable {
     openNotch|Open|Раскрыть
     closeNotch|Close|Свернуть
     quit|Quit Ithildin|Завершить Ithildin
+    untitled|Untitled|Без названия
+    claudeCode|Claude Code|Claude Code
+    connection|Connection|Подключение
+    hooksInstalled|Connected|Подключён
+    hooksPartial|Connected in part|Подключён не полностью
+    hooksMissing|Not connected|Не подключён
+    hooksNote|Adds its own lines to ~/.claude/settings.json and leaves the others alone|Добавит свои строки в ~/.claude/settings.json, чужие не тронет
+    hooksInstalledNote|Claude Code tells the notch what it is doing|Claude Code сообщает вырезу, что он делает
+    hooksPartialNote|Some lines are missing in ~/.claude/settings.json, connect again|В ~/.claude/settings.json не хватает строк, подключи ещё раз
+    connect|Connect|Подключить
+    disconnect|Disconnect|Отключить
+    demoNothingWritten|This is the demo: nothing was written.|Это демо: ничего не записано.
+    backupAt|The settings before the change are kept in|Настройки до изменения сохранены в
+    notAllowed|Not allowed|Нет доступа
+    notYet|Not in this build yet|Пока не работает
+    partNotReady|This build cannot do it yet. The choices are kept, the buttons will come alive in a later one.|Эта сборка так пока не умеет. Выбор сохраняется, кнопки заработают в следующих.
+    loginNotReady|The choice is kept, but this build does not start by itself yet|Выбор сохранится, но сама эта сборка пока не запускается
+    takeOver|Take over|Перенять
+    takeOverReady|Ithildin does nothing here until you take over|Ithildin ничего не делает, пока не перенять
+    takeOverConfirm|Yes, take over|Да, перенять
+    recentEmpty|Nothing has been recorded yet|Записей ещё нет
+    moviesFolder|Movies|Фильмы
+    yesterday|yesterday|вчера
+    todaySmall|today|сегодня
+    transcribingNow|transcribing|расшифровываю
+    closeSettings|Close|Закрыть
+    minimize|Minimize|Свернуть в Dock
+    zoomWindow|Zoom|Увеличить окно
+    notchAtRest|Notch, nothing going on|Вырез, всё спокойно
+    edit|Edit|Правка
+    window|Window|Окно
+    undo|Undo|Отменить
+    redo|Redo|Повторить
+    cut|Cut|Вырезать
+    copy|Copy|Скопировать
+    paste|Paste|Вставить
+    selectAll|Select All|Выбрать всё
     """
 }

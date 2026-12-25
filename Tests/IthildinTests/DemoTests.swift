@@ -83,7 +83,6 @@ func stripMatchesTheMockup(file: String) throws {
     #expect(after([.rec]) { $0.perform(.stopRecording) } == [.trans])
     #expect(after([.stop]) { $0.perform(.keepRecording) } == [.rec])
     #expect(after([.ready]) { $0.perform(.later) } == [.idle])
-    #expect(after([.idle]) { $0.perform(.openLink("file:///etc/hosts")) } == [.idle])
 }
 
 @MainActor

@@ -38,8 +38,12 @@ public struct DayEvent: Equatable, Hashable, Sendable, Identifiable {
         else { return nil }
         // By the clock on the wall: on the day the clocks change the minutes since midnight would lie.
         func minute(_ date: Date) -> Int { calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date) }
+        let start = from < midnight ? 0 : minute(from)
+        var end = to >= next ? 1440 : minute(to)
+        // An hour that comes twice: the end may show the same time as the beginning, or an earlier one. Then the real length counts.
+        if end <= start { end = min(1440, start + Int(to.timeIntervalSince(max(from, midnight)) / 60)) }
         self.init(
-            id: id, title: title, start: from < midnight ? 0 : minute(from), end: to >= next ? 1440 : minute(to),
+            id: id, title: title, start: start, end: end,
             source: source, attendees: attendees, place: place, link: link
         )
     }

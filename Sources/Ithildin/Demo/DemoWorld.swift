@@ -18,6 +18,9 @@ final class DemoWorld {
         var country = "NL"
         var access = AccessState.granted
         var isEmptyDay = false
+        /// The programs this one is to replace are still there.
+        var hasOldPrograms = false
+        var hasHooks = true
         /// Pictures stand still.
         var isFrozen = false
 
@@ -40,12 +43,26 @@ final class DemoWorld {
     private var meeting: Int
     private var recordingSince: Date
     private var transcribed: String?
+    private(set) var hookStatus: HookStatus
+    private(set) var soundAccess: AccessState
+    private(set) var dryRunReport: SyncReport?
+    private(set) var mirroredCount = 14
+    private(set) var recorderTakeover, syncTakeover: Takeover?
+    /// What goes on by itself after "Sync now".
+    private var pass: Task<Void, Never>?
+    private var isRetrying = false
 
     init(_ scene: Scene) {
         self.scene = scene
         active = scene.states
         access = scene.access
         meeting = scene.meeting
+        hookStatus = scene.hasHooks ? .installed : .notInstalled
+        soundAccess = scene.access
+        if scene.hasOldPrograms {
+            recorderTakeover = Takeover(app: "Meeting Reporter", isRunning: true)
+            syncTakeover = Takeover(app: "CalMirror", isRunning: false)
+        }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         self.calendar = calendar
@@ -55,8 +72,16 @@ final class DemoWorld {
     }
 
     lazy var services = Services(
-        states: self, claude: self, calendar: self, recorder: self, sync: self, country: DemoCountry(code: scene.country)
+        states: self, claude: self, calendar: self, recorder: self, sync: self, country: DemoCountry(code: scene.country),
+        login: self, isDemo: true
     )
+
+    /// The settings of someone who has made the first choices already.
+    nonisolated static var settings: Settings {
+        var settings = Settings()
+        (settings.personalCalendarID, settings.workCalendarID) = ("personal", "work")
+        return settings
+    }
 
     /// Friday, 25 December 2026.
     private var midnight: Date { Date(timeIntervalSince1970: 1_798_156_800) }
@@ -122,7 +147,7 @@ final class DemoWorld {
     /// One state gives way to another, the rest stays.
     private func step(from old: StateID, to new: StateID?) {
         if new == .rec && old != .stop { recordingSince = now.addingTimeInterval(-max(4, Double((minute - Self.today[meeting].start) * 60 + 4))) }
-        if new == .trans { transcribed = "\(meeting)" }
+        if new == .trans && !isRetrying { transcribed = "\(meeting)" }
         let rest = active.filter { $0 != old && $0 != new && !(new == .rec && $0 == .call) && $0 != .idle }
         active = (new.map { [$0] } ?? []) + rest
         if active.isEmpty { active = [.idle] }
@@ -146,8 +171,19 @@ extension DemoWorld: StateProviding {
     func open(_ link: URL) {}
 }
 
+extension DemoWorld: LoginProviding {
+    func setLaunchesAtLogin(_ isOn: Bool) {}
+}
+
 extension DemoWorld: ClaudeProviding {
-    var hookStatus: HookStatus { .installed }
+    func connect() throws -> URL? { change(hooksTo: .installed) }
+    func disconnect() throws -> URL? { change(hooksTo: .notInstalled) }
+
+    private func change(hooksTo status: HookStatus) -> URL? {
+        hookStatus = status
+        onChange()
+        return nil
+    }
 
     var sessions: [ClaudeSession] {
         let states = Ordering.visible(active, Settings()).filter { $0.spec.part == .claude }
@@ -175,6 +211,14 @@ extension DemoWorld: CalendarProviding {
         access = .granted
         onChange()
     }
+
+    func choices(for source: DayEvent.Source) -> [CalendarChoice] {
+        if access != .granted { return [] }
+        let all = source == .work
+            ? [("work", "Work", "Рабочий"), ("team", "Team", "Команда")]
+            : [("personal", "Personal", "Личный"), ("family", "Family", "Семья")]
+        return all.map { CalendarChoice(id: $0.0, title: isRussian ? $0.2 : $0.1) }
+    }
 }
 
 extension DemoWorld: RecorderProviding {
@@ -194,14 +238,28 @@ extension DemoWorld: RecorderProviding {
         let events = events(dayOffset: 0)
         return events.indices.reversed().compactMap { index -> RecordingRow? in
             let event = events[index], isNewest = event.id == transcribed
-            let stage: RecordingRow.Stage = isNewest && active.contains(.trans) ? .transcribing(0.64) : .ready
+            let stage: RecordingRow.Stage = isNewest && active.contains(.trans) && !isRetrying ? .transcribing(0.64) : .ready
             let isDone = event.end <= minute && event.link != nil
             guard isDone || isNewest && first(of: .trans, .ready) != nil else { return nil }
             return RecordingRow(
                 id: event.id, title: event.title, eventID: event.id, startedAt: midnight.addingTimeInterval(Double(event.start * 60)),
                 minutes: event.end - event.start, stage: stage
             )
-        }.sorted { $0.id == transcribed && $1.id != transcribed }
+        }.sorted { $0.id == transcribed && $1.id != transcribed } + older
+    }
+
+    /// Recordings of the days before.
+    private var older: [RecordingRow] {
+        [
+            RecordingRow(
+                id: "release", title: isRussian ? "Созвон по релизу" : "Release call",
+                startedAt: midnight.addingTimeInterval(-8 * 3600), minutes: 42, stage: .ready
+            ),
+            RecordingRow(
+                id: "call", title: nil, startedAt: midnight.addingTimeInterval(-(48 - 12) * 3600 + 600), minutes: 8,
+                stage: isRetrying ? .transcribing(0.64) : .waiting
+            )
+        ]
     }
 
     func start() { step(from: first(of: .offer, .call) ?? .idle, to: .rec) }
@@ -210,6 +268,24 @@ extension DemoWorld: RecorderProviding {
     func keepRecording() { step(from: .stop, to: .rec) }
     func openSummary(_ id: String) { if active.contains(.ready) { step(from: .ready, to: nil) } }
     func putSummaryOff() { step(from: .ready, to: nil) }
+    func openTranscript(_ id: String) {}
+
+    func transcribe(_ id: String) {
+        isRetrying = true
+        step(from: .idle, to: .trans)
+    }
+
+    func requestSoundAccess() {
+        soundAccess = .granted
+        onChange()
+    }
+
+    var usualFolder: String { NSHomeDirectory() + "/Movies/MeetingReporter" }
+
+    func takeOverRecording() {
+        recorderTakeover = nil
+        onChange()
+    }
 }
 
 extension DemoWorld: SyncProviding {
@@ -217,8 +293,32 @@ extension DemoWorld: SyncProviding {
     var lastReport: SyncReport? { SyncReport(added: 3, removed: 1) }
     var personalName: String { isRussian ? "Личный" : "Personal" }
     var workName: String { isRussian ? "Рабочий" : "Work" }
-    func syncNow(dryRun: Bool) {}
-    func removeAllMirrors() {}
+
+    /// The same as the last real pass: three to add, one to remove.
+    func syncNow(dryRun: Bool) {
+        if dryRun {
+            dryRunReport = SyncReport(added: 3, removed: 1)
+            return onChange()
+        }
+        pass?.cancel()
+        step(from: .synced, to: .sync)
+        pass = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3.5))
+            if !Task.isCancelled { self?.step(from: .sync, to: .synced) }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { self?.step(from: .synced, to: nil) }
+        }
+    }
+
+    func removeAllMirrors() {
+        mirroredCount = 0
+        onChange()
+    }
+
+    func takeOverSync() {
+        syncTakeover = nil
+        onChange()
+    }
 }
 
 /// The other half of the world: two providers have a `state` of their own type.

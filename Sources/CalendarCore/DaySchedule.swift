@@ -20,7 +20,9 @@ public struct DaySchedule: Equatable, Sendable {
 
     public func phase(of event: DayEvent) -> Phase {
         guard let now else { return .ahead }
-        return event.end <= now ? .past : event.start <= now ? .now : .ahead
+        // One without a length is on for the minute it is at.
+        if event.start == now { return .now }
+        return event.end <= now ? .past : event.start < now ? .now : .ahead
     }
 
     public func isPast(_ event: DayEvent) -> Bool { phase(of: event) == .past }

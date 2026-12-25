@@ -28,10 +28,14 @@ public enum NotchInput: Equatable, Sendable {
     case dismiss
     /// The states have changed, the newest first. `byUser`: the owner has just pressed a button that led to it.
     case activity([StateID], byUser: Bool)
+    /// A state that is on already has come once more from somebody else.
+    case repeated(StateID)
     /// Another second has passed. Needed only while `wantsSeconds`.
     case second
     /// Opened or closed by a command, for the demo and the settings.
     case present(NotchMode)
+    /// The answer to the pointer without a pointer, for the settings.
+    case showHint(Bool)
 }
 
 public enum NotchTimer: Equatable, Sendable {
@@ -110,8 +114,14 @@ public struct NotchMachine: Sendable {
             if mode == .shut { close() } else { open(mode) }
             if mode == .card { presentation.cardSecondsLeft = main.spec.cardSeconds ?? 0 }
             return [.cancel(.hover), .cancel(.leave)]
+        case .showHint(let isOn):
+            if isOn && presentation.mode != .shut { close() }
+            if !isPointerInside { presentation.isHovering = isOn }
+            return [.cancel(.hover), .cancel(.leave)]
         case .activity(let states, let byUser):
             return show(states, byUser: byUser, settings: settings)
+        case .repeated(let state):
+            return welcome(again: state, settings: settings)
         case .second:
             return passSecond()
         }
@@ -155,6 +165,22 @@ public struct NotchMachine: Sendable {
            news.spec.bursts > 0, news != .done || settings.lightsUpWhenDone {
             effects.append(.fire(count: main == news ? news.spec.bursts : 1, news))
         }
+        return effects
+    }
+
+    /// The card opens again, but an open panel stays as it is.
+    private mutating func welcome(again state: StateID, settings: Settings) -> [NotchEffect] {
+        guard active.contains(state), let part = state.spec.part, settings.enabledParts.contains(part) else { return [] }
+        var effects: [NotchEffect] = []
+        if main == state {
+            secondsAsMain = 0
+            if presentation.mode != .full && state.spec.opensCard && (state != .ask || settings.opensWhenAsked) {
+                presentation.cardSecondsLeft = state.spec.cardSeconds ?? 0
+                open(.card)
+                effects += [.cancel(.hover), .cancel(.leave)]
+            }
+        }
+        if state.spec.bursts > 0 { effects.append(.fire(count: main == state ? state.spec.bursts : 1, state)) }
         return effects
     }
 

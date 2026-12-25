@@ -1,0 +1,71 @@
+import CalendarCore
+import IthildinKit
+import LightCore
+import NotchCore
+
+/// Shows on the notch what the owner is choosing in the settings. The things it shows are made up, the real ones come
+/// back as soon as anything happens to them, or when the settings are closed.
+@MainActor
+final class NotchPreview {
+    enum Trial: Equatable {
+        /// The answer to the pointer.
+        case hint
+        case flash(BurstEffect, [RGBA])
+        /// The endless movement of work.
+        case work
+        /// The open panel with the chosen calendar.
+        case calendar
+        case country(String)
+        case ask, askWhileRecording, done
+    }
+
+    private let model: IslandModel, panel: PanelHost, controller: NotchController
+    private var world: DemoWorld?
+
+    init(model: IslandModel, panel: PanelHost, controller: NotchController) {
+        self.model = model
+        self.panel = panel
+        self.controller = controller
+    }
+
+    func show(_ trial: Trial) {
+        switch trial {
+        case .hint: controller.showHint()
+        case .flash(let effect, let colors): controller.flash(effect, colors: colors)
+        case .work:
+            // The light of some work is on already, it changes with the settings by itself.
+            if controller.main.spec.motion == .run && controller.presentation.mode == .shut { return }
+            invite([.work])
+        case .calendar:
+            invite([.soon], isQuiet: true)
+            panel.look(at: "1")
+            controller.send(.present(.full))
+        case .country(let code): invite([.flag], country: code)
+        case .ask: invite([.ask])
+        case .askWhileRecording: invite([.ask, .rec])
+        case .done: invite([.done])
+        }
+    }
+
+    func end() {
+        controller.endFlash()
+        model.invite(nil)
+        world = nil
+    }
+
+    func languageChanged(_ lang: Lang) { world?.isRussian = lang == .ru }
+
+    private func invite(_ states: [StateID], country: String = "NL", isQuiet: Bool = false) {
+        var scene = DemoWorld.Scene()
+        scene.states = states
+        scene.minute = DemoMix.minute(for: states)
+        scene.country = country
+        let world = DemoWorld(scene)
+        world.isRussian = model.settings.language == .ru
+        self.world = world
+        // The same thing twice in a row is news both times.
+        controller.show([.idle], byUser: true)
+        model.invite(world.services)
+        if isQuiet { controller.endFlash() }
+    }
+}

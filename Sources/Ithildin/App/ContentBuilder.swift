@@ -21,7 +21,24 @@ struct ContentBuilder {
     func schedule(dayOffset: Int) -> DaySchedule {
         let events = services.calendar.events(dayOffset: dayOffset)
             .filter { $0.source == .work ? settings.showsWork : settings.showsPersonal }
+            .map { event in
+                var event = event
+                if event.title.allSatisfy(\.isWhitespace) { event.title = Phrase.untitled(lang) }
+                return event
+            }
         return DaySchedule(events: events, now: dayOffset == 0 ? time.minute : nil, preferred: services.recorder.eventID)
+    }
+
+    /// The next meeting. In the last hour of the day it may be one of tomorrow, then it begins after minute 1440.
+    private func next(after day: DaySchedule) -> DayEvent? {
+        if let next = day.next { return next }
+        guard time.minute >= 1380 else { return nil }
+        // What runs over midnight is there tomorrow too, from its first minute.
+        let running = Set(day.events.filter { $0.end == 1440 }.map(\.id))
+        guard var event = schedule(dayOffset: 1).events.first(where: { $0.start > 0 || !running.contains($0.id) }), event.start < 60
+        else { return nil }
+        (event.start, event.end) = (event.start + 1440, event.end + 1440)
+        return event
     }
 
     func content(of id: StateID) -> StateContent {
@@ -94,7 +111,7 @@ struct ContentBuilder {
     private func calendar(_ id: StateID) -> StateContent {
         let day = schedule(dayOffset: 0), time = time
         var content = StateContent()
-        let event = id == .also ? day.another ?? day.current ?? day.next : day.next
+        let event = id == .also ? day.another ?? day.current ?? day.next : next(after: day)
         switch id {
         case .soon:
             guard let event else {

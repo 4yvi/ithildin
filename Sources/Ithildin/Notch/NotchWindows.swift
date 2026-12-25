@@ -8,10 +8,12 @@ final class LightWindow: NSPanel {
 
     init(metrics: NotchMetrics) {
         // As high as the panel can get, and never resized.
-        let height = metrics.lightHeight
-        light = LightView(size: CGSize(width: metrics.screenWidth, height: height), scale: metrics.scale)
+        let width = metrics.screenFrame.width, height = metrics.lightHeight * metrics.zoom
+        light = LightView(
+            size: CGSize(width: metrics.screenWidth, height: metrics.lightHeight), scale: metrics.pictureScale, zoom: metrics.zoom
+        )
         super.init(
-            contentRect: CGRect(x: metrics.screenFrame.minX, y: metrics.screenFrame.maxY - height, width: metrics.screenWidth, height: height),
+            contentRect: CGRect(x: metrics.screenFrame.minX, y: metrics.screenFrame.maxY - height, width: width, height: height),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
         )
         floatOverMenuBar()
@@ -34,7 +36,7 @@ final class IslandWindow: NSPanel {
 
     init(metrics: NotchMetrics, bar: BarView, panel: any IslandPanel) {
         self.metrics = metrics
-        island = IslandView(bar: bar, panel: panel)
+        island = IslandView(bar: bar, panel: panel, zoom: metrics.zoom)
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         floatOverMenuBar()
         level = NSWindow.Level(rawValue: level.rawValue + 1)
@@ -55,9 +57,15 @@ final class IslandWindow: NSPanel {
         if event.keyCode == 53 { onEscape() } else { super.keyDown(with: event) }
     }
 
+    /// In points of the notch.
+    var fittedSize: CGSize { CGSize(width: frame.width / metrics.zoom, height: frame.height / metrics.zoom) }
+
+    /// What was the panel a moment ago belongs to the windows under it, until the window has become as small as the notch.
+    func passClicks(wasOpen: Bool, isOpen: Bool) { ignoresMouseEvents = !isOpen && (wasOpen || ignoresMouseEvents) }
+
     /// Whole points around the notch and nothing more.
     func fit(_ size: IslandSize) {
-        let width = (size.width / 2).rounded(.up) * 2, height = size.height.rounded(.up)
+        let width = (size.width * metrics.zoom / 2).rounded(.up) * 2, height = (size.height * metrics.zoom).rounded(.up)
         let frame = CGRect(x: metrics.screenFrame.midX - width / 2, y: metrics.screenFrame.maxY - height, width: width, height: height)
         if frame != self.frame { setFrame(frame, display: false) }
     }

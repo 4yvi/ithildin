@@ -1,0 +1,215 @@
+import AppKit
+import CalendarCore
+import IthildinKit
+import LightCore
+import SwiftUI
+import Testing
+@testable import Ithildin
+@testable import NotchCore
+
+/// A thing on the page as VoiceOver finds it.
+@MainActor
+private struct Control {
+    var element: AnyObject
+    var role: String
+    var label: String
+    var value: Any?
+
+    /// Lists open a menu when they are pressed, so they are moved like sliders.
+    @discardableResult
+    func use(as text: String = "") -> Bool {
+        if let field = (element as? NSCell)?.controlView as? NSTextField {
+            field.window?.makeFirstResponder(field)
+            field.currentEditor()?.selectAll(nil)
+            field.currentEditor()?.insertText(text)
+            return true
+        }
+        if role == "AXSlider" || role == "AXButton" && (value as? String)?.isEmpty == false {
+            return element.accessibilityPerformIncrement?() ?? false
+        }
+        return element.accessibilityPerformPress?() ?? false
+    }
+}
+
+/// The window of the settings without the screen. Everything in it is found and pressed the way VoiceOver does it.
+@MainActor
+private final class Bench {
+    let model: SettingsModel, island: IslandModel, window: SettingsWindow
+    let clock = PreviewClock()
+
+    init(_ section: SettingsSection, tab: EffectTab = .all, settings: NotchCore.Settings = DemoWorld.settings, services: Services? = nil) {
+        _ = NSApplication.shared
+        // What VoiceOver does first of all. Without it the views say nothing.
+        NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
+        island = IslandModel(services: services ?? DemoWorld(DemoWorld.Scene()).services, settings: settings)
+        model = SettingsModel(island: island)
+        island.onChange = { [weak model] in model?.refresh() }
+        model.open(section)
+        model.tab = tab
+        model.askForFolder = { $0("/tmp/records") }
+        window = SettingsWindow(size: CGSize(width: 840, height: 1300))
+        window.contentView = NSHostingView(
+            rootView: SettingsView(model: model).environment(\.previewClock, clock).environment(window.keyboard)
+        )
+        settle()
+    }
+
+    func settle() {
+        window.contentView?.layoutSubtreeIfNeeded()
+        for _ in 0..<2 { RunLoop.main.run(mode: .default, before: Date()) }
+    }
+
+    var controls: [Control] {
+        var found: [Control] = []
+        func walk(_ element: AnyObject) {
+            let role = (element.accessibilityRole?() ?? nil)?.rawValue ?? ""
+            if role == "AXScrollBar" { return }
+            let label = (element.accessibilityLabel?() ?? nil) ?? ""
+            found.append(Control(element: element, role: role, label: label, value: element.accessibilityValue?() ?? nil))
+            for child in (element.accessibilityChildren?() ?? nil) ?? [] { walk(child as AnyObject) }
+        }
+        if let view = window.contentView { walk(view) }
+        return found
+    }
+
+    /// Those of the page itself, without the buttons of the window and the sections.
+    var pageControls: [Control] {
+        let roles: Set = ["AXButton", "AXCheckBox", "AXSlider", "AXTextField", "AXLink"], all = controls
+        let start = all.firstIndex { $0.role == "AXScrollArea" } ?? all.endIndex
+        return all[start...].filter { roles.contains($0.role) }
+    }
+
+    func press(_ label: String) throws {
+        try #require(controls.last { $0.label == label }, "\(label)").use()
+        settle()
+    }
+}
+
+private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
+    try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: NSObject])
+}
+
+/// The list of the architecture: whatever is kept can be changed in the window, and every control does something.
+@MainActor
+@Test func everyKeyIsChangedByTheWindow() throws {
+    var changed: Set<String> = []
+    let pages = SettingsSection.allCases.filter { $0 != .effects }.map { ($0, EffectTab.all) } + EffectTab.allCases.map { (.effects, $0) }
+    for (section, tab) in pages {
+        let bench = Bench(section, tab: tab), start = bench.island.settings, before = try keys(start)
+        var controls = bench.pageControls
+        let count = controls.count
+        #expect(count > 2)
+        // The cards are many and alike, a few of them are enough. Those of the effects come after seven tabs.
+        let few = section == .effects ? 7..<10 : section == .country ? 0..<6 : 0..<count
+        for index in 0..<count where few.contains(index) || section == .effects && index >= count - 5 && (tab == .all || tab == .work) {
+            bench.island.settings = start
+            bench.model.refresh()
+            bench.settle()
+            guard controls.indices.contains(index) else { continue }
+            let control = controls[index]
+            #expect(!control.label.isEmpty, "\(section) \(index)")
+            if control.label == Phrase.restoreDefaultSettings(.en) || !control.use(as: "gift") { continue }
+            bench.settle()
+            let after = try keys(bench.island.settings), different = Set(after.keys.filter { after[$0] != before[$0] })
+            // The language also translates the title of the blocks.
+            #expect(different.count <= (control.label == "Русский" ? 2 : 1), "\(control.label): \(different)")
+            changed.formUnion(different)
+            // Not a setting: a button may have made another page of this one.
+            if different.isEmpty {
+                bench.model.tab = tab
+                bench.settle()
+                controls = bench.pageControls
+            }
+        }
+    }
+    let all = Set(NotchCore.Settings.CodingKeys.allCases.map(\.rawValue))
+    #expect(changed == all, "nothing changes \(all.subtracting(changed).sorted())")
+}
+
+@MainActor
+@Test func theWindowSpeaksBothLanguages() throws {
+    let bench = Bench(.general)
+    try bench.press("Русский")
+    #expect(bench.island.settings.language == .ru && bench.island.settings.blockTitle == "Занято")
+    for section in SettingsSection.allCases {
+        bench.model.open(section)
+        bench.settle()
+        #expect(bench.controls.contains { $0.role == "AXHeading" && $0.label == section.title(.ru) })
+        // Only names stay in Latin letters.
+        let names = ["Claude Code", "English", "1", "1.5", "2"]
+        for control in bench.pageControls where !names.contains(control.label) {
+            #expect(control.label.contains { ("а"..."я").contains($0.lowercased()) }, "\(control.label)")
+        }
+    }
+    bench.model.open(.general)
+    bench.settle()
+    try bench.press(Phrase.restoreDefaultSettings(.ru))
+    #expect(bench.island.settings.language == .en && bench.island.settings.personalCalendarID == DemoWorld.settings.personalCalendarID)
+}
+
+/// Parts without a service say so and have no live buttons.
+@MainActor
+@Test func buttonsWithoutServicesSleep() {
+    for section in [SettingsSection.recorder, .sync, .claude] {
+        let bench = Bench(section, services: NoServices.make())
+        #expect(bench.controls.contains { ($0.value as? String) == Phrase.partNotReady(.en) }, "\(section)")
+    }
+    let bench = Bench(.claude, services: NoServices.make())
+    let connect = bench.controls.first { $0.label == Phrase.connect(.en) }
+    #expect(connect?.element.isAccessibilityEnabled?() == false)
+}
+
+@MainActor
+@Test func claudeIsConnectedAndDisconnected() throws {
+    let bench = Bench(.claude)
+    try bench.press(Phrase.disconnect(.en))
+    #expect(bench.model.facts.hooks == .notInstalled && bench.model.noticeText == Phrase.demoNothingWritten(.en))
+    try bench.press(Phrase.connect(.en))
+    #expect(bench.model.facts.hooks == .installed)
+}
+
+/// Removing asks first, and any other click takes the question away.
+@MainActor
+@Test func removingAsksFirst() throws {
+    let bench = Bench(.sync)
+    try bench.press(Phrase.removeMirrored(.en))
+    #expect(bench.model.notice == .askRemoval)
+    try bench.press(Phrase.pause(.en))
+    #expect(bench.model.notice == nil)
+    try bench.press(Phrase.removeMirrored(.en))
+    try bench.press(Phrase.confirmRemove(.en))
+    #expect(bench.model.notice == .removed && bench.model.facts.mirroredCount == 0)
+}
+
+@MainActor
+@Test func previewsMoveOnlyWhileTheyAreSeen() {
+    let bench = Bench(.effects)
+    #expect(!bench.clock.isRunning)
+    bench.clock.isAwake = true
+    #expect(bench.clock.isRunning)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    #expect(bench.clock.ticks > 2)
+    bench.model.open(.general)
+    bench.settle()
+    #expect(!bench.clock.isRunning)
+    bench.model.open(.notch)
+    bench.settle()
+    #expect(bench.clock.isRunning)
+    bench.clock.isAwake = false
+    #expect(!bench.clock.isRunning)
+}
+
+/// Nothing is cut: titles in places of a fixed width are narrower than their places, in the smallest window too.
+@Test(arguments: [Lang.en, .ru])
+func titlesFit(lang: Lang) {
+    func width(_ text: String) -> Double { (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width }
+    for section in SettingsSection.allCases { #expect(width(section.title(lang)) <= 130, "\(section.title(lang))") }
+    let card = ((790.0 - 272 - 18) / 3).rounded(.down)
+    let titles = BurstEffect.allCases.map { $0.title(lang) } + WorkEffect.allCases.map { $0.title(lang) }
+        + HoverEffect.allCases.map { $0.title(lang) } + CalendarStyle.allCases.map { $0.title(lang) } + [Phrase.sameAsAll(lang)]
+    for title in titles { #expect(width(title) <= card - 26, "\(title)") }
+    // Names of countries take as many lines as they need, only a single word has to fit into the usual window.
+    for word in CountryList.inOrder(lang).find("").flatMap({ $0.name.split { " -".contains($0) } }) {
+        #expect(width(String(word)) <= 183.3 - 66, "\(word)")
+    }
+}

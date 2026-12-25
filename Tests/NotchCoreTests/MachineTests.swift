@@ -148,3 +148,30 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
     _ = machine.handle(.focusLost, settings: Settings())
     #expect(machine.presentation.mode == .card)
 }
+
+/// The settings show the hint without a pointer. Only a shut notch can hint, so an open one is shut.
+@Test func theHintCanBeShownFromTheSettings() {
+    #expect(machine(.showHint(true)).presentation.isHovering)
+    #expect(!machine(.showHint(true), .showHint(false)).presentation.isHovering)
+    #expect(machine(.present(.full), .showHint(true)).presentation.mode == .shut)
+}
+
+/// Another session asks while the first one waits.
+@Test func aSecondQuestionOpensTheCardAgain() {
+    var ask = machine(.activity([.ask], byUser: false), .dismiss)
+    #expect(ask.presentation.mode == .shut)
+    #expect(ask.handle(.repeated(.ask), settings: Settings()).last == .fire(count: StateID.ask.spec.bursts, .ask))
+    #expect(ask.presentation.mode == .card)
+    // During a recording it only lights up.
+    var quiet = machine(.activity([.ask, .rec], byUser: false))
+    #expect(quiet.handle(.repeated(.ask), settings: Settings()) == [.fire(count: 1, .ask)] && quiet.presentation.mode == .shut)
+    // An open panel stays.
+    var open = machine(.activity([.ask], byUser: false), .dismiss, .barClicked)
+    _ = open.handle(.repeated(.ask), settings: Settings())
+    #expect(open.presentation.mode == .full && open.presentation.isPinned)
+    var settings = Settings()
+    settings.enabledParts.remove(.claude)
+    #expect(machine(.activity([.ask], byUser: false), settings: settings).presentation.mode == .shut)
+    var off = machine(.activity([.ask], byUser: false), settings: settings)
+    #expect(off.handle(.repeated(.ask), settings: settings).isEmpty)
+}

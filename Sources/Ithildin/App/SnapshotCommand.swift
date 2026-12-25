@@ -3,16 +3,19 @@ import ImageIO
 import IthildinKit
 import LightCore
 import NotchCore
+import SwiftUI
 import UniformTypeIdentifiers
 
 /// Paints the top of a screen into a file with the same code that paints the real one. Needs no permission.
 @MainActor
 enum SnapshotCommand {
     static func run(_ options: LaunchOptions, path: String) throws {
+        if options.section != nil { return try paintSettings(options, path: path) }
         try options.checkPictureSize()
+        let zoom = options.settings.zoom
         let metrics = NotchMetrics(
             screenWidth: options.screenWidth, cameraWidth: options.cameraWidth, barHeight: options.barHeight, scale: options.scale
-        )
+        ).zoomed(zoom)
         var scenery = options.scene
         scenery.isFrozen = true
         let world = DemoWorld(scenery)
@@ -24,7 +27,7 @@ enum SnapshotCommand {
         _ = machine.handle(.activity(scenery.states, byUser: false), settings: options.settings)
         _ = machine.handle(.present(options.mode ?? .shut), settings: options.settings)
         let visible = machine.visible, main = machine.main, mode = machine.presentation.mode, isOpen = mode != .shut
-        let bar = BarView(barHeight: metrics.barHeight, scale: options.scale)
+        let bar = BarView(barHeight: metrics.barHeight, scale: metrics.pictureScale)
         bar.show(Ordering.bar(visible, content: builder.content), isPlaying: false)
         bar.freeze(tick: options.tick)
 
@@ -33,7 +36,7 @@ enum SnapshotCommand {
             mode: mode, sideWidth: bar.sideWidth, cameraWidth: metrics.cameraWidth, screenWidth: metrics.screenWidth
         )
         panel.update(machine.presentation, visible: visible)
-        let highest = options.height ?? (PixelSize.limit / options.scale).rounded(.down) - 17, limit = max(0, highest - metrics.barHeight - 40)
+        let highest = options.height.map { $0 / zoom } ?? (PixelSize.limit / metrics.pictureScale).rounded(.down) - 17, limit = max(0, highest - metrics.barHeight - 40)
         let panelHeight = isOpen ? panel.height(mode: mode, width: width, limit: limit) : 0
         let size = SizeRules.island(
             mode: mode, magnification: hovering ? options.settings.hover.magnification : 1, sideWidth: bar.sideWidth,
@@ -55,14 +58,16 @@ enum SnapshotCommand {
         if let burst = options.burst { queue.fire(count: 1, effect: burst, colors: colors, nowMs: 0, seed: { seed }) }
         let frame = LightComposer.frame(scene, options.settings.light(reduceMotion: false), bursts: &queue, nowMs: options.timeMs, hoverSeed: seed)
 
-        let canvas = CGSize(width: metrics.screenWidth, height: options.height ?? (size.height + 90).rounded(.up))
+        let canvas = CGSize(width: options.screenWidth, height: options.height ?? ((size.height + 90) * zoom).rounded(.up))
         let context = try makeContext(canvas, scale: options.scale)
         guard Backdrop.draw(options.backdrop, in: context, size: canvas) else {
             throw LaunchOptions.Problem(message: "cannot read \(options.backdrop)")
         }
         guard let base = context.data else { return }
+        // From here on in points of the notch.
+        context.scaleBy(x: zoom, y: zoom)
         let pixels = PixelCanvas(
-            base: base, bytesPerRow: context.bytesPerRow, width: context.width, height: context.height, scale: options.scale, origin: .zero
+            base: base, bytesPerRow: context.bytesPerRow, width: context.width, height: context.height, scale: metrics.pictureScale, origin: .zero
         )
         for primitive in frame.flattened(ms: options.timeMs) {
             LightRenderer.draw(primitive, in: context, canvas: pixels, screenWidth: metrics.screenWidth)
@@ -78,6 +83,61 @@ enum SnapshotCommand {
         bar.arrange(viewWidth: size.width, barWidth: size.barWidth, scale: size.barScale)
         bar.render(in: context)
         try write(context, to: path)
+    }
+
+    /// The window of the settings over a wallpaper. The real one lies on Liquid Glass, which only the screen can show:
+    /// here the wallpaper is blurred and tinted instead.
+    private static func paintSettings(_ options: LaunchOptions, path: String) throws {
+        let margin = 40.0, width = SettingsWindowController.size.width, height = options.height ?? SettingsWindowController.size.height
+        let canvas = CGSize(width: width + 2 * margin, height: height + 2 * margin)
+        var scenery = options.scene
+        scenery.isFrozen = true
+        let world = DemoWorld(scenery)
+        world.isRussian = options.settings.language == .ru
+        let services = options.hasNoServices ? NoServices.make() : world.services
+        let model = SettingsModel(island: IslandModel(services: services, settings: options.settings))
+        if let section = options.section { model.open(section) }
+        model.tab = options.effectTab
+        model.search = options.search
+
+        let context = try makeContext(canvas, scale: options.scale), behind = try makeContext(canvas, scale: options.scale)
+        guard Backdrop.draw(options.backdrop, in: context, size: canvas), Backdrop.draw(options.backdrop, in: behind, size: canvas) else {
+            throw LaunchOptions.Problem(message: "cannot read \(options.backdrop)")
+        }
+        let frame = CGRect(x: margin, y: margin, width: width, height: height)
+        let shape = CGPath(roundedRect: frame, cornerWidth: Look.windowRadius, cornerHeight: Look.windowRadius, transform: nil)
+        context.saveGState()
+        context.setShadow(offset: CGSize(width: 0, height: -26 * options.scale), blur: 70 * options.scale, color: CGColor(gray: 0, alpha: 0.53))
+        context.addPath(shape)
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fillPath()
+        context.restoreGState()
+        context.saveGState()
+        context.addPath(shape)
+        context.clip()
+        if let glass = blurred(behind, radius: 5 * options.scale) {
+            context.saveGState()
+            context.translateBy(x: 0, y: canvas.height)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(glass, in: CGRect(origin: .zero, size: canvas))
+            context.restoreGState()
+        }
+        context.setFillColor(red: Look.tint.r, green: Look.tint.g, blue: Look.tint.b, alpha: Look.tint.a)
+        context.fill(frame)
+        context.translateBy(x: margin, y: margin)
+        let view = NSHostingView(rootView: SettingsView(model: model).environment(\.frozenMs, options.timeMs))
+        view.sizingOptions = []
+        draw(view, size: frame.size, in: context)
+        context.restoreGState()
+        try write(context, to: path)
+    }
+
+    private static func blurred(_ context: CGContext, radius: Double) -> CGImage? {
+        guard let image = context.makeImage() else { return nil }
+        let picture = CIImage(cgImage: image)
+        let soft = picture.clampedToExtent().applyingGaussianBlur(sigma: radius)
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.25]).cropped(to: picture.extent)
+        return CIContext().createCGImage(soft, from: picture.extent, format: .BGRA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
     }
 
     /// Views are drawn only in a window, so they get one that is never shown.

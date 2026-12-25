@@ -5,6 +5,7 @@ import LightCore
 /// really moves is painted on every tick.
 @MainActor
 final class LightView: NSView {
+    private let stage = CALayer()
     private let topShade = CAGradientLayer(), burstShade = CAGradientLayer()
     private let shape = CAShapeLayer()
     private let contour, moving: SurfaceTiles
@@ -15,12 +16,13 @@ final class LightView: NSView {
     private var isInStep = false
     private var shownGeometry: NotchGeometry?
 
-    init(size: CGSize, scale: Double) {
+    /// `size` and `scale` count the points of the notch, `zoom` is how much larger they are than those of the window.
+    init(size: CGSize, scale: Double, zoom: Double = 1) {
         screenWidth = size.width
         contour = SurfaceTiles(screenWidth: size.width, scale: scale, island: .cutOut)
         moving = SurfaceTiles(screenWidth: size.width, scale: scale)
         film = LightFilm(screenWidth: size.width, scale: scale)
-        super.init(frame: CGRect(origin: .zero, size: size))
+        super.init(frame: CGRect(x: 0, y: 0, width: size.width * zoom, height: size.height * zoom))
         let root = CALayer()
         layer = root
         wantsLayer = true
@@ -31,7 +33,10 @@ final class LightView: NSView {
         }
         shape.fillColor = CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
         shape.contentsScale = scale
-        for layer in [topShade, burstShade, shape, contour.layer, film.layer, moving.layer] { root.addSublayer(layer) }
+        for layer in [topShade, burstShade, shape, contour.layer, film.layer, moving.layer] { stage.addSublayer(layer) }
+        stage.anchorPoint = .zero
+        stage.setAffineTransform(CGAffineTransform(scaleX: zoom, y: zoom))
+        root.addSublayer(stage)
     }
 
     @available(*, unavailable)

@@ -23,6 +23,13 @@ struct LaunchOptions: Equatable {
     var settings = Settings()
     /// Nil leaves it to the states.
     var mode: NotchMode?
+    /// The page of the settings to open, or to paint.
+    var section: SettingsSection?
+    var effectTab = EffectTab.all
+    /// What is typed into the search of flags.
+    var search = ""
+    /// Nothing is made up and nothing works, as in a build without services.
+    var hasNoServices = false
     /// Which of the days above the calendar.
     var dayIndex = 0
     /// Which meeting of that day is chosen.
@@ -53,6 +60,10 @@ struct LaunchOptions: Equatable {
       --no-access, --no-events
       --lang en|ru
       --country <code>
+      --settings \(SettingsSection.allCases.map(\.rawValue).joined(separator: "|"))
+      --tab \(EffectTab.allCases.map(\.name).joined(separator: "|")), --find <country>
+      --no-hooks, --old-programs, --no-services
+      --zoom 1|1.4
       --work, --hover, --burst <effect>, --reach c|n|e, --hovering
     Pictures:
       --screen <width> --height <points> --notch <width>x<height> --scale <n>
@@ -62,7 +73,8 @@ struct LaunchOptions: Equatable {
 
     init() {}
 
-    init(arguments: [String]) throws {
+    init(arguments: [String], settings: Settings = Settings()) throws {
+        self.settings = settings
         var reader = ArgumentReader(rest: arguments[...])
         while let name = reader.next() {
             if name.hasPrefix("-NS") || name.hasPrefix("-Apple") {
@@ -72,6 +84,7 @@ struct LaunchOptions: Equatable {
             }
             if try readCommand(name, &reader) { continue }
             if try readScene(name, &reader) { continue }
+            if try readSettings(name, &reader) { continue }
             if try readPicture(name, &reader) { continue }
             throw Problem(message: "unknown option \(name)")
         }
@@ -124,7 +137,6 @@ struct LaunchOptions: Equatable {
         case "--event": event = Int(try reader.number(name, orZero: true))
         case "--no-access": scene.access = .denied
         case "--no-events": scene.isEmptyDay = true
-        case "--lang": settings.language = try reader.value(name) == "ru" ? .ru : .en
         case "--work": settings.work = try reader.choice(name)
         case "--hover": settings.hover = try reader.choice(name)
         case "--burst":
@@ -137,6 +149,37 @@ struct LaunchOptions: Equatable {
         }
         return true
     }
+
+    private mutating func readSettings(_ name: String, _ reader: inout ArgumentReader) throws -> Bool {
+        switch name {
+        case "--settings": section = try reader.choice(name)
+        case "--tab":
+            let text = try reader.value(name)
+            guard let tab = EffectTab.allCases.first(where: { $0.name == text }) else { throw Problem(message: "no tab \(text)") }
+            effectTab = tab
+        case "--find": search = try reader.value(name)
+        case "--lang": settings.speak(try reader.value(name) == "ru" ? .ru : .en)
+        case "--zoom":
+            let zoom = try reader.number(name)
+            guard Settings.zooms.contains(zoom) else { throw Problem(message: "--zoom is 1 or 1.4") }
+            settings.zoom = zoom
+        case "--no-hooks": scene.hasHooks = false
+        case "--old-programs": scene.hasOldPrograms = true
+        case "--no-services": hasNoServices = true
+        default: return false
+        }
+        return true
+    }
+
+    /// What the app begins with. A demo keeps to itself unless it has a home of its own.
+    static func startingSettings(_ arguments: [String], home: HomeFolder, store: SettingsStore) -> Settings {
+        let isMadeUp = !Set(arguments).isDisjoint(with: ["--demo", "--snapshot", "--bench", "--bench-work"])
+        if isMadeUp && !home.isOverridden { return DemoWorld.settings }
+        return store.load() ?? (isMadeUp ? DemoWorld.settings : Settings())
+    }
+
+    /// Whether what is changed in the window outlives the app.
+    func keepsSettings(home: HomeFolder) -> Bool { command == .run || command == .demo && home.isOverridden }
 
     private mutating func readPicture(_ name: String, _ reader: inout ArgumentReader) throws -> Bool {
         switch name {

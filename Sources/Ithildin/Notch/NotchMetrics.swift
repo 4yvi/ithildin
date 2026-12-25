@@ -7,10 +7,15 @@ struct NotchMetrics: Equatable {
     var cameraWidth: Double
     var barHeight: Double
     var scale: Double
+    /// The notch and everything in it may be shown larger. All sizes are counted in points of the notch, which are
+    /// that much larger than those of the screen.
+    var zoom = 1.0
 
-    var screenWidth: Double { screenFrame.width }
+    var screenWidth: Double { screenFrame.width / zoom }
+    /// Pixels in a point of the notch.
+    var pictureScale: Double { scale * zoom }
     /// As far down as the light may reach. The window of the light is never resized.
-    var lightHeight: Double { min(screenFrame.height, 900) }
+    var lightHeight: Double { min(screenFrame.height, 900) / zoom }
     /// The highest panel that still has its glow around it.
     var panelLimit: Double { lightHeight - barHeight - 40 }
 
@@ -22,6 +27,12 @@ struct NotchMetrics: Equatable {
         cameraWidth = screen.frame.width - left.width - right.width
         barHeight = screen.safeAreaInsets.top
         scale = screen.backingScaleFactor
+    }
+
+    func zoomed(_ zoom: Double) -> NotchMetrics {
+        var metrics = self
+        metrics.zoom = zoom
+        return metrics
     }
 
     init(screenWidth: Double, cameraWidth: Double, barHeight: Double, scale: Double) {

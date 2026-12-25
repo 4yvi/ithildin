@@ -1,0 +1,156 @@
+import AppKit
+import IthildinKit
+import NotchCore
+import SwiftUI
+
+/// The whole window: black panels on smoked glass.
+struct SettingsView: View {
+    var model: SettingsModel
+    /// The buttons of the window. Nothing for a picture.
+    var window = WindowActions()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HeaderBar(title: Phrase.settings(model.lang), lang: model.lang, window: window)
+            HStack(spacing: 10) {
+                SideBar(model: model)
+                PageView(model: model)
+            }
+            .padding(.horizontal, 10).padding(.bottom, 10)
+        }
+        .padding(1)
+        .overlay { RoundedRectangle(cornerRadius: Look.windowRadius, style: .circular).strokeBorder(Look.edge, lineWidth: 1).allowsHitTesting(false) }
+        .foregroundStyle(Look.text)
+        .environment(\.colorScheme, .dark)
+        .environment(\.locale, Locale(identifier: model.lang == .en ? "en_US" : "ru_RU"))
+    }
+}
+
+struct WindowActions {
+    var close: () -> Void = {}
+    var minimize: () -> Void = {}
+    var zoom: () -> Void = {}
+}
+
+private struct HeaderBar: View {
+    var title: String
+    var lang: Lang
+    var window: WindowActions
+    @State private var isHovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                light(0xff5f57, "xmark", .closeSettings, window.close)
+                light(0xfebc2e, "minus", .minimize, window.minimize)
+                light(0x28c840, "plus", .zoomWindow, window.zoom)
+            }
+            .onHover { isHovering = $0 }
+            Line(title, weight: .semibold).padding(.leading, 8).allowsHitTesting(false).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 46)
+        .background { DragArea() }
+    }
+
+    private func light(_ color: UInt32, _ sign: String, _ name: Phrase, _ action: @escaping () -> Void) -> some View {
+        Press(name: name(lang), radius: 6, action: action) {
+            Circle().fill(Color(hex: color)).frame(width: 12, height: 12).overlay {
+                if isHovering { Image(systemName: sign).font(.system(size: 7, weight: .heavy)).foregroundStyle(.black.opacity(0.55)) }
+            }
+        }
+    }
+}
+
+/// The window is moved by its header.
+private struct DragArea: NSViewRepresentable {
+    final class View: NSView {
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    func makeNSView(context: Context) -> View { View() }
+    func updateNSView(_ view: View, context: Context) {}
+}
+
+private struct SideBar: View {
+    var model: SettingsModel
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Look.sideRadius, style: .circular)
+        VStack(spacing: 2) {
+            ForEach(SettingsSection.allCases, id: \.self) { section in
+                SideButton(section: section, title: section.title(model.lang), isOn: section == model.section) { model.open(section) }
+                if section == .notch || section == .country { Color.clear.frame(height: 10) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11).padding(.vertical, 13)
+        .frame(width: Look.sideWidth)
+        .background(Look.side, in: shape)
+        .overlay { shape.strokeBorder(Look.line, lineWidth: 1) }
+        .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
+            let all = SettingsSection.allCases, index = all.firstIndex(of: model.section) ?? 0
+            let next = index + (press.key == .upArrow ? -1 : 1)
+            if all.indices.contains(next) { model.open(all[next]) }
+            return .handled
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct SideButton: View {
+    var section: SettingsSection
+    var title: String
+    var isOn: Bool
+    var action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Press(name: title, isSelected: isOn, radius: 10, action: action) {
+            HStack(spacing: 10) {
+                SettingsIconView(icon: section.icon, isBright: isOn)
+                Line(title)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).frame(height: 32)
+            .background(isOn ? Look.fill : isHovering ? Look.card : .clear, in: .rect(cornerRadius: 10, style: .circular))
+        }
+        .onHover { isHovering = $0 }
+    }
+}
+
+private struct PageView: View {
+    var model: SettingsModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) { SettingsPage(model: model) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(EdgeInsets(top: 18, leading: 20, bottom: 24, trailing: 20))
+        }
+        // Every page begins at its top.
+        .id(model.section)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Look.panel)
+        .clipShape(.rect(cornerRadius: Look.panelRadius, style: .circular))
+    }
+}
+
+struct SettingsPage: View {
+    var model: SettingsModel
+
+    var body: some View {
+        switch model.section {
+        case .general: GeneralPage(model: model)
+        case .notch: NotchPage(model: model)
+        case .effects: EffectsPage(model: model)
+        case .calendar: CalendarPage(model: model)
+        case .recorder: RecorderPage(model: model)
+        case .sync: SyncPage(model: model)
+        case .country: CountryPage(model: model)
+        case .claude: ClaudePage(model: model)
+        }
+    }
+}
