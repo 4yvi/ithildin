@@ -3,3 +3,18 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+The first version, 0.1.0. Only for a Mac with a notch.
+
+### Added
+
+- The notch: icons and values of up to five parts, a card for what needs an answer, and a panel with the day, the sessions of Claude Code and the country.
+- Light: 18 effects for events, 9 for work in progress, 7 answers to the pointer.
+- Claude Code: the state of every session and answers to permission requests, through hooks that are added and removed by a button.
+- Calendar in eight views, with the time left to the next meeting and its link.
+- Meeting recorder with a local transcript and summary.
+- Sync of a personal and a work calendar with a dry run.
+- The country of the IP address and a signal when it changes.
+- Settings in English and Russian.
+- Taking over from Meeting Reporter and CalMirror: their settings, recordings, models and mirrored events are used as they are.
+- `--demo`, `--snapshot` and `scripts/snapshots.sh` for looking at everything on invented data.
