@@ -95,12 +95,12 @@ struct ContentBuilder {
                 content.buttons = open
                 return content
             }
-            let text = request.question.text, saysMore = request.rules != "Bash(\(text))"
+            let rules = request.rules.map { Self.always($0.place)(lang) + " " + $0.names }.joined(separator: "\n")
             content.title = Phrase.claudeNeedsPermission(lang)
             content.detail = session.project
-            content.quote = Quote(text, hidden: request.question.hidden, rules: saysMore ? request.rules : nil)
+            content.quote = Quote(request.question.text, hidden: request.question.hidden, rules: rules.isEmpty ? nil : rules)
             content.buttons = [StateButton(Phrase.allow(lang), .allow(request.id))]
-                + (request.rules != nil ? [StateButton(Phrase.always(lang), .always(request.id))] : [])
+                + (!rules.isEmpty ? [StateButton(Phrase.always(lang), .always(request.id))] : [])
                 + [StateButton(Phrase.deny(lang), .deny(request.id))]
         case .done:
             content.title = Phrase.claudeIsDone(lang)
@@ -112,6 +112,15 @@ struct ContentBuilder {
             content.buttons = open
         }
         return content
+    }
+
+    private static func always(_ place: ClaudeSession.Rule.Place) -> Phrase {
+        switch place {
+        case .session: .alwaysInSession
+        case .localSettings: .alwaysInProject
+        case .projectSettings: .alwaysForProject
+        case .userSettings: .alwaysEverywhere
+        }
     }
 
     // MARK: - Calendar

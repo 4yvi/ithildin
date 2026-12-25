@@ -146,7 +146,7 @@ enum Hook {
 
     /// `deadline` is for the first sign of life. After it the owner has all the time in the world.
     private static func waitForAnswer(_ app: Int32, _ deadline: Deadline, parent: pid_t) {
-        var lines: [UInt8] = [], piece = [UInt8](repeating: 0, count: 1 << 14), isTaken = false
+        var lines: [UInt8] = [], piece = [UInt8](repeating: 0, count: 1 << 14), isTaken = false, seen = 0
         while true {
             if isReady(app, POLLIN, isTaken ? 2000 : deadline.leftMs) {
                 let count = read(app, &piece, piece.count)
@@ -163,7 +163,10 @@ enum Hook {
                 lines.removeFirst(2)
             }
             // Half an answer is none.
-            if isTaken, let end = lines.firstIndex(of: 0x0A) { return say(Array(lines[...end])) }
+            if isTaken {
+                if let end = lines[seen...].firstIndex(of: 0x0A) { return say(Array(lines[...end])) }
+                seen = lines.count
+            }
             // Claude Code is gone, there is nobody to answer to.
             if getppid() != parent { return }
         }

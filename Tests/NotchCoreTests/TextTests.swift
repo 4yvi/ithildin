@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 import IthildinKit
 import Testing
@@ -80,4 +81,25 @@ import Testing
     #expect(try en.recorded(day(25, 10), minutes: 30, now: now, calendar: calendar) == "today 10:00, 30 min")
     #expect(try ru.recorded(day(24, 16), minutes: 42, now: now, calendar: calendar) == "вчера 16:00, 42 мин")
     #expect(try ru.recorded(day(23, 12), minutes: 8, now: now, calendar: calendar) == "23 декабря 12:00, 8 мин")
+}
+
+/// The letters stand on the screen in the order they are written in.
+@Test(arguments: ["echo אבג; rm גדה 12", "ls ١ - ٢ + a", "אבג | דהו"])
+func partsOfACommandStayInTheirOrder(text: String) {
+    func isInOrder(_ text: String) -> Bool {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text))
+        let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
+        let indices = runs.flatMap { run in
+            var indices = [CFIndex](repeating: 0, count: CTRunGetGlyphCount(run))
+            CTRunGetStringIndices(run, CFRange(), &indices)
+            return indices
+        }
+        return indices == indices.sorted()
+    }
+    #expect(!isInOrder(text) && isInOrder(Formatters.leftToRight(text)))
+}
+
+@Test func plainTextIsLeftAlone() {
+    #expect(Formatters.leftToRight("ls -l\nrm") == "ls -l\nrm")
+    #expect(Formatters.leftToRight("é\n\nb").split(separator: "\n", omittingEmptySubsequences: false).count == 3)
 }

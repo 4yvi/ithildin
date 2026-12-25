@@ -37,15 +37,17 @@ final class IslandModel {
     private var newsBefore: Set<News> = []
     /// The sessions of Claude that want something from the owner or have just finished.
     private var news: Set<News> = []
-    /// The request on the card, and since when.
+    /// The request that may be answered, and since when its buttons are where they are.
     private var front: (request: String, since: Date)?
+    /// When the mouse button or the key that is down now went down.
+    private var press: Date?
     /// A service may need a moment to answer to a button.
     private var pressedAt = Date.distantPast
 
     /// The owner has gone to another program, there is no need for the panel.
     var onLeave: () -> Void = {}
     var clock: () -> Date = { Date() }
-    /// Nobody reads a request faster. A click that comes sooner was meant for what had been there before.
+    /// Nobody reads a request faster. A press that comes sooner was meant for what had been there before.
     static let shortestLook = 0.5
 
     private struct News: Hashable {
@@ -121,9 +123,19 @@ final class IslandModel {
         if request != front?.request { front = request.map { ($0, clock()) } }
     }
 
+    /// The buttons of the panel have appeared, or others stand in their places now.
+    func buttonsMoved() { front?.since = clock() }
+
+    /// `ago`: seconds since a mouse button or a key went down. What counts is what was under the finger then, not when it
+    /// goes up again.
+    func pressBegan(ago: Double) { press = clock().addingTimeInterval(-ago) }
+    func pressEnded() { press = nil }
+
     /// Only the request that is on the screen, and only after a look at it.
     private func answer(_ decision: PermissionDecision, _ request: String) {
-        guard let front, front.request == request, shown.isDemo || clock().timeIntervalSince(front.since) >= Self.shortestLook else {
+        // VoiceOver presses without a mouse or a key.
+        let now = press ?? clock()
+        guard let front, front.request == request, shown.isDemo || now.timeIntervalSince(front.since) >= Self.shortestLook else {
             pressedAt = .distantPast
             return
         }

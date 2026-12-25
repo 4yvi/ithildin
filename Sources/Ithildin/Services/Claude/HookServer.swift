@@ -10,6 +10,8 @@ final class HookServer: @unchecked Sendable {
         case event(HookEnvelope, request: String?)
         /// The hook has gone before it was answered. `wasHeld`: it had known that the request was taken.
         case closed(request: String, wasHeld: Bool)
+        /// An answer has not got through as a whole, so there was none.
+        case lost(session: String)
     }
 
     struct Problem: LocalizedError, Equatable {
@@ -25,10 +27,12 @@ final class HookServer: @unchecked Sendable {
     private static let patience = DispatchTimeInterval.seconds(2)
 
     private final class Connection {
-        enum Stage { case reading, asked, held }
+        enum Stage { case reading, asked, held, answered }
 
         let id: String, file: Int32, source: any DispatchSourceRead
-        var line = Data(), stage = Stage.reading
+        var line = Data(), stage = Stage.reading, session = ""
+        /// What of the answer is still to be written.
+        var rest: ArraySlice<UInt8> = []
 
         init(id: String, file: Int32, source: any DispatchSourceRead) {
             (self.id, self.file, self.source) = (id, file, source)
@@ -191,6 +195,7 @@ final class HookServer: @unchecked Sendable {
 
     private func hasGone(_ connection: Connection) {
         close(connection)
+        if connection.stage == .answered { return receive(.lost(session: connection.session)) }
         if connection.stage != .reading { receive(.closed(request: connection.id, wasHeld: connection.stage == .held)) }
     }
 
@@ -198,6 +203,7 @@ final class HookServer: @unchecked Sendable {
         let envelope = HookEnvelope(line: connection.line)
         connection.line = Data()
         guard let envelope else { return close(connection) }
+        connection.session = envelope.event.session
         let asks = envelope.event.name == "PermissionRequest"
         if asks { connection.stage = .asked } else { close(connection) }
         receive(.event(envelope, request: asks ? connection.id : nil))
@@ -209,25 +215,44 @@ final class HookServer: @unchecked Sendable {
     func hold(_ request: String) {
         queue.async { [self] in
             guard let connection = connections[request], connection.stage == .asked else { return }
-            if write("+\n", to: connection) { connection.stage = .held } else { hasGone(connection) }
+            if write([0x2B, 0x0A], to: connection) == 2 { connection.stage = .held } else { hasGone(connection) }
         }
     }
 
     /// What the hook has to print. It must be one line.
     func answer(_ request: String, _ text: String) {
         queue.async { [self] in
-            guard let connection = connections[request] else { return }
-            if connection.stage == .held && !text.isEmpty { _ = write(text + "\n", to: connection) }
-            close(connection)
+            guard let connection = connections[request], connection.stage != .answered else { return }
+            if connection.stage != .held || text.isEmpty { return close(connection) }
+            connection.stage = .answered
+            connection.rest = Array((text + "\n").utf8)[...]
+            send(request, until: .now() + Self.patience)
         }
     }
 
     /// No decision.
     func drop(_ request: String) { answer(request, "") }
 
-    /// Answers are short and the buffer is empty. What does not go at once does not go: half a line is no answer.
-    private func write(_ text: String, to connection: Connection) -> Bool {
-        let bytes = Array(text.utf8)
-        return Darwin.write(connection.file, bytes, bytes.count) == bytes.count
+    /// A long answer does not fit into the socket at once. The hook takes half a line for none.
+    private func send(_ request: String, until end: DispatchTime) {
+        guard let connection = connections[request] else { return }
+        while !connection.rest.isEmpty {
+            let count = write(connection.rest, to: connection)
+            if count > 0 {
+                connection.rest = connection.rest.dropFirst(count)
+            } else if count < 0 && errno == EINTR {
+                continue
+            } else if count < 0 && errno == EAGAIN && .now() < end {
+                queue.asyncAfter(deadline: .now() + .milliseconds(1)) { [weak self] in self?.send(request, until: end) }
+                return
+            } else {
+                return hasGone(connection)
+            }
+        }
+        close(connection)
+    }
+
+    private func write(_ bytes: ArraySlice<UInt8>, to connection: Connection) -> Int {
+        bytes.withUnsafeBytes { Darwin.write(connection.file, $0.baseAddress, $0.count) }
     }
 }

@@ -11,16 +11,29 @@ public struct ClaudeSession: Equatable, Sendable, Identifiable {
         }
     }
 
+    /// What "Always" would write down.
+    public struct Rule: Equatable, Sendable {
+        /// Where, in the order Claude Code reads them: this session, the owner's settings of the project, the settings
+        /// everybody in the project shares, the owner's settings for everything.
+        public enum Place: String, Sendable { case session, localSettings, projectSettings, userSettings }
+
+        /// "Bash(npm run:*)", several with commas between them.
+        public var names: String
+        public var place: Place
+
+        public init(_ names: String, _ place: Place) { (self.names, self.place) = (names, place) }
+    }
+
     /// A permission that can be given from the notch.
     public struct Request: Equatable, Sendable, Identifiable {
         /// The answer goes to exactly this one, never to what has come instead of it.
         public var id: String
         /// What Claude wants to do.
         public var question: ShownText
-        /// What "Always" would allow. Nil when there is nothing to remember.
-        public var rules: String?
+        /// What "Always" would allow. Empty when there is nothing to remember.
+        public var rules: [Rule]
 
-        public init(id: String, question: ShownText, rules: String? = nil) {
+        public init(id: String, question: ShownText, rules: [Rule] = []) {
             self.id = id
             self.question = question
             self.rules = rules

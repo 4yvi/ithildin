@@ -60,8 +60,13 @@ public struct Formatters: Equatable, Sendable {
         )
     }
 
-    /// What a click on "Always" would allow from now on.
-    public func alwaysAllows(_ rules: String) -> String { pick("Always allows: ", "Всегда разрешит: ") + rules }
+    /// Somebody else's words from left to right, whatever letters are in them. Otherwise a few Hebrew letters would show the
+    /// parts of a command in another order than they run in. Only for the screen.
+    public static func leftToRight(_ text: String) -> String {
+        if text.utf8.allSatisfy({ $0 < 0x80 }) { return text }
+        return text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { "\u{2066}\u{202D}\($0)\u{202C}\u{2069}" }.joined(separator: "\n")
+    }
 
     public func recording(_ seconds: Int) -> String { pick("Recording ", "Идёт запись ") + clock(seconds) }
 

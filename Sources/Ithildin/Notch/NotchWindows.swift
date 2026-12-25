@@ -32,6 +32,11 @@ final class IslandWindow: NSPanel {
     var takesKeyboard = false
     var onEscape: () -> Void = {}
     var onFocusLost: () -> Void = {}
+    /// Seconds since a mouse button or a key went down. Nil: it is up again.
+    var onPress: (Double?) -> Void = { _ in }
+    /// Counts the presses. Nil when nothing is down.
+    private var press: Int?
+    private var presses = 0
     private let metrics: NotchMetrics
 
     init(metrics: NotchMetrics, bar: BarView, panel: any IslandPanel) {
@@ -46,8 +51,40 @@ final class IslandWindow: NSPanel {
 
     override var canBecomeKey: Bool { takesKeyboard }
 
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown: pressBegan(ago: ProcessInfo.processInfo.systemUptime - event.timestamp)
+        case .keyDown:
+            if !event.isARepeat {
+                pressBegan(ago: ProcessInfo.processInfo.systemUptime - event.timestamp)
+            } else if press == nil {
+                // It went down in another window.
+                pressBegan(ago: .infinity)
+            }
+        default: break
+        }
+        super.sendEvent(event)
+        if event.type == .leftMouseUp || event.type == .keyUp {
+            // The button may act a moment later.
+            DispatchQueue.main.async { [weak self, press] in self?.pressEnded(press) }
+        }
+    }
+
+    private func pressBegan(ago: Double) {
+        presses += 1
+        press = presses
+        onPress(max(0, ago))
+    }
+
+    private func pressEnded(_ which: Int?) {
+        if press == nil || press != which { return }
+        press = nil
+        onPress(nil)
+    }
+
     override func resignKey() {
         super.resignKey()
+        pressEnded(press)
         onFocusLost()
     }
 

@@ -1,7 +1,7 @@
 import Foundation
 
-/// A JSON value that remembers the order of its keys and the exact text of its numbers. The settings of Claude Code
-/// belong to somebody else: whatever we do not change has to be written back as it was.
+/// A JSON value that remembers the order of its keys and the exact text of its numbers, so what goes back to Claude Code
+/// is what has come from it.
 public indirect enum JSON: Equatable, Sendable {
     public struct Member: Equatable, Sendable {
         public var key: String
@@ -45,18 +45,6 @@ public indirect enum JSON: Equatable, Sendable {
     public var items: [JSON]? { if case .array(let items) = self { items } else { nil } }
     public var members: [Member]? { if case .object(let members) = self { members } else { nil } }
     public var integer: Int? { if case .number(let text) = self { Int(text) } else { nil } }
-
-    /// Changes the value of a key where it stands, adds a new key at the end, removes it for nil.
-    mutating func set(_ key: String, to value: JSON?) {
-        guard case .object(var members) = self else { return }
-        let index = members.lastIndex { $0.key == key }
-        switch (index, value) {
-        case (let index?, let value?): members[index].value = value
-        case (nil, let value?): members.append(Member(key, value))
-        case (_, nil): members.removeAll { $0.key == key }
-        }
-        self = .object(members)
-    }
 
     // MARK: - Writing
 

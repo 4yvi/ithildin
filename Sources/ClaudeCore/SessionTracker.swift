@@ -159,7 +159,7 @@ public struct SessionTracker: Sendable {
     public mutating func answer(_ decision: PermissionDecision, request id: String, now: Date) -> String? {
         guard let entry = entries.first(where: { $0.requests.contains { $0.shown.id == id } }),
               let request = entry.requests.first(where: { $0.shown.id == id }) else { return nil }
-        if decision == .always && request.shown.rules == nil { return nil }
+        if decision == .always && request.shown.rules.isEmpty { return nil }
         change(entry.id, now) { entry in
             entry.requests.removeAll { $0.shown.id == id }
             if decision == .pass { entry.base = .question }
@@ -175,6 +175,9 @@ public struct SessionTracker: Sendable {
             if !wasHeld { entry.base = .question }
         }
     }
+
+    /// An answer has not got through to the hook, so Claude asks in the terminal.
+    public mutating func answerLost(session: String, now: Date) { change(session, now) { ($0.base, $0.note) = (.question, nil) } }
 
     /// There is nowhere to show them any more. They are left to the terminal.
     public mutating func releaseAll(now: Date) -> [String] {

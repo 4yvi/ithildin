@@ -189,7 +189,7 @@ extension DemoWorld: ClaudeProviding {
         let states = Ordering.visible(active, Settings()).filter { $0.spec.part == .claude }
         let known: [StateID: SessionStatus] = [.work: .working, .ask: .waiting, .done: .done, .err: .failed]
         return (states.isEmpty ? [.idle] : states).enumerated().map { index, state in
-            let request = ClaudeSession.Request(id: "0", question: ShownText("npm run build"), rules: "Bash(npm run build)")
+            let request = ClaudeSession.Request(id: "0", question: ShownText("npm run build"), rules: [.init("Bash(npm run build)", .localSettings)])
             let error = isRussian ? "сервер не отвечает" : "the server does not answer"
             return ClaudeSession(
                 id: "\(index)", project: index == 0 ? "moon-base" : "star-map", host: "example.narsil", status: known[state] ?? .idle,

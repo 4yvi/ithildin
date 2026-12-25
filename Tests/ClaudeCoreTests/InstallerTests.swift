@@ -90,27 +90,86 @@ private func mode(_ url: URL) throws -> Int? { try FileManager.default.attribute
     #expect(try HooksInstaller.transform(old, command: command, remove: true) == old)
 }
 
-@Test(arguments: ["{}", "{\n\t\"a\": 1\n}", "{\n    \"hooks\": {\n        \"Stop\": [\n            {\n                \"hooks\": []\n            }\n        ]\n    }\n}\n"])
-func otherFilesAreRestoredToo(text: String) throws {
+/// Every way a file may be written. Nothing but our lines may change, and without them it is the same file again.
+@Test(arguments: [
+    "{}", "{}\n", "{ }", "{\n}", "{\n\n}\n", "  {} ", "{\r\n}\r\n", "{\"hooks\":{}}", "{\"hooks\": { }, \"a\": 1}",
+    "{\n  \"hooks\": {}\n}\n", "{\n  \"hooks\": {\n  }\n}\n", "{\n  \"hooks\": {\n    \"Stop\": [],\n    \"PreToolUse\": [ ]\n  }\n}",
+    "{\"hooks\":{\"Stop\":[]}}", "{\n\t\"a\": 1\n}", "{\"a\":1,\"b\":[1,2]}", "{\"a\": 1, \"b\": [1, 2]}\n",
+    // Short lists in one line, blank lines, a member behind the hooks.
+    "{\n  \"allow\": [\"a\", \"b\"],\n\n  \"hooks\": {\n    \"Stop\": [{\"hooks\": []}]\n  },\n  \"z\": {\"x\":1}\n}\n",
+    "{\r\n  \"a\": [1, 2],\r\n  \"hooks\": {\r\n    \"Stop\": [\r\n      {\r\n        \"hooks\": []\r\n      }\r\n    ]\r\n  }\r\n}",
+    "{\n  \"a\": \"\\u00e9\\/\\ud83d\\ude80 \\\"]}\",\n  \"b\": 1.0e+2\n}", "{\n  \"a\": 1, \"b\": 2 }",
+    "{\"hooks\": {\"Other\": 5, \"Stop\": [ {\"hooks\":[ {\"type\":\"command\",\"command\":\"say \\\"}\\\"\"} ]} ]}}"
+])
+func everyByteComesBack(text: String) throws {
     let old = Data(text.utf8), new = try HooksInstaller.transform(old, command: command, remove: false)
     #expect(HooksInstaller.status(new, command: command) == .installed)
     #expect(String(decoding: try HooksInstaller.transform(new, command: command, remove: true), as: UTF8.self) == text)
+    // An old connection is replaced without a trace as well.
+    let before = try HooksInstaller.transform(old, command: HooksInstaller.command(helper: "'/old/bin/ithildin-hook'"), remove: false)
+    #expect(try HooksInstaller.transform(before, command: command, remove: false) == new)
+    if text.contains("\r\n") { #expect(!String(decoding: new, as: UTF8.self).replacing("\r\n", with: "").contains("\n")) }
+    // Claude Code may write the file anew while we are connected. What was empty stays empty even then.
+    let again = Data(try JSON(new).pretty(indent: "  ").utf8)
+    #expect(try JSON(HooksInstaller.transform(again, command: command, remove: true)) == JSON(old))
+}
+
+@Test func newLinesStandLikeTheirNeighbours() throws {
+    let new = try HooksInstaller.transform(Data("{\n    \"a\": [1, 2]\n}\n".utf8), command: "x", remove: false)
+    let start = """
+    {
+        "a": [1, 2],
+        "hooks": {
+            "SessionStart": [
+                {
+                    "matcher": "*",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "x",
+                            "timeout": 5
+                        }
+                    ]
+                }
+            ],
+            "SessionEnd": [
+
+    """
+    #expect(String(decoding: new, as: UTF8.self).hasPrefix(start) && new.suffix(10) == Data("]\n    }\n}\n".utf8))
+}
+
+/// Only our own line, of this home or an earlier one.
+@Test func othersWithASimilarNameStay() throws {
+    for line in [
+        command, HooksInstaller.command(helper: "'/tmp/it'\\''s/bin/ithildin-hook'"), "~/Library/x/Ithildin/bin/ithildin-hook",
+        "\"$HOME/Library/Application Support/Ithildin/bin/ithildin-hook\""
+    ] { #expect(HooksInstaller.isOurs(line, current: command), "\(line)") }
+    for line in [
+        "/x/my-ithildin-hook-wrapper.sh", "my-ithildin-hook", "/Ithildin/bin/ithildin-hook --more", "echo /Ithildin/bin/ithildin-hook",
+        "/opt/bin/ithildin-hook", "/bin/echo /x/Ithildin/bin/ithildin-hook", "/a;/Ithildin/bin/ithildin-hook", command + "; say hi", "h='/a'; rm x; h='/bin/ithildin-hook'; [ -x \"$h\" ] && exec \"$h\" || cat > /dev/null", ""
+    ] {
+        #expect(!HooksInstaller.isOurs(line, current: command), "\(line)")
+        let text = Data(JSON.object([JSON.Member("hooks", .object([JSON.Member("Stop", .array([.object([
+            JSON.Member("hooks", .array([.object([JSON.Member("command", .string(line))])]))
+        ])]))]))]).compact.utf8)
+        #expect(try HooksInstaller.transform(text, command: command, remove: true) == text)
+        let new = try HooksInstaller.transform(text, command: command, remove: false)
+        #expect(try HooksInstaller.transform(new, command: command, remove: true) == text)
+    }
 }
 
 @Test func anOldOrBrokenConnectionIsPartial() throws {
-    let old = try HooksInstaller.transform(Data(theirs.utf8), command: "/old/ithildin-hook", remove: false)
+    let old = try HooksInstaller.transform(Data(theirs.utf8), command: HooksInstaller.command(helper: "'/old/bin/ithildin-hook'"), remove: false)
     #expect(HooksInstaller.status(old, command: command) == .partial)
     let new = try HooksInstaller.transform(old, command: command, remove: false)
     #expect(HooksInstaller.status(new, command: command) == .installed && !String(decoding: new, as: UTF8.self).contains("/old/"))
-    var json = try JSON(new), hooks = try #require(json["hooks"])
-    hooks.set("Stop", to: nil)
-    json.set("hooks", to: hooks)
-    #expect(HooksInstaller.status(Data(json.compact.utf8), command: command) == .partial)
+    let less = String(decoding: new, as: UTF8.self).replacing("\"Stop\"", with: "\"Other\"")
+    #expect(HooksInstaller.status(Data(less.utf8), command: command) == .partial)
 }
 
 /// Somebody has put another command into the same group.
 @Test func aSharedGroupKeepsTheOthers() throws {
-    let text = #"{"hooks":{"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"/a/ithildin-hook"},{"type":"command","command":"say done"}]}]}}"#
+    let text = #"{"hooks":{"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"/a/Ithildin/bin/ithildin-hook"},{"type":"command","command":"say done"}]}]}}"#
     let back = try HooksInstaller.transform(Data(text.utf8), command: command, remove: true)
     #expect(try JSON(back).compact == #"{"hooks":{"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"say done"}]}]}}"#)
 }
