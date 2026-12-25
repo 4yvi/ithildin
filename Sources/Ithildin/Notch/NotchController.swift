@@ -30,6 +30,8 @@ final class NotchController {
     /// A card has not been answered in time.
     var onTimeout: (StateID) -> Void = { _ in }
     var onSettings: () -> Void = {}
+    /// Seconds since a mouse button or a key went down in the notch. Nil: it is up again.
+    var onPress: (Double?) -> Void = { _ in }
     /// The light on the notch is there because of the settings. Real news take it over.
     private(set) var isTrying = false
     /// For the measurements: a hand on the mouse must not change them.
@@ -240,6 +242,7 @@ final class NotchController {
         bar.onPress = { [weak self] in self?.send(.barClicked) }
         islandWindow.onEscape = { [weak self] in self?.send(.escape) }
         islandWindow.onFocusLost = { [weak self] in self?.send(.focusLost) }
+        islandWindow.onPress = { [weak self] in self?.onPress($0) }
         let clock = FrameClock(view: lightWindow.light)
         clock.onTick = { [weak self] in self?.tick(nowMs: $0) }
         let size = SizeRules.island(

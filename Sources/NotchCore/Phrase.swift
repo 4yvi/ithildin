@@ -5,6 +5,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case settings, idle, working, needsPermission, done, error, meetingSoon, recordTheMeeting, recording
     case meetingNotRecorded, anotherOneStarted, stopRecordingQuestion, transcript, summaryReady, calendarSync
     case calendarsInSync, countryChanged, claudeIsWorking, claudeNeedsPermission, allow, always, deny, claudeIsDone
+    case alwaysInSession, alwaysInProject, alwaysForProject, alwaysEverywhere
     case claudeStopped, offerTitle, record, notNow, stopRecording, callTitle, stopTitle, stop, keepRecording
     case transcribing, open, later, syncingCalendars, today, tomorrow, calendarList, calendarRoad, calendarBoard
     case calendarTape, notch, effects, calendar, meetingRecorder, country, general, hoverGrow, hoverGlow, allEvents
@@ -79,6 +80,10 @@ public enum Phrase: String, CaseIterable, Sendable {
     allow|Allow|Разрешить
     always|Always|Всегда
     deny|Deny|Нет
+    alwaysInSession|“Always” in this session:|«Всегда» в этой сессии:
+    alwaysInProject|“Always” in this project:|«Всегда» в этом проекте:
+    alwaysForProject|“Always” in this project, for everybody in it:|«Всегда» в этом проекте, для всех его участников:
+    alwaysEverywhere|“Always” everywhere, in all projects:|«Всегда» везде, во всех проектах:
     claudeIsDone|Claude is done|Claude закончил
     claudeStopped|Claude stopped|Claude остановился
     offerTitle|Meeting started. Record it?|Встреча началась. Записать?

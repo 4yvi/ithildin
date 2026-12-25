@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native engines (whisper.cpp, llama.cpp)
+        run: |
+          brew list cmake >/dev/null 2>&1 || brew install cmake
+          scripts/build-native.sh
+      - name: Test
+        run: swift test
+      - name: Package
+        run: scripts/package.sh "${GITHUB_REF_NAME#v}"
+      - name: Check the app
+        run: |
+          app=dist/Ithildin.app
+          codesign --verify --strict --deep "$app"
+          for file in MacOS/Ithildin MacOS/ithildin-hook MacOS/llama-server Resources/AppIcon.icns Resources/THIRD_PARTY_NOTICES.md; do
+            [[ -s "$app/Contents/$file" ]] || { echo "Missing in the app: $file" >&2; exit 1; }
+          done
+      - name: Disk image and archive
+        run: |
+          name="Ithildin-${GITHUB_REF_NAME#v}"
+          stage="$(mktemp -d)"
+          ditto dist/Ithildin.app "$stage/Ithildin.app"
+          ln -s /Applications "$stage/Applications"
+          # hdiutil now and then finds its own volume busy, a second try helps.
+          for try in 1 2 3; do
+            hdiutil create -ov -volname Ithildin -srcfolder "$stage" -format UDZO "dist/$name.dmg" && break
+            [[ "$try" -lt 3 ]] || exit 1
+            sleep 5
+          done
+          ditto -c -k --keepParent dist/Ithildin.app "dist/$name.zip"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.dmg dist/*.zip --generate-notes --title "$GITHUB_REF_NAME"

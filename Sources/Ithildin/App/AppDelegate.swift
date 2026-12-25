@@ -79,9 +79,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Whether anything can be seen decides whether Claude waits for an answer from here.
-    private static func connect(_ live: LiveServices, _ model: IslandModel, _ controller: NotchController) {
+    static func connect(_ live: LiveServices, _ model: IslandModel, _ controller: NotchController) {
         live.claude.canShow = { [weak model, weak controller] in
             controller?.isSeen == true && model?.settings.enabledParts.contains(.claude) == true
+        }
+        let onSettings = model.onSettings
+        model.onSettings = { [weak live] in
+            onSettings($0)
+            // Claude may have been switched off: nobody waits for an answer that cannot be given.
+            live?.claude.visibilityChanged()
         }
         controller.onPresentation = { [weak live] presentation in
             live?.states.presentationChanged(presentation)
@@ -91,13 +97,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// States and words go down to the notch, clicks go back up.
-    private static func connect(_ model: IslandModel, _ panel: PanelHost, _ controller: NotchController) {
+    static func connect(_ model: IslandModel, _ panel: PanelHost, _ controller: NotchController) {
         model.onStates = { [weak controller] in controller?.show($0, byUser: $1) }
         model.onRepeated = { [weak controller] in controller?.repeated($0) }
         model.onLeave = { [weak controller] in controller?.send(.dismiss) }
         model.onContent = { [weak controller] in controller?.contentChanged() }
         controller.content = { [weak model] in model?.builder.content(of: $0) ?? StateContent() }
         controller.onSecond = { [weak model] in model?.secondPassed() }
+        controller.onPress = { [weak model] in if let ago = $0 { model?.pressBegan(ago: ago) } else { model?.pressEnded() } }
         controller.onTimeout = { [weak model] in model?.timedOut($0) }
         panel.onInteraction = { [weak controller] in controller?.panelInteraction() }
         panel.actions.dismiss = { [weak controller] in controller?.send(.dismiss) }

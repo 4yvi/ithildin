@@ -1,3 +1,4 @@
+import AppKit
 import ClaudeCore
 import Darwin
 import Foundation
@@ -38,6 +39,12 @@ private final class Hook {
 
     deinit { if process.isRunning { process.terminate() } }
 
+    /// Reads while the helper prints: a pipe holds only a little.
+    func collect() -> Task<Data, Never> {
+        let file = output.fileHandleForReading
+        return Task.detached { file.readDataToEndOfFile() }
+    }
+
     /// What it has printed, how it has ended, and after how many seconds. The run loop goes on meanwhile.
     @MainActor
     func end() async throws -> (text: String, code: Int32, seconds: Double) {
@@ -49,6 +56,9 @@ private final class Hook {
 }
 
 private struct TooLong: Error {}
+
+@MainActor
+private final class Box { var messages: [HookServer.Message] = [] }
 
 @MainActor
 private func wait(_ isDone: @MainActor () -> Bool) async throws {
@@ -166,7 +176,7 @@ struct ClaudeTests {
             let hook = try await stage.ask()
             #expect(stage.active == [.ask])
             let content = stage.model.builder.content(of: .ask)
-            #expect(content.detail == "moon-base" && content.quote == Quote("npm run build", rules: "Bash(npm run:*)"))
+            #expect(content.detail == "moon-base" && content.quote == Quote("npm run build", rules: "“Always” in this project: Bash(npm run:*)"))
             try stage.press(button)
             let result = try await hook.end()
             #expect(result.text.contains(answer) && result.code == 0, "\(result.text)")
@@ -335,6 +345,62 @@ struct ClaudeTests {
         #expect(stage.active == [.ask])
         try stage.press(.allow)
         #expect(try await hook.end().text.contains("allow"))
+    }
+
+    /// Through the settings, without waiting for the notch: it may have no screen.
+    @Test func switchingClaudeOffLetsTheHooksGo() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        var metrics = NotchMetrics(screenWidth: 1440, cameraWidth: 200, barHeight: 32, scale: 2)
+        metrics.screenFrame.origin = CGPoint(x: -30_000, y: -30_000)
+        _ = NSApplication.shared
+        let controller = NotchController(panel: PanelHost(model: stage.model), tracker: ScreenTracker(fixed: metrics), stillness: true)
+        defer { controller.islandWindow?.orderOut(nil) }
+        AppDelegate.connect(stage.live, stage.model, controller)
+        let hook = try await stage.ask()
+        stage.model.settings.enabledParts.remove(.claude)
+        #expect(stage.sessions.first?.request == nil && stage.sessions.first?.status == .question)
+        let result = try await hook.end()
+        #expect(result.text.isEmpty && result.code == 0)
+    }
+
+    /// An answer of this size does not fit into the socket at once.
+    @Test(arguments: [true, false]) func aLongAnswerComesAsAWhole(isRead: Bool) async throws {
+        let home = try temporaryHome(), box = Box()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let server = HookServer(folder: home) { message in DispatchQueue.main.async { MainActor.assumeIsolated { box.messages.append(message) } } }
+        try server.start()
+        defer { server.stop() }
+        let long = String(repeating: "x", count: 1_000_000)
+        func asked() -> String? { if case .event(_, let request)? = box.messages.first { request } else { nil } }
+        if isRead {
+            let hook = try Hook(event("PermissionRequest", build), home: home), output = hook.collect()
+            try await wait { asked() != nil }
+            let request = try #require(asked())
+            server.hold(request)
+            server.answer(request, long)
+            #expect(await output.value.count == long.count + 1)
+            #expect(box.messages.count == 1)
+            return
+        }
+        // This one never reads.
+        let file = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(file) }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array((home.path + "/hook.sock").utf8)) }
+        _ = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(file, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        let line = Array((#"{"v":1,"pid":99,"event":"# + event("PermissionRequest", build) + "}\n").utf8)
+        #expect(write(file, line, line.count) == line.count)
+        try await wait { asked() != nil }
+        let request = try #require(asked())
+        server.hold(request)
+        server.answer(request, long)
+        try await wait { box.messages.count == 2 }
+        guard case .lost(let session)? = box.messages.last else { throw TooLong() }
+        #expect(session == "a")
     }
 
     @Test func doneGoesAwayAndComesAgain() {

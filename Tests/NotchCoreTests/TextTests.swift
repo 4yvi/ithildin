@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 import IthildinKit
 import Testing
@@ -87,4 +88,25 @@ import Testing
     #expect(en.largePass(added: 30, changed: 1, removed: 2) == "The sync wants to add 30, change 1, remove 2")
     #expect(ru.largePass(added: 0, changed: 0, removed: 26) == "Синхронизация хочет удалить 26")
     #expect(ru.alsoShown(by: "FlagSentry").hasPrefix("FlagSentry"))
+}
+
+/// The letters stand on the screen in the order they are written in.
+@Test(arguments: ["echo אבג; rm גדה 12", "ls ١ - ٢ + a", "אבג | דהו"])
+func partsOfACommandStayInTheirOrder(text: String) {
+    func isInOrder(_ text: String) -> Bool {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text))
+        let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
+        let indices = runs.flatMap { run in
+            var indices = [CFIndex](repeating: 0, count: CTRunGetGlyphCount(run))
+            CTRunGetStringIndices(run, CFRange(), &indices)
+            return indices
+        }
+        return indices == indices.sorted()
+    }
+    #expect(!isInOrder(text) && isInOrder(Formatters.leftToRight(text)))
+}
+
+@Test func plainTextIsLeftAlone() {
+    #expect(Formatters.leftToRight("ls -l\nrm") == "ls -l\nrm")
+    #expect(Formatters.leftToRight("é\n\nb").split(separator: "\n", omittingEmptySubsequences: false).count == 3)
 }

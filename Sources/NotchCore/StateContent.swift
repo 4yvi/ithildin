@@ -30,7 +30,7 @@ public struct Quote: Equatable, Sendable {
     public var text: String
     /// How many characters are not in `text`.
     public var hidden: Int
-    /// What "Always" would allow, when that is more than `text`.
+    /// What "Always" would allow and where, in whole sentences.
     public var rules: String?
 
     public init(_ text: String, hidden: Int = 0, rules: String? = nil) {

@@ -60,6 +60,8 @@ final class ClaudeService: ClaudeProviding {
                 drop(outcome.released)
             case .closed(let request, let wasHeld):
                 tracker.close(request: request, wasHeld: wasHeld, now: Date())
+            case .lost(let session):
+                tracker.answerLost(session: session, now: Date())
             }
         }
     }

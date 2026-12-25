@@ -117,7 +117,8 @@ struct EventDetail: View {
     var body: some View {
         let schedule = context.schedule, lang = context.lang, texts = context.texts, isPast = schedule.isPast(event)
         VStack(alignment: .leading, spacing: 0) {
-            Line(event.title, size: 13.5, weight: .semibold, lineHeight: 20, limit: 2)
+            // 20.25 for the letters, and a little more: in the mock-up they share the line with smaller ones.
+            Line(event.title, size: 13.5, weight: .semibold, lineHeight: 20.5, limit: 2)
             Line(context.text.range(event) + ", " + moment, lineHeight: 19.5).foregroundStyle(Ink.dim)
             if let link = event.link { LinkLine(link: link.url.absoluteString, lineHeight: 19.5) }
             Line(origin, lineHeight: 19.5, limit: 2).foregroundStyle(Ink.dim)
@@ -127,7 +128,7 @@ struct EventDetail: View {
             }
             if isPast, let summary = context.day.summaries[event.id] {
                 Button { actions.perform(.openSummary(summary)) } label: {
-                    Line(Text(Phrase.openSummary(lang)).underline(), lineHeight: 19.5).foregroundStyle(Ink.link)
+                    Line(Phrase.openSummary(lang), lineHeight: 19.5).underlined().foregroundStyle(Ink.link)
                 }
                 .buttonStyle(.plain)
             }

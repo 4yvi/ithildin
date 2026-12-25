@@ -100,15 +100,15 @@ struct QuoteView: View {
         }
     }
 
-    static func line(_ source: String, _ quote: Quote) -> Line { Line(source + ": " + quote.text) }
+    static func line(_ source: String, _ quote: Quote) -> Line { Line(Formatters.leftToRight(source + ": " + quote.text)) }
 
     private var whole: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Line(source).foregroundStyle(Ink.dim)
-            Text(verbatim: quote.text).font(.system(size: 12, design: .monospaced)).foregroundStyle(Ink.text)
+            Line(Formatters.leftToRight(source)).foregroundStyle(Ink.dim)
+            Text(verbatim: Formatters.leftToRight(quote.text)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Ink.text)
                 .fixedSize(horizontal: false, vertical: true)
             if quote.hidden > 0 { note(texts.notShown(quote.hidden)).foregroundStyle(Color(Palette.yellow)) }
-            if let rules = quote.rules { note(texts.alwaysAllows(rules)).foregroundStyle(Ink.dim) }
+            if let rules = quote.rules { note(Formatters.leftToRight(rules)).foregroundStyle(Ink.dim) }
         }
         .padding(.bottom, 2)
     }
