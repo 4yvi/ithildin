@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Ithildin</string>
+    <key>CFBundleIdentifier</key><string>io.github.4yvi.Ithildin</string>
+    <key>CFBundleExecutable</key><string>Ithildin</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.0.0</string>
+    <key>CFBundleVersion</key><string>0.0.0</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Ithildin shows your next meetings around the notch and, if you ask it to, keeps two calendars in step.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Ithildin records your side of a meeting when you press Record. The recording stays on this Mac.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Ithildin records the other side of a call when you press Record. The recording stays on this Mac.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>macOS hands over the sound of a call together with the screen. Ithildin keeps only the sound.</string>
+</dict>
+</plist>

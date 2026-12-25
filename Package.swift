@@ -1,0 +1,37 @@
+// swift-tools-version:6.2
+import PackageDescription
+
+let package = Package(
+    name: "Ithildin",
+    platforms: [.macOS(.v26)],
+    products: [
+        .executable(name: "Ithildin", targets: ["Ithildin"]),
+        .executable(name: "ithildin-hook", targets: ["ithildin-hook"])
+    ],
+    targets: [
+        // Shared value types: colours, languages, motion, the home folder. No UI.
+        .target(name: "IthildinKit"),
+        // The light around the notch as a list of primitives. Pure, checked against the mock-up.
+        .target(name: "LightCore", dependencies: ["IthildinKit"]),
+        // Pixel icons, marks and flags.
+        .target(name: "PixelCore", dependencies: ["IthildinKit"]),
+        // What the notch shows and when: states, their order, opening and closing.
+        .target(name: "NotchCore", dependencies: ["IthildinKit", "PixelCore"]),
+        .target(name: "CalendarCore", dependencies: ["IthildinKit"]),
+        .target(name: "ClaudeCore", dependencies: ["IthildinKit"]),
+        .target(name: "RecorderCore", dependencies: ["IthildinKit"]),
+        .target(name: "SyncCore", dependencies: ["IthildinKit"]),
+        .target(name: "CountryCore", dependencies: ["IthildinKit"]),
+        // The small helper Claude Code runs on every hook. Foundation only.
+        .executableTarget(name: "ithildin-hook", path: "Sources/IthildinHook"),
+        .executableTarget(name: "Ithildin", dependencies: [
+            "IthildinKit", "LightCore", "PixelCore", "NotchCore",
+            "CalendarCore", "ClaudeCore", "RecorderCore", "SyncCore", "CountryCore"
+        ]),
+        .testTarget(name: "IthildinKitTests", dependencies: ["IthildinKit"]),
+        .testTarget(name: "LightCoreTests", dependencies: ["LightCore"]),
+        .testTarget(name: "PixelCoreTests", dependencies: ["PixelCore"]),
+        .testTarget(name: "NotchCoreTests", dependencies: ["NotchCore"]),
+        .testTarget(name: "IthildinTests", dependencies: ["Ithildin"])
+    ]
+)

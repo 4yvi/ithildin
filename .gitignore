@@ -1,0 +1,7 @@
+.build/
+dist/
+.swiftpm/
+Vendor/
+.DS_Store
+CLAUDE.md
+.reference/

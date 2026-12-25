@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Builds and signs Ithildin.app in ./dist.   Usage: scripts/package.sh [--install | version]
+# SIGN_IDENTITY picks the certificate. Without it the signature is ad hoc and macOS forgets the permissions after
+# every build.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+APP_DIR="$ROOT/dist/Ithildin.app"
+SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+
+VERSION="0.1.0"
+if [[ -n "${1:-}" && "${1:-}" != "--install" ]]; then VERSION="$1"; fi
+
+cd "$ROOT"
+swift build -c release
+BIN_DIR="$(swift build -c release --show-bin-path)"
+rm -rf "$APP_DIR"
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+for file in Resources/AppIcon.icns LICENSE THIRD_PARTY_NOTICES.md; do
+    if [[ -f "$file" ]]; then cp "$file" "$APP_DIR/Contents/Resources/"; fi
+done
+cp -R LICENSES "$APP_DIR/Contents/Resources/"
+
+cp Resources/Info.plist "$APP_DIR/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP_DIR/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$VERSION" "$APP_DIR/Contents/Info.plist"
+
+for binary in ithildin-hook Ithildin; do
+    cp "$BIN_DIR/$binary" "$APP_DIR/Contents/MacOS/"
+    # Without the debug map, which names the files and folders of the machine that built it.
+    strip -S "$APP_DIR/Contents/MacOS/$binary"
+done
+
+# From the inside out: the signature of the app covers those of its helpers.
+for helper in ithildin-hook llama-server; do
+    if [[ -f "$APP_DIR/Contents/MacOS/$helper" ]]; then
+        codesign --force --identifier "io.github.4yvi.Ithildin.$helper" --sign "$SIGN_IDENTITY" "$APP_DIR/Contents/MacOS/$helper"
+    fi
+done
+codesign --force --sign "$SIGN_IDENTITY" "$APP_DIR"
+codesign --verify --strict "$APP_DIR"
+
+if [[ "${1:-}" == "--install" ]]; then
+    # Removed first: writing over the files of a running app can crash it.
+    rm -rf /Applications/Ithildin.app
+    ditto "$APP_DIR" /Applications/Ithildin.app
+    # One copy only, or Spotlight may start the one in the build folder.
+    rm -rf "$APP_DIR"
+    APP_DIR=/Applications/Ithildin.app
+fi
+echo "Built: $APP_DIR"
