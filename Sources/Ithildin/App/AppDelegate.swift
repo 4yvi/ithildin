@@ -16,9 +16,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         world.isRussian = options.settings.language == .ru
         let home = SettingsStore.home
         // The demo, the pictures and the measurements touch nothing real.
-        let live = options.command == .run && !options.hasNoServices ? LiveServices(home: home) : nil
+        let isLive = options.command == .run && !options.hasNoServices || options.command == .benchLive
+        let migrated = isLive ? ServiceMemory(home: home).migrated(options.settings) : nil
+        let start = migrated ?? options.settings
+        let live = isLive ? LiveServices(home: home, settings: start) : nil
         let services = live?.services ?? (options.hasNoServices ? NoServices.make() : world.services)
-        let model = IslandModel(services: services, settings: options.settings)
+        let model = IslandModel(services: services, settings: start)
         let panel = PanelHost(model: model, dayOffset: options.dayOffset(model), selected: options.selectedEvent(model))
         let controller = NotchController(panel: panel, settings: model.settings)
         let preview = NotchPreview(model: model, panel: panel, controller: controller)
@@ -30,8 +33,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onSettings = { [weak settings] in settings?.show() }
 
         let store = options.keepsSettings(home: home) ? SettingsStore(home: home) : nil
-        model.onSettings = { [weak controller, weak settings, weak world, weak preview] new in
+        if let migrated { store?.save(migrated) }
+        model.onSettings = { [weak controller, weak settings, weak world, weak preview, weak live] new in
             store?.save(new)
+            live?.settings = new
             world?.isRussian = new.language == .ru
             preview?.languageChanged(new.language)
             controller?.settings = new
@@ -47,6 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let isGood = await BenchCommand.run(controller, world: world, settings: settings, isAboutWork: isAboutWork)
                 exit(isGood ? 0 : 1)
             }
+        case .benchLive:
+            model.servicesChanged()
+            live?.start()
+            Task { exit(await BenchCommand.rest(controller) ? 0 : 1) }
         case .demo:
             model.servicesChanged()
             if let mode = options.mode { controller.send(.present(mode)) }

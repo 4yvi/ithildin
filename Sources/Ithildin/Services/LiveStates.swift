@@ -12,10 +12,11 @@ final class LiveStates: StateProviding {
     }
 
     var onChange: () -> Void = {}
-    let calendar = Calendar.current
-    var now: Date { Date() }
+    var calendar: Calendar { clock.calendar() }
+    var now: Date { clock.now() }
 
     private let sources: [Source]
+    private let clock: WallClock
     private var order: [StateID] = []
     private var moments: [StateID: Date] = [:]
     private var lifetimes = Lifetimes()
@@ -23,7 +24,10 @@ final class LiveStates: StateProviding {
     /// The panel or a card is open.
     private var isOpen = false
 
-    init(sources: [Source]) { self.sources = sources }
+    init(sources: [Source], clock: WallClock = .live) {
+        self.sources = sources
+        self.clock = clock
+    }
 
     /// Asked right after a service has changed, so it looks at them itself.
     var active: [StateID] {

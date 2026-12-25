@@ -1,8 +1,10 @@
 import AppKit
 import CalendarCore
+import CountryCore
 import IthildinKit
 import LightCore
 import SwiftUI
+import SyncCore
 import Testing
 @testable import Ithildin
 @testable import NotchCore
@@ -224,6 +226,62 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
     try bench.press(Phrase.removeMirrored(.en))
     try bench.press(Phrase.confirmRemove(.en))
     #expect(bench.model.notice == .removed && bench.model.facts.mirroredCount == 0)
+}
+
+/// A sync that waits for the owner, next to a FlagSentry.
+@MainActor
+private final class Waiting: SyncProviding {
+    var onChange: () -> Void = {}
+    var state = SyncState.blocked(SyncReport(added: 30, removed: 2))
+    var lastReport, dryRunReport: SyncReport?
+    var mirroredCount: Int?
+    var problem: String?
+    let personalName = "", workName = ""
+    var syncTakeover: Takeover?
+    var pressed: [String] = []
+    func syncNow(dryRun: Bool) { pressed.append(dryRun ? "dry run" : "sync") }
+    func countMirrored() {}
+    func removeAllMirrors() {}
+    func allowBlocked() { pressed.append("allow") }
+    func takeOverSync() { pressed.append("take over") }
+}
+
+@MainActor
+private final class Neighbour: CountryProviding {
+    var onChange: () -> Void = {}
+    let state = CountryState.unknown
+    let otherProgram: String? = "FlagSentry"
+}
+
+@MainActor
+@Test func aLargePassWaitsForAClick() throws {
+    let waiting = Waiting()
+    var services = DemoWorld(DemoWorld.Scene()).services
+    (services.sync, services.country) = (waiting, Neighbour())
+    let bench = Bench(.sync, services: services)
+    func says(_ text: String) -> Bool { bench.controls.contains { ($0.value as? String)?.contains(text) == true || $0.label.contains(text) } }
+    #expect(says("The sync wants to add 30, remove 2"))
+    try bench.press(Phrase.allowOnce(.en))
+    #expect(waiting.pressed == ["allow"])
+
+    // The part is new here. The second click counts only when the dry run is there.
+    waiting.state = .standby(reason: "")
+    waiting.syncTakeover = Takeover(app: "CalMirror", isRunning: false, isReplacement: false)
+    waiting.onChange()
+    bench.settle()
+    #expect(says(Phrase.syncIsOff(.en)) && !says("CalMirror"))
+    try bench.press(Phrase.turnOn(.en))
+    try bench.press(Phrase.turnOn(.en))
+    waiting.dryRunReport = SyncReport(added: 1)
+    waiting.onChange()
+    bench.settle()
+    #expect(says("Dry run: 1 to add"))
+    try bench.press(Phrase.turnOnConfirm(.en))
+    #expect(waiting.pressed == ["allow", "dry run", "dry run", "take over"])
+
+    bench.model.open(.country)
+    bench.settle()
+    #expect(says("FlagSentry is running"))
 }
 
 @MainActor

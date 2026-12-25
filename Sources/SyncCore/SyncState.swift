@@ -3,7 +3,8 @@ public enum SyncState: Equatable, Sendable {
     case standby(reason: String)
     case notConfigured, noAccess, paused, idle
     case running(done: Int, total: Int)
-    case blocked(deletions: Int)
+    /// A pass would do more than it may without a click.
+    case blocked(SyncReport)
     case failed(String)
 }
 
@@ -16,4 +17,6 @@ public struct SyncReport: Equatable, Sendable {
         self.changed = changed
         self.removed = removed
     }
+
+    public var isEmpty: Bool { added + changed + removed == 0 }
 }

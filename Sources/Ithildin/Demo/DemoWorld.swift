@@ -46,7 +46,7 @@ final class DemoWorld {
     private(set) var hookStatus: HookStatus
     private(set) var soundAccess: AccessState
     private(set) var dryRunReport: SyncReport?
-    private(set) var mirroredCount = 14
+    private(set) var mirroredCount: Int? = 14
     private(set) var recorderTakeover, syncTakeover: Takeover?
     /// What goes on by itself after "Sync now".
     private var pass: Task<Void, Never>?
@@ -311,6 +311,10 @@ extension DemoWorld: SyncProviding {
         }
     }
 
+    var problem: String? { nil }
+    func countMirrored() {}
+    func allowBlocked() {}
+
     func removeAllMirrors() {
         mirroredCount = 0
         onChange()
@@ -327,6 +331,7 @@ extension DemoWorld: SyncProviding {
 final class DemoCountry: CountryProviding {
     var onChange: () -> Void = {}
     let state: CountryState
+    let otherProgram: String? = nil
 
     init(code: String) {
         state = .known(code: code, ip: "203.0.113.42", previous: code == "DE" ? "NL" : "DE", changedAt: nil)

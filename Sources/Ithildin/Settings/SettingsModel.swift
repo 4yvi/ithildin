@@ -98,12 +98,16 @@ final class SettingsModel {
         var country: String?
         var recorderTakeover, syncTakeover: Takeover?
         var dryRun: SyncReport?
-        var mirroredCount = 0
+        var mirroredCount: Int?
+        var syncState = SyncState.notConfigured
+        var syncProblem: String?
+        var lastSync: SyncReport?
+        var otherCountryProgram: String?
     }
 
     /// The answer to a button, under the buttons of the page. Any other click takes it away.
     enum Notice: Equatable {
-        case dryRun, askRemoval, removed, askTakeover
+        case dryRun, askRemoval, removed, askTakeover, synced
         case hooks(backup: String?)
         case failed(String)
     }
@@ -158,6 +162,10 @@ final class SettingsModel {
         if case .known(let code, _, _, _) = services.country.state { new.country = code }
         (new.recorderTakeover, new.syncTakeover) = (services.recorder.recorderTakeover, services.sync.syncTakeover)
         (new.dryRun, new.mirroredCount) = (services.sync.dryRunReport, services.sync.mirroredCount)
+        (new.syncState, new.syncProblem, new.lastSync) = (services.sync.state, services.sync.problem, services.sync.lastReport)
+        // How far it has come is only for the notch.
+        if case .running = new.syncState { new.syncState = .running(done: 0, total: 0) }
+        new.otherCountryProgram = services.country.otherProgram
         if new != facts { facts = new }
     }
 
@@ -327,6 +335,7 @@ final class SettingsModel {
     func syncNow() {
         makeRoom()
         services.sync.syncNow(dryRun: false)
+        notice = .synced
     }
 
     func dryRun() {
@@ -336,14 +345,29 @@ final class SettingsModel {
 
     /// Asks first.
     func removeMirrored() {
-        guard notice == .askRemoval else { return notice = .askRemoval }
+        guard notice == .askRemoval else {
+            services.sync.countMirrored()
+            return notice = .askRemoval
+        }
+        // Not before it is known how many they are.
+        if facts.mirroredCount == nil { return }
+        // Or the next pass would bring them back.
+        change { $0.isSyncPaused = true }
         services.sync.removeAllMirrors()
         notice = .removed
     }
 
+    func allowBlockedSync() {
+        makeRoom()
+        services.sync.allowBlocked()
+    }
+
+    /// The owner has seen what the first pass will do.
+    var isSureOfTakeover: Bool { notice == .askTakeover && facts.dryRun != nil }
+
     /// Shows first what the first pass would do.
     func takeOverSync() {
-        if notice == .askTakeover {
+        if isSureOfTakeover {
             services.sync.takeOverSync()
             notice = nil
         } else {
@@ -370,13 +394,31 @@ final class SettingsModel {
         }
     }
 
+    private func synced(_ report: SyncReport) -> String {
+        report.isEmpty ? Phrase.calendarsInSync(lang) : texts.synced(added: report.added, changed: report.changed, removed: report.removed)
+    }
+
+    /// Why there is no answer. Nil while it is on its way.
+    private var whyNoSync: String? {
+        switch facts.syncState {
+        case .noAccess: Phrase.noCalendarAccess(lang)
+        case .notConfigured: Phrase.chooseBothCalendars(lang)
+        default: facts.syncProblem
+        }
+    }
+
+    /// What the page of the sync says when nothing has been pressed.
+    var syncNoticeText: String? { notice == nil ? facts.syncProblem : noticeText }
+
     /// Nil when there is nothing to say on this page.
     var noticeText: String? {
         switch notice {
         case nil: nil
-        case .dryRun, .askTakeover: facts.dryRun.map { texts.dryRun(added: $0.added, changed: $0.changed, removed: $0.removed) }
-        case .askRemoval: texts.removal(of: facts.mirroredCount)
-        case .removed: Phrase.mirroredEventsRemoved(lang)
+        case .dryRun, .askTakeover:
+            facts.dryRun.map { texts.dryRun(added: $0.added, changed: $0.changed, removed: $0.removed) } ?? whyNoSync
+        case .synced: facts.syncState == .idle ? facts.lastSync.map(synced) : whyNoSync
+        case .removed where facts.mirroredCount == 0: Phrase.mirroredEventsRemoved(lang)
+        case .askRemoval, .removed: facts.mirroredCount.map(texts.removal) ?? whyNoSync
         case .hooks where facts.isDemo: Phrase.demoNothingWritten(lang)
         case .hooks(let backup): backup.map { Phrase.backupAt(lang) + " " + $0 }
         case .failed(let message): message

@@ -11,6 +11,8 @@ struct LaunchOptions: Equatable {
         case demo
         case snapshot(path: String)
         case bench(isAboutWork: Bool)
+        /// The rest with the real services, in a home of its own only.
+        case benchLive
     }
 
     struct Problem: Error, Equatable {
@@ -50,7 +52,7 @@ struct LaunchOptions: Equatable {
     var tick = 1
 
     static let usage = """
-    Ithildin [--demo | --snapshot <file.png> | --bench | --bench-work]
+    Ithildin [--demo | --snapshot <file.png> | --bench | --bench-work | --bench-live]
       --state <id,id>       states, the newest first: \(StateID.allCases.map(\.rawValue).joined(separator: " "))
       --mix <n>             several things at once, 1…\(DemoMix.all.count)
       --mode shut|card|full
@@ -107,6 +109,7 @@ struct LaunchOptions: Equatable {
         case "--demo": command = .demo
         case "--bench": command = .bench(isAboutWork: false)
         case "--bench-work": command = .bench(isAboutWork: true)
+        case "--bench-live": command = .benchLive
         case "--snapshot": command = .snapshot(path: try reader.value(name))
         default: return false
         }

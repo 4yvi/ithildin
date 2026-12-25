@@ -31,6 +31,11 @@ struct ContentBuilder {
 
     /// The next meeting. In the last hour of the day it may be one of tomorrow, then it begins after minute 1440.
     private func next(after day: DaySchedule) -> DayEvent? {
+        // The real moments first: on the night the clocks change the minutes of the day do not tell what comes next.
+        let now = services.states.now
+        if let next = day.events.filter({ $0.begins.map { $0 > now } ?? false }).min(by: { ($0.begins ?? now) < ($1.begins ?? now) }) {
+            return next
+        }
         if let next = day.next { return next }
         guard time.minute >= 1380 else { return nil }
         // What runs over midnight is there tomorrow too, from its first minute.
@@ -126,7 +131,7 @@ struct ContentBuilder {
                 content.title = Phrase.noMoreMeetings(lang)
                 return content
             }
-            let left = event.start - time.minute
+            let left = event.begins.map { Int(($0.timeIntervalSince(services.states.now) / 60).rounded(.up)) } ?? event.start - time.minute
             content.text = left < 100 ? texts.minutes(left) : nil
             content.title = texts.startsTitle(in: left)
         case .last:

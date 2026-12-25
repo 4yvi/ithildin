@@ -16,6 +16,7 @@ final class NoServices {
         var onChange: () -> Void = {}
         let isReady = false
         let state = CountryState.unknown
+        let otherProgram: String? = nil
     }
 
     static func make() -> Services {
@@ -72,11 +73,14 @@ extension NoServices: SyncProviding {
     var state: SyncState { .notConfigured }
     var lastReport: SyncReport? { nil }
     var dryRunReport: SyncReport? { nil }
-    var mirroredCount: Int { 0 }
+    var mirroredCount: Int? { nil }
+    var problem: String? { nil }
     var personalName: String { "" }
     var workName: String { "" }
     func syncNow(dryRun: Bool) {}
+    func countMirrored() {}
     func removeAllMirrors() {}
+    func allowBlocked() {}
     var syncTakeover: Takeover? { nil }
     func takeOverSync() {}
 }

@@ -39,6 +39,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case zoomWindow, notchAtRest, edit, window, undo
     case redo, cut, copy, paste, selectAll, untitled
     case hooksUnreadable, hooksChanged, resetNote, calendarUnavailable
+    case largePassNote, allowOnce, syncIsOff, syncIsOffNote, turnOn, turnOnConfirm, chooseBothCalendars
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -321,5 +322,12 @@ public enum Phrase: String, CaseIterable, Sendable {
     copy|Copy|Скопировать
     paste|Paste|Вставить
     selectAll|Select All|Выбрать всё
+    largePassNote|Nothing has been written yet. That many at once need your word.|Пока ничего не записано. Столько за раз только с твоего согласия.
+    allowOnce|Go ahead|Выполнить
+    syncIsOff|Calendar sync is off|Синхронизация выключена
+    syncIsOffNote|Nothing is written until you turn it on|Ничего не пишется, пока не включить
+    turnOn|Turn on|Включить
+    turnOnConfirm|Yes, turn on|Да, включить
+    chooseBothCalendars|Choose both calendars first.|Сначала выбери оба календаря.
     """
 }

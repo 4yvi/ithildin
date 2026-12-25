@@ -55,6 +55,8 @@ struct Takeover: Equatable {
     var app: String
     /// It has to quit first.
     var isRunning: Bool
+    /// False on a Mac that has never seen the other program: the part is simply switched on.
+    var isReplacement = true
 }
 
 @MainActor
@@ -91,12 +93,17 @@ protocol SyncProviding: Provider {
     var lastReport: SyncReport? { get }
     /// What the last dry run would have changed.
     var dryRunReport: SyncReport? { get }
-    /// How many events `removeAllMirrors` would remove.
-    var mirroredCount: Int { get }
+    /// How many events `removeAllMirrors` would remove. Nil until `countMirrored` has found out.
+    var mirroredCount: Int? { get }
+    /// Why the last pass or question has failed, in the words of the system.
+    var problem: String? { get }
     var personalName: String { get }
     var workName: String { get }
     func syncNow(dryRun: Bool)
+    func countMirrored()
     func removeAllMirrors()
+    /// Agrees to what `SyncState.blocked` tells.
+    func allowBlocked()
     /// Nil once it is done, or when there is nothing to take over.
     var syncTakeover: Takeover? { get }
     func takeOverSync()
@@ -105,6 +112,8 @@ protocol SyncProviding: Provider {
 @MainActor
 protocol CountryProviding: Provider {
     var state: CountryState { get }
+    /// Another program that shows the country too. It does no harm.
+    var otherProgram: String? { get }
 }
 
 /// Starting together with the Mac.

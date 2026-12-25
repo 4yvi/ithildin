@@ -81,3 +81,10 @@ import Testing
     #expect(try ru.recorded(day(24, 16), minutes: 42, now: now, calendar: calendar) == "вчера 16:00, 42 мин")
     #expect(try ru.recorded(day(23, 12), minutes: 8, now: now, calendar: calendar) == "23 декабря 12:00, 8 мин")
 }
+
+@Test func aLargePassReadsWell() {
+    let en = Formatters(.en), ru = Formatters(.ru)
+    #expect(en.largePass(added: 30, changed: 1, removed: 2) == "The sync wants to add 30, change 1, remove 2")
+    #expect(ru.largePass(added: 0, changed: 0, removed: 26) == "Синхронизация хочет удалить 26")
+    #expect(ru.alsoShown(by: "FlagSentry").hasPrefix("FlagSentry"))
+}

@@ -114,6 +114,19 @@ public struct Formatters: Equatable, Sendable {
         return pick("Dry run: ", "Пробный прогон: ") + parts.joined(separator: ", ") + pick(". Nothing was changed.", ". Ничего не изменено.")
     }
 
+    /// A pass that is larger than usual waits for an answer.
+    public func largePass(added: Int, changed: Int, removed: Int) -> String {
+        var parts: [String] = []
+        if added > 0 { parts.append(pick("add \(added)", "добавить \(added)")) }
+        if changed > 0 { parts.append(pick("change \(changed)", "изменить \(changed)")) }
+        if removed > 0 { parts.append(pick("remove \(removed)", "удалить \(removed)")) }
+        return pick("The sync wants to ", "Синхронизация хочет ") + parts.joined(separator: ", ")
+    }
+
+    public func alsoShown(by app: String) -> String {
+        pick("\(app) is running and shows the country too. It does no harm, you can quit it.", "\(app) запущен и тоже показывает страну. Это не мешает, его можно закрыть.")
+    }
+
     public func removal(of count: Int) -> String {
         let events = Self.plural(count, "перенесённое событие", "перенесённых события", "перенесённых событий")
         let verb = Self.plural(count, "Удалится", "Удалятся", "Удалятся")
