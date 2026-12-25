@@ -6,5 +6,5 @@ public enum RecorderPhase: Equatable, Sendable {
     case noPermission(kind: String)
     case idle, inCall, offering
     case recording(since: Date)
-    case askingStop
+    case askingStop(since: Date)
 }

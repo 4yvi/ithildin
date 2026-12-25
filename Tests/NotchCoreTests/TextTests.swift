@@ -1,0 +1,68 @@
+import Foundation
+import IthildinKit
+import Testing
+@testable import NotchCore
+
+@Test func everyPhraseIsInBothLanguages() {
+    for phrase in Phrase.allCases {
+        let pair = Phrase.table[phrase.rawValue]
+        #expect(pair?.en.isEmpty == false && pair?.ru.isEmpty == false, "\(phrase)")
+        #expect(pair?.en.contains { ("а"..."я").contains($0) } == false, "\(phrase)")
+    }
+    #expect(Phrase.table.count == Phrase.allCases.count)
+    #expect(Phrase.settings(.en) == "Settings" && Phrase.settings(.ru) == "Настройки")
+}
+
+@Test func timesReadWell() {
+    let en = Formatters(.en), ru = Formatters(.ru)
+    #expect([5, 60, 75, 120].map(en.duration) == ["5 min", "1 h", "1 h 15 min", "2 h"])
+    #expect(ru.duration(75) == "1 ч 15 мин")
+    #expect(en.starts(in: 12) == "in 12 min" && ru.startsTitle(in: 12) == "Через 12 мин")
+    #expect(en.left(43) == "43 min left" && ru.left(43) == "ещё 43 мин")
+    #expect(en.clock(738) == "12:18" && en.clock(5) == "00:05")
+    #expect([60, 59, 7, -3].map(en.countdown) == ["0:59", "0:59", "0:07", "0:00"])
+    #expect(en.nowNext(in: 12) == "now, next meeting in 12 min" && ru.nowNext(in: 12) == "сейчас, до встречи 12 мин")
+}
+
+@Test func countsReadWell() {
+    let en = Formatters(.en), ru = Formatters(.ru)
+    #expect([1, 2, 5, 11, 21, 112].map(ru.people) == [
+        "1 участник", "2 участника", "5 участников", "11 участников", "21 участник", "112 участников"
+    ])
+    #expect(en.people(1) == "1 person" && en.people(6) == "6 people")
+    #expect(en.step("app", 4, of: 7) == "app, step 4 of 7" && ru.finished("app", 7, of: 7) == "app, 7 шагов из 7")
+    #expect(en.synced(added: 3, changed: 0, removed: 1) == "3 added, 1 removed" && ru.synced(added: 3, changed: 0, removed: 1) == "Добавлено 3, удалено 1")
+    #expect(en.countryDetail(previous: "DE", address: "203.0.113.42") == "Was: Germany. Address 203.0.113.42")
+    #expect(ru.country("NL") == "Нидерланды")
+}
+
+@Test func daysReadWell() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let day = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 28)))
+    #expect(Formatters(.en).shortDay(day, calendar: calendar) == "Mon 28" && Formatters(.ru).shortDay(day, calendar: calendar) == "Пн 28")
+    #expect(Formatters(.en).longDay(day, calendar: calendar) == "December 28" && Formatters(.ru).longDay(day, calendar: calendar) == "28 декабря")
+}
+
+@Test func goodNewsGoAway() {
+    let start = Date(timeIntervalSince1970: 0)
+    func at(_ seconds: Double) -> Date { start.addingTimeInterval(seconds) }
+    var lives = Lifetimes()
+    lives.update(active: [.done, .synced, .work], isOpen: false, now: start)
+    #expect(lives.nextDeadline == at(4))
+    #expect(lives.expired(now: at(4)) == [.synced] && lives.expired(now: at(30)) == [.done, .synced])
+    // Seen in the panel: stays while it is open and goes with it.
+    lives.update(active: [.done], isOpen: true, now: at(5))
+    #expect(lives.nextDeadline == nil && lives.expired(now: at(99)).isEmpty)
+    lives.update(active: [.done], isOpen: false, now: at(99))
+    #expect(lives.expired(now: at(99)) == [.done])
+    // The next time everything begins anew.
+    lives.update(active: [.work], isOpen: false, now: at(99))
+    lives.update(active: [.done], isOpen: false, now: at(100))
+    #expect(lives.nextDeadline == at(130))
+
+    var summary = Lifetimes()
+    summary.update(active: [.ready], isOpen: true, now: start)
+    summary.update(active: [.ready], isOpen: false, now: at(40))
+    #expect(summary.nextDeadline == at(100))
+}

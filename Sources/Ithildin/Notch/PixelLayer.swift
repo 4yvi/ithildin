@@ -43,6 +43,7 @@ enum PixelImages {
     }
 
     static func image(_ frame: PixelFrame, size: Double, color: RGBA, scale: Double) -> CGImage? {
+        guard PixelSize(CGSize(width: size + 2 * margin(size), height: 1), scale: scale) != nil else { return nil }
         let edge = margin(size) * scale, side = Int((size * scale + 2 * edge).rounded()), box = frame.viewBox
         guard let context = CGContext(
             data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
@@ -138,6 +139,7 @@ struct PixelView: NSViewRepresentable {
     var content: Content
     var size: Double
     var color: RGBA
+    var isStill = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     final class View: NSView {
@@ -173,7 +175,7 @@ struct PixelView: NSViewRepresentable {
         case .mark(let mark):
             key.mark = mark
         }
-        let shown = Shown(key: key, isStill: reduceMotion)
+        let shown = Shown(key: key, isStill: isStill || reduceMotion)
         if shown == view.shown { return }
         view.shown = shown
         view.icon?.removeFromSuperlayer()
@@ -181,7 +183,7 @@ struct PixelView: NSViewRepresentable {
         icon.place(x: 0, middleY: size / 2)
         view.layer?.addSublayer(icon)
         view.icon = icon
-        if !reduceMotion { icon.play() }
+        if !shown.isStill { icon.play() }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: View, context: Context) -> CGSize? {

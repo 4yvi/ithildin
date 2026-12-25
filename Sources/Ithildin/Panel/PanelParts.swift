@@ -1,0 +1,181 @@
+import AppKit
+import IthildinKit
+import NotchCore
+import PixelCore
+import SwiftUI
+
+extension Color {
+    init(_ color: RGBA) { self.init(.sRGB, red: color.r, green: color.g, blue: color.b, opacity: color.a) }
+    init(hex: UInt32) { self.init(RGBA(hex: hex)) }
+}
+
+/// The greys of the panel, from the mock-up.
+enum Ink {
+    static let text = Color(hex: 0xf1f1f3), dim = Color(Palette.dim), past = Color(hex: 0x85858f), time = Color(hex: 0xb9b9c4)
+    static let faint = Color(hex: 0x7c7c88), line = Color(hex: 0x26262c), off = Color(hex: 0x2a2a31), chip = Color(hex: 0x232329)
+    static let button = Color.white.opacity(23.0 / 255), link = Color(hex: 0x7dbdff), red = Color(Palette.red)
+}
+
+/// Text that takes exactly as much height as in the mock-up: `lineHeight` for every line of it.
+struct Line: View {
+    var text: Text
+    var size: Double
+    var weight: Font.Weight
+    var lineHeight: Double
+    var limit: Int?
+
+    init(_ text: String, size: Double = 13, weight: Font.Weight = .regular, lineHeight: Double = 18.85, limit: Int? = 1) {
+        self.init(Text(text), size: size, weight: weight, lineHeight: lineHeight, limit: limit)
+    }
+
+    init(_ text: Text, size: Double = 13, weight: Font.Weight = .regular, lineHeight: Double = 18.85, limit: Int? = 1) {
+        self.text = text
+        self.size = size
+        self.weight = weight
+        self.lineHeight = lineHeight
+        self.limit = limit
+    }
+
+    private var spare: Double {
+        let font = NSFont.systemFont(ofSize: size)
+        return lineHeight - ceil(font.ascender - font.descender + font.leading)
+    }
+
+    var body: some View {
+        text.font(.system(size: size, weight: weight)).monospacedDigit()
+            .lineLimit(limit).truncationMode(.tail)
+            .lineSpacing(max(0, spare))
+            .padding(.vertical, spare / 2)
+    }
+}
+
+/// A web address. It is shown as text and opened by a click.
+struct LinkLine: View {
+    var link: String
+    var lineHeight = 18.85
+    @Environment(PanelActions.self) private var actions
+
+    static func text(_ link: String) -> String { link.range(of: "://").map { String(link[$0.upperBound...]) } ?? link }
+
+    var body: some View {
+        Button { actions.perform(.openLink(link)) } label: {
+            Line(Text(Self.text(link)).underline(), lineHeight: lineHeight).foregroundStyle(Ink.link)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isLink)
+    }
+}
+
+/// A row of squares, the first of them lit.
+struct Blocks: View {
+    var progress: Double
+    var count: Int
+    var color: Color
+
+    var body: some View {
+        let lit = max(0, min(count, Int((progress * Double(count) + 0.5).rounded(.down))))
+        ZStack {
+            BlockShape(range: 0..<lit).fill(color)
+            BlockShape(range: lit..<count).fill(Ink.off)
+        }
+        .frame(width: Double(count) * 7 - 2, height: 8)
+        .accessibilityElement()
+        .accessibilityLabel("\(Int(progress * 100))%")
+    }
+
+    private struct BlockShape: Shape {
+        var range: Range<Int>
+
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                for index in range { path.addRect(CGRect(x: Double(index) * 7, y: 0, width: 5, height: rect.height)) }
+            }
+        }
+    }
+}
+
+/// The time a card has left: a dash for each second.
+struct TimeStrip: Shape {
+    var range: Range<Int>
+    var count: Int
+
+    func path(in rect: CGRect) -> Path {
+        let width = (rect.width - 2 * Double(count - 1)) / Double(count)
+        return Path { path in
+            for index in range { path.addRect(CGRect(x: Double(index) * (width + 2), y: 0, width: width, height: rect.height)) }
+        }
+    }
+}
+
+struct Rule: View {
+    var body: some View { Ink.line.frame(height: 1).padding(.top, 13).padding(.bottom, 11) }
+}
+
+/// The icon of a state in the panel.
+struct StateIcon: View {
+    var item: PanelState.Item
+    var size: Double
+
+    var body: some View {
+        let spec = item.id.spec
+        PixelView(content: .art(spec.art, mode: item.content.artMode ?? spec.artMode), size: size, color: spec.iconColor ?? spec.color)
+            .accessibilityHidden(true)
+    }
+}
+
+struct PanelButtonStyle: ButtonStyle {
+    /// The colour of the main button.
+    var fill: Color?
+    var isSmall = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        PanelButtonBody(configuration: configuration, fill: fill, isSmall: isSmall)
+    }
+
+    private struct PanelButtonBody: View {
+        let configuration: Configuration
+        let fill: Color?
+        let isSmall: Bool
+        @State private var isHovering = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 13, weight: .medium)).lineLimit(1).fixedSize()
+                .foregroundStyle(fill == nil ? Ink.text : .black)
+                .padding(.horizontal, isSmall ? 10 : 12)
+                .frame(height: isSmall ? 28 : 32)
+                .background(fill ?? Ink.button, in: .rect(cornerRadius: 8))
+                .overlay { if isHovering || configuration.isPressed { Color.white.opacity(0.15).clipShape(.rect(cornerRadius: 8)) } }
+                .contentShape(.rect)
+                .onHover { isHovering = $0 }
+        }
+    }
+}
+
+/// The buttons of a state.
+struct ButtonRow: View {
+    var item: PanelState.Item
+    var isSmall = false
+    @Environment(PanelActions.self) private var actions
+
+    var body: some View {
+        ForEach(Array(item.content.buttons.prefix(isSmall ? 2 : 9).enumerated()), id: \.offset) { index, button in
+            Button(button.title) { actions.perform(button.action) }
+                .buttonStyle(PanelButtonStyle(fill: index == 0 ? Color(item.id.spec.color) : nil, isSmall: isSmall))
+        }
+    }
+}
+
+/// A lighter ground under the pointer.
+struct HoverGround: ViewModifier {
+    var color: Color
+    var radius: Double
+    var spread = 0.0
+    @State private var isHovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background { if isHovering { RoundedRectangle(cornerRadius: radius).fill(color).padding(.horizontal, -spread) } }
+            .onHover { isHovering = $0 }
+    }
+}

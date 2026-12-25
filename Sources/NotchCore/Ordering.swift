@@ -1,34 +1,6 @@
 import IthildinKit
 import PixelCore
 
-/// What a state says on the right of the notch.
-public struct StateContent: Equatable, Sendable {
-    public var text: String?
-    /// The text of the state that counts time is heavier.
-    public var isBold: Bool
-    public var mark: Mark?
-    /// Shown only while the state is the main one.
-    public var markIsForMain: Bool
-    /// The mode of the icon when it depends on data, as the country of a flag does.
-    public var artMode: String?
-    /// The colours of the light, when they are not those of the state.
-    public var lightColors: [RGBA]?
-    public var progress: Double?
-
-    public init(
-        text: String? = nil, isBold: Bool = false, mark: Mark? = nil, markIsForMain: Bool = false,
-        artMode: String? = nil, lightColors: [RGBA]? = nil, progress: Double? = nil
-    ) {
-        self.text = text
-        self.isBold = isBold
-        self.mark = mark
-        self.markIsForMain = markIsForMain
-        self.artMode = artMode
-        self.lightColors = lightColors
-        self.progress = progress
-    }
-}
-
 public struct BarIcon: Equatable, Sendable {
     public var state: StateID
     public var art: Art

@@ -1,0 +1,124 @@
+import CalendarCore
+import Foundation
+import IthildinKit
+import Testing
+@testable import Ithildin
+@testable import NotchCore
+
+private func fixture(_ name: String) throws -> Any {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../Fixtures/\(name).json").standardizedFileURL
+    return try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+}
+
+@MainActor
+private func model(_ scene: DemoWorld.Scene, _ settings: Settings = Settings()) -> (IslandModel, DemoWorld) {
+    let world = DemoWorld(scene)
+    return (IslandModel(services: world.services, settings: settings), world)
+}
+
+/// Icons, values, marks and colours of the strip in every mix.
+@MainActor
+@Test(arguments: ["mix", "single"])
+func stripMatchesTheMockup(file: String) throws {
+    for item in try #require(try fixture("notch/\(file)") as? [[String: Any]]) {
+        var scene = DemoWorld.Scene()
+        scene.states = try #require(item["states"] as? [String]).compactMap(StateID.init)
+        scene.minute = try #require(item["now"] as? Int)
+        scene.meeting = try #require(item["meeting"] as? Int)
+        scene.isFrozen = true
+        let (model, world) = model(scene)
+        for result in try #require(item["results"] as? [[String: Any]]) {
+            world.set(try #require(result["active"] as? [String]).compactMap(StateID.init))
+            let visible = try #require(result["visible"] as? [String]).compactMap(StateID.init)
+            let golden = try #require(result["bar"] as? [String: Any]), bar = Ordering.bar(visible, content: model.builder.content)
+            let comment: Comment = "\(visible)"
+            #expect(bar.overflow == golden["more"] as? Int, comment)
+            let icons = try #require(golden["icons"] as? [[Any]])
+            #expect(bar.icons.map { "\($0.art.rawValue) \($0.mode) \(Int($0.size))" } == icons.map { "\($0[0]) \($0[1]) \($0[2])" }, comment)
+            let values = try #require(golden["values"] as? [[String: String]])
+            #expect(bar.values.map { $0.text ?? "" } == values.map { $0["text"] }, comment)
+            #expect(bar.values.map { $0.mark?.rawValue ?? "" } == values.map { $0["mark"] }, comment)
+            #expect(bar.values.map(\.color) == values.map { RGBA(hexString: $0["color"] ?? "") }, comment)
+        }
+    }
+}
+
+/// What the calendars say about every meeting, at ten moments.
+@MainActor
+@Test func wordsOfTheCalendarsMatchTheMockup() throws {
+    let golden = try #require(try fixture("calendar/layouts") as? [String: Any])
+    for item in try #require(golden["cases"] as? [[String: Any]]) {
+        let day = try #require(item["day"] as? Int), now = item["now"] as? Int
+        let views = try #require(item["views"] as? [String: [String: Any]])
+        var scene = DemoWorld.Scene()
+        scene.meeting = item["meeting"] as? Int ?? 1
+        let (model, _) = model(scene), events = model.services.calendar.events(dayOffset: day - 25)
+        let schedule = DaySchedule(events: events, now: now), text = EventText(schedule, .en)
+        func lines(_ view: String) -> [String]? { views[view]?["lines"] as? [String] }
+        #expect(schedule.events.map(text.when) == lines("road"), "day \(day) at \(now ?? -1)")
+        #expect(schedule.events.map(text.status) == lines("board"), "day \(day) at \(now ?? -1)")
+        #expect(schedule.events.map(text.block) == lines("tape"), "day \(day) at \(now ?? -1)")
+    }
+}
+
+/// Every button of the demo leads somewhere.
+@MainActor
+@Test func buttonsMoveTheDemo() {
+    func after(_ states: [StateID], _ press: (IslandModel) -> Void) -> [StateID] {
+        var scene = DemoWorld.Scene()
+        scene.states = states
+        let (model, world) = model(scene)
+        model.servicesChanged()
+        var isAnswer = false
+        model.onStates = { isAnswer = $1 }
+        press(model)
+        #expect(isAnswer || world.active == states)
+        return world.active
+    }
+    #expect(after([.ask]) { $0.perform(.allow("0")) } == [.work])
+    #expect(after([.offer, .work]) { $0.perform(.record) } == [.rec, .work])
+    #expect(after([.offer]) { $0.perform(.notNow) } == [.call])
+    #expect(after([.call]) { $0.perform(.record) } == [.rec])
+    #expect(after([.rec]) { $0.perform(.stopRecording) } == [.trans])
+    #expect(after([.stop]) { $0.perform(.keepRecording) } == [.rec])
+    #expect(after([.ready]) { $0.perform(.later) } == [.idle])
+    #expect(after([.idle]) { $0.perform(.openLink("file:///etc/hosts")) } == [.idle])
+}
+
+@MainActor
+@Test func anUnansweredCardGoesOn() {
+    var scene = DemoWorld.Scene()
+    scene.states = [.offer]
+    let (model, world) = model(scene)
+    model.timedOut(.offer)
+    #expect(world.active == [.call])
+}
+
+/// Starts at "now", goes both ways and stops at the ends.
+@MainActor
+@Test(arguments: [CalendarStyle.road, .tape, .radio, .sound, .city, .space])
+func calendarsScrollBothWays(style: CalendarStyle) {
+    var settings = Settings()
+    settings.calendarStyle = style
+    let (model, _) = model(DemoWorld.Scene(), settings)
+    var presentation = Presentation()
+    presentation.mode = .full
+    let state = model.builder.panel(presentation, visible: [], dayOffset: 0, selected: nil)
+    guard let day = state.day else { return #expect(Bool(false)) }
+    let strip = StripModel()
+    strip.prepare(day, viewport: 590, reveals: false, isAnimated: false)
+    let start = strip.offset
+    #expect(start > 0 && start < strip.content - 590)
+    strip.move(by: -40)
+    #expect(strip.offset < start)
+    strip.move(by: 80)
+    #expect(strip.offset > start)
+    // The picture follows the hand: pulling to the right shows what was before.
+    strip.drag(by: 30)
+    #expect(strip.wasDragged && strip.offset == start + 10)
+    strip.move(by: -1_000_000)
+    #expect(strip.offset == 0)
+    strip.move(by: 1_000_000)
+    #expect(strip.offset == strip.content - 590)
+}

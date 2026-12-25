@@ -31,28 +31,38 @@ private func fixture(_ name: String) throws -> Any {
 }
 
 @Test(arguments: ["mix", "single"])
-func orderAndBarMatchTheMockup(file: String) throws {
+func newsDoWhatTheMockupDoes(file: String) throws {
     let items = try #require(try fixture(file) as? [[String: Any]])
     #expect(items.count == (file == "mix" ? 22 : 17))
     for item in items {
+        let states = try #require(item["states"] as? [String]).compactMap(StateID.init)
         for result in try #require(item["results"] as? [[String: Any]]) {
-            let active = try #require(result["active"] as? [String]).compactMap(StateID.init)
+            func isOn(_ key: String) -> Bool { result[key] as? Bool ?? true }
             var settings = Settings()
-            settings.quiet = result["quiet"] as? Bool ?? true
-            let visible = Ordering.visible(active, settings)
-            #expect(visible.map(\.rawValue) == result["visible"] as? [String], "\(active)")
-
-            let golden = try #require(result["bar"] as? [String: Any])
-            let bar = Ordering.bar(visible) { DemoContent.content(of: $0, among: active) }
-            #expect(bar.overflow == golden["more"] as? Int)
-            let icons = try #require(golden["icons"] as? [[Any]])
-            #expect(bar.icons.map { "\($0.art.rawValue) \($0.mode) \(Int($0.size))" }
-                == icons.map { "\($0[0]) \($0[1]) \($0[2])" }, "\(active)")
-            let values = try #require(golden["values"] as? [[String: String]])
-            #expect(bar.values.map { $0.mark?.rawValue ?? "" } == values.map { $0["mark"] }, "\(active)")
-            #expect(bar.values.map(\.color) == values.map { RGBA(hexString: $0["color"] ?? "") }, "\(active)")
+            settings.quiet = isOn("quiet")
+            settings.opensWhenAsked = isOn("askopen")
+            settings.lightsUpWhenDone = isOn("donefx")
+            settings.tellsAboutCountry = isOn("fnote")
+            var machine = NotchMachine()
+            let effects = machine.handle(.activity(states, byUser: false), settings: settings)
+            let comment: Comment = "\(states), quiet \(settings.quiet), askopen \(settings.opensWhenAsked)"
+            #expect(machine.active.map(\.rawValue) == result["active"] as? [String], comment)
+            #expect(machine.visible.map(\.rawValue) == result["visible"] as? [String], comment)
+            #expect(machine.presentation.mode.rawValue == result["mode"] as? String, comment)
+            #expect(machine.presentation.cardSecondsLeft == result["left"] as? Int, comment)
+            let fired = effects.compactMap { effect -> String? in
+                if case .fire(let count, let id) = effect { "\(count) \(id.rawValue)" } else { nil }
+            }
+            #expect(fired == (result["fired"] as? [[Any]])?.map { "\($0[0]) \($0[1])" }, comment)
         }
     }
+}
+
+@Test func demoMixesAreThoseOfTheMockup() throws {
+    let items = try #require(try fixture("mix") as? [[String: Any]])
+    #expect(DemoMix.all.map { $0.states.map(\.rawValue) } == items.map { $0["states"] as? [String] })
+    #expect(DemoMix.all.map(\.minute) == items.map { $0["now"] as? Int })
+    #expect(DemoMix.all.map(\.meeting) == items.map { $0["meeting"] as? Int })
 }
 
 @Test func partsCanBeSwitchedOff() {

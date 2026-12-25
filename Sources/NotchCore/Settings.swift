@@ -1,12 +1,229 @@
-/// The settings the order of the states depends on. The rest of the settings joins them with the settings window.
-public struct Settings: Equatable, Sendable {
-    public var enabledParts = Set(Part.allCases)
-    /// During a meeting nothing is more important than the recording.
-    public var quiet = true
-    /// The panel opens when the pointer rests on the notch, not only on a click.
-    public var opensOnHover = true
+import IthildinKit
+import LightCore
+
+public enum OpenMode: String, CaseIterable, Codable, Sendable {
+    /// The panel opens when the pointer rests on the notch.
+    case hover
+    /// Hovering only answers, a click opens.
+    case click
+}
+
+/// Everything the owner can change. The coding keys are short on purpose: they are the ones the settings are kept under.
+/// Reading never fails: a missing, broken or impossible value becomes the default one.
+public struct Settings: Codable, Equatable, Sendable {
+    // General
+    public var language = Lang.en
+    public var launchesAtLogin = true
+
+    // The notch
+    public var opensOn = OpenMode.hover
+    public var hover = HoverEffect.grow
+    /// 1, 1.5 or 2.
+    public var thickness = 1.0
+    /// 0…140, 70 is the usual glow.
+    public var glow = 70.0
+    /// 1 or 1.4.
+    public var zoom = 1.0
     /// The icons hide over a full-screen app.
     public var hidesInFullScreen = true
 
+    // Light
+    public var burst = BurstEffect.rays
+    /// A part without an effect of its own uses `burst`.
+    public var partBursts: [Part: BurstEffect] = [:]
+    public var picksRandomBurst = false
+    public var work = WorkEffect.spark
+    public var reach = Reach.edge
+    /// Percent, 50…180.
+    public var speed = 100.0
+    public var hasShade = true
+
+    /// The parts that show up in the notch.
+    public var enabledParts = Set(Part.allCases)
+
+    // Claude Code
+    public var opensWhenAsked = true
+    /// During a meeting nothing is more important than the recording.
+    public var quiet = true
+    public var lightsUpWhenDone = true
+
+    // Calendar
+    public var calendarStyle = CalendarStyle.list
+    public var showsWork = true
+    public var showsPersonal = true
+    /// 5, 15 or 30 minutes.
+    public var warnMinutes = 15
+    public var keepsLastMinuteLit = true
+
+    // Recorder
+    public var offersToRecord = true
+    public var asksWhenCallEnds = true
+    public var writesSummary = true
+    /// 7, 14, 30, 60, 90 or 0 for ever.
+    public var keepAudioDays = 30
+    /// Empty for the usual place.
+    public var recordingsFolder = ""
+
+    // Sync
+    /// Identifiers of calendars, empty until they are chosen.
+    public var personalCalendarID = ""
+    public var workCalendarID = ""
+    public var mirrorsPersonalToWork = true
+    public var mirrorsWorkToPersonal = true
+    public var skipsAllDay = true
+    public var skipsFree = true
+    public var blockTitle = "Busy"
+    /// Words separated by commas.
+    public var excludedWords = ""
+    public var isSyncPaused = false
+
+    // Country
+    public var tellsAboutCountry = true
+    public var lightsInFlagColors = true
+
     public init() {}
+
+    public static let thicknesses = [1.0, 1.5, 2]
+    public static let zooms = [1.0, 1.4]
+    public static let warnings = [5, 15, 30]
+    public static let audioDays = [7, 14, 30, 60, 90, 0]
+    public static let glowRange = 0.0...140
+    public static let speedRange = 50.0...180
+
+    /// The flash for a part, or for everything when it has none of its own.
+    public func burst(for part: Part?) -> BurstEffect {
+        if picksRandomBurst { return BurstEffect.allCases.randomElement() ?? burst }
+        return part.flatMap { partBursts[$0] } ?? burst
+    }
+
+    public func light(reduceMotion: Bool) -> LightSettings {
+        var light = LightSettings()
+        light.thickness = thickness
+        light.glow = glow / 70
+        light.speed = speed / 100
+        light.reach = reach
+        light.hasShade = hasShade
+        light.work = work
+        light.hover = hover
+        light.reduceMotion = reduceMotion
+        return light
+    }
+
+    // MARK: - Coding
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case language = "lang", launchesAtLogin = "login"
+        case opensOn = "open", hover = "hint", thickness = "th", glow, zoom, hidesInFullScreen = "fs"
+        case burst = "fx_all", burstClaude = "fx_claude", burstCalendar = "fx_cal", burstMeeting = "fx_meet"
+        case burstMirror = "fx_mirror", burstFlag = "fx_flag", picksRandomBurst = "rnd"
+        case work = "wk", reach, speed, hasShade = "under"
+        case hasClaude = "on_claude", hasCalendar = "on_cal", hasMeeting = "on_meet", hasMirror = "on_mirror", hasFlag = "on_flag"
+        case opensWhenAsked = "askopen", quiet, lightsUpWhenDone = "donefx"
+        case calendarStyle = "cal", showsWork = "job", showsPersonal = "own", warnMinutes = "warn", keepsLastMinuteLit = "last"
+        case offersToRecord = "offer", asksWhenCallEnds = "askstop", writesSummary = "summ"
+        case keepAudioDays = "keep", recordingsFolder = "folder"
+        case personalCalendarID = "pers", workCalendarID = "corp", mirrorsPersonalToWork = "p2c", mirrorsWorkToPersonal = "c2p"
+        case skipsAllDay = "allday", skipsFree = "free", blockTitle = "block", excludedWords = "excl", isSyncPaused = "pause"
+        case tellsAboutCountry = "fnote", lightsInFlagColors = "fcol"
+    }
+
+    private static let partKeys: [(part: Part, isOn: CodingKeys, burst: CodingKeys)] = [
+        (.claude, .hasClaude, .burstClaude), (.cal, .hasCalendar, .burstCalendar), (.meet, .hasMeeting, .burstMeeting),
+        (.mirror, .hasMirror, .burstMirror), (.flag, .hasFlag, .burstFlag)
+    ]
+
+    public init(from decoder: any Decoder) throws {
+        guard let box = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        func read<T: Decodable>(_ key: CodingKeys, _ value: inout T, if isGood: (T) -> Bool = { _ in true }) {
+            if let found = try? box.decode(T.self, forKey: key), isGood(found) { value = found }
+        }
+        read(.language, &language)
+        read(.launchesAtLogin, &launchesAtLogin)
+        read(.opensOn, &opensOn)
+        read(.hover, &hover)
+        read(.thickness, &thickness, if: Self.thicknesses.contains)
+        read(.glow, &glow, if: Self.glowRange.contains)
+        read(.zoom, &zoom, if: Self.zooms.contains)
+        read(.hidesInFullScreen, &hidesInFullScreen)
+        read(.burst, &burst)
+        read(.picksRandomBurst, &picksRandomBurst)
+        read(.work, &work)
+        read(.reach, &reach)
+        read(.speed, &speed, if: Self.speedRange.contains)
+        read(.hasShade, &hasShade)
+        for keys in Self.partKeys {
+            if (try? box.decode(Bool.self, forKey: keys.isOn)) == false { enabledParts.remove(keys.part) }
+            partBursts[keys.part] = try? box.decode(BurstEffect.self, forKey: keys.burst)
+        }
+        read(.opensWhenAsked, &opensWhenAsked)
+        read(.quiet, &quiet)
+        read(.lightsUpWhenDone, &lightsUpWhenDone)
+        read(.calendarStyle, &calendarStyle)
+        read(.showsWork, &showsWork)
+        read(.showsPersonal, &showsPersonal)
+        read(.warnMinutes, &warnMinutes, if: Self.warnings.contains)
+        read(.keepsLastMinuteLit, &keepsLastMinuteLit)
+        read(.offersToRecord, &offersToRecord)
+        read(.asksWhenCallEnds, &asksWhenCallEnds)
+        read(.writesSummary, &writesSummary)
+        read(.keepAudioDays, &keepAudioDays, if: Self.audioDays.contains)
+        read(.recordingsFolder, &recordingsFolder)
+        read(.personalCalendarID, &personalCalendarID)
+        read(.workCalendarID, &workCalendarID)
+        read(.mirrorsPersonalToWork, &mirrorsPersonalToWork)
+        read(.mirrorsWorkToPersonal, &mirrorsWorkToPersonal)
+        read(.skipsAllDay, &skipsAllDay)
+        read(.skipsFree, &skipsFree)
+        read(.blockTitle, &blockTitle)
+        read(.excludedWords, &excludedWords)
+        read(.isSyncPaused, &isSyncPaused)
+        read(.tellsAboutCountry, &tellsAboutCountry)
+        read(.lightsInFlagColors, &lightsInFlagColors)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(language, forKey: .language)
+        try box.encode(launchesAtLogin, forKey: .launchesAtLogin)
+        try box.encode(opensOn, forKey: .opensOn)
+        try box.encode(hover, forKey: .hover)
+        try box.encode(thickness, forKey: .thickness)
+        try box.encode(glow, forKey: .glow)
+        try box.encode(zoom, forKey: .zoom)
+        try box.encode(hidesInFullScreen, forKey: .hidesInFullScreen)
+        try box.encode(burst, forKey: .burst)
+        try box.encode(picksRandomBurst, forKey: .picksRandomBurst)
+        try box.encode(work, forKey: .work)
+        try box.encode(reach, forKey: .reach)
+        try box.encode(speed, forKey: .speed)
+        try box.encode(hasShade, forKey: .hasShade)
+        for keys in Self.partKeys {
+            try box.encode(enabledParts.contains(keys.part), forKey: keys.isOn)
+            try box.encode(partBursts[keys.part]?.rawValue ?? "", forKey: keys.burst)
+        }
+        try box.encode(opensWhenAsked, forKey: .opensWhenAsked)
+        try box.encode(quiet, forKey: .quiet)
+        try box.encode(lightsUpWhenDone, forKey: .lightsUpWhenDone)
+        try box.encode(calendarStyle, forKey: .calendarStyle)
+        try box.encode(showsWork, forKey: .showsWork)
+        try box.encode(showsPersonal, forKey: .showsPersonal)
+        try box.encode(warnMinutes, forKey: .warnMinutes)
+        try box.encode(keepsLastMinuteLit, forKey: .keepsLastMinuteLit)
+        try box.encode(offersToRecord, forKey: .offersToRecord)
+        try box.encode(asksWhenCallEnds, forKey: .asksWhenCallEnds)
+        try box.encode(writesSummary, forKey: .writesSummary)
+        try box.encode(keepAudioDays, forKey: .keepAudioDays)
+        try box.encode(recordingsFolder, forKey: .recordingsFolder)
+        try box.encode(personalCalendarID, forKey: .personalCalendarID)
+        try box.encode(workCalendarID, forKey: .workCalendarID)
+        try box.encode(mirrorsPersonalToWork, forKey: .mirrorsPersonalToWork)
+        try box.encode(mirrorsWorkToPersonal, forKey: .mirrorsWorkToPersonal)
+        try box.encode(skipsAllDay, forKey: .skipsAllDay)
+        try box.encode(skipsFree, forKey: .skipsFree)
+        try box.encode(blockTitle, forKey: .blockTitle)
+        try box.encode(excludedWords, forKey: .excludedWords)
+        try box.encode(isSyncPaused, forKey: .isSyncPaused)
+        try box.encode(tellsAboutCountry, forKey: .tellsAboutCountry)
+        try box.encode(lightsInFlagColors, forKey: .lightsInFlagColors)
+    }
 }

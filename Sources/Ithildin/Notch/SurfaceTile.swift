@@ -14,7 +14,8 @@ final class SurfaceBuffer {
     private var painted: Painted
 
     init?(frame: CGRect, scale: Double, screenWidth: Double, island: LightRenderer.IslandStyle) {
-        let width = Int((frame.width * scale).rounded(.up)), height = Int((frame.height * scale).rounded(.up))
+        guard let size = PixelSize(frame.size, scale: scale) else { return nil }
+        let width = size.width, height = size.height
         guard let space = CGColorSpace(name: CGColorSpace.sRGB), let surface = IOSurface(properties: [
             .width: width, .height: height, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA
         ]), let context = CGContext(
@@ -98,6 +99,7 @@ final class SurfaceTile {
     private let screenWidth: Double
     private let island: LightRenderer.IslandStyle
     private var buffers: [SurfaceBuffer] = []
+    private var shown: [Primitive] = []
 
     init(frame: CGRect, scale: Double, screenWidth: Double, island: LightRenderer.IslandStyle = .fill) {
         self.frame = frame
@@ -110,6 +112,8 @@ final class SurfaceTile {
     }
 
     func show(_ list: [Primitive]) {
+        // The same picture is on the screen already.
+        if list == shown { return }
         let isVisible = list.contains { primitive in
             var isInside = false
             LightRenderer.touched(by: primitive, screenWidth: screenWidth) { if $0.intersects(frame) { isInside = true } }
@@ -117,11 +121,13 @@ final class SurfaceTile {
         }
         if !isVisible {
             if layer.contents != nil { layer.contents = nil }
+            shown = list
             return
         }
         guard let buffer = freeBuffer() else { return }
         buffer.paint(list)
         layer.contents = buffer.surface
+        shown = list
     }
 
     /// One that is not on the screen. Three are enough: shown, waiting and being painted.

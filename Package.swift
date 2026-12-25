@@ -15,8 +15,9 @@ let package = Package(
         .target(name: "LightCore", dependencies: ["IthildinKit"]),
         // Pixel icons, marks and flags.
         .target(name: "PixelCore", dependencies: ["IthildinKit"]),
-        // What the notch shows and when: states, their order, opening and closing.
-        .target(name: "NotchCore", dependencies: ["IthildinKit", "PixelCore"]),
+        // What the notch shows and when: settings, states, their order, opening and closing, texts.
+        .target(name: "NotchCore", dependencies: ["IthildinKit", "LightCore", "PixelCore"]),
+        // A day of meetings: who overlaps whom, links, and the numbers of every way to draw it.
         .target(name: "CalendarCore", dependencies: ["IthildinKit"]),
         .target(name: "ClaudeCore", dependencies: ["IthildinKit"]),
         .target(name: "RecorderCore", dependencies: ["IthildinKit"]),
@@ -32,6 +33,7 @@ let package = Package(
         .testTarget(name: "LightCoreTests", dependencies: ["LightCore"]),
         .testTarget(name: "PixelCoreTests", dependencies: ["PixelCore"]),
         .testTarget(name: "NotchCoreTests", dependencies: ["NotchCore"]),
+        .testTarget(name: "CalendarCoreTests", dependencies: ["CalendarCore"]),
         .testTarget(name: "IthildinTests", dependencies: ["Ithildin"])
     ]
 )

@@ -1,3 +1,4 @@
+import CalendarCore
 import Foundation
 import IthildinKit
 import LightCore
@@ -17,14 +18,17 @@ struct LaunchOptions: Equatable {
     }
 
     var command = Command.run
-    var states: [StateID] = [.idle]
-    var mode = NotchMode.shut
-    var country = "NL"
-    var work = WorkEffect.spark
-    var hover = HoverEffect.grow
-    /// Nil leaves it to the event.
+    /// The made-up day.
+    var scene = DemoWorld.Scene()
+    var settings = Settings()
+    /// Nil leaves it to the states.
+    var mode: NotchMode?
+    /// Which of the days above the calendar.
+    var dayIndex = 0
+    /// Which meeting of that day is chosen.
+    var event: Int?
+    /// For a picture: a flash in it.
     var burst: BurstEffect?
-    var reach = Reach.edge
     var isHovering = false
 
     // Pictures only.
@@ -41,8 +45,14 @@ struct LaunchOptions: Equatable {
     static let usage = """
     Ithildin [--demo | --snapshot <file.png> | --bench | --bench-work]
       --state <id,id>       states, the newest first: \(StateID.allCases.map(\.rawValue).joined(separator: " "))
+      --mix <n>             several things at once, 1…\(DemoMix.all.count)
       --mode shut|card|full
-      --country <code>      for the state "flag"
+      --now <hh:mm>         the time of the made-up day
+      --calendar <style>    \(CalendarStyle.allCases.map(\.rawValue).joined(separator: " "))
+      --day <n> --event <n> which day and which of its meetings is open, from 0
+      --no-access, --no-events
+      --lang en|ru
+      --country <code>
       --work, --hover, --burst <effect>, --reach c|n|e, --hovering
     Pictures:
       --screen <width> --height <points> --notch <width>x<height> --scale <n>
@@ -65,6 +75,18 @@ struct LaunchOptions: Equatable {
             if try readPicture(name, &reader) { continue }
             throw Problem(message: "unknown option \(name)")
         }
+        try checkPictureSize()
+    }
+
+    static let pictureTooLarge = Problem(
+        message: "the picture is too large: a side may have up to \(Int(PixelSize.limit)) pixels, that is points times --scale"
+    )
+
+    /// Before anything is painted. An unknown height depends on the panel, which is kept within the same limit.
+    func checkPictureSize() throws {
+        let size = CGSize(width: screenWidth, height: height ?? 1)
+        if PixelSize(size, scale: scale) == nil { throw Self.pictureTooLarge }
+        if PixelSize(CGSize(width: cameraWidth, height: barHeight), scale: scale) == nil { throw Self.pictureTooLarge }
     }
 
     private mutating func readCommand(_ name: String, _ reader: inout ArgumentReader) throws -> Bool {
@@ -81,17 +103,36 @@ struct LaunchOptions: Equatable {
     private mutating func readScene(_ name: String, _ reader: inout ArgumentReader) throws -> Bool {
         switch name {
         case "--state":
-            states = try reader.value(name).split(separator: ",").map { text in
+            scene.states = try reader.value(name).split(separator: ",").map { text in
                 guard let state = StateID(rawValue: String(text)) else { throw Problem(message: "no state \(text)") }
                 return state
             }
-        case "--mode": mode = try reader.choice(name)
-        case "--work": work = try reader.choice(name)
-        case "--hover": hover = try reader.choice(name)
-        case "--burst": burst = try reader.choice(name) as BurstEffect
-        case "--reach": reach = try reader.choice(name)
+            scene.minute = DemoMix.minute(for: scene.states)
+        case "--mix":
+            let number = Int(try reader.number(name))
+            guard DemoMix.all.indices.contains(number - 1) else { throw Problem(message: "--mix goes from 1 to \(DemoMix.all.count)") }
+            scene = DemoWorld.Scene(DemoMix.all[number - 1])
+        case "--now":
+            let parts = try reader.value(name).split(separator: ":").compactMap { Int($0) }
+            guard parts.count == 2, (0..<24).contains(parts[0]), (0..<60).contains(parts[1]) else {
+                throw Problem(message: "--now needs <hh:mm>")
+            }
+            scene.minute = parts[0] * 60 + parts[1]
+        case "--mode": mode = try reader.choice(name) as NotchMode
+        case "--calendar": settings.calendarStyle = try reader.choice(name)
+        case "--day": dayIndex = Int(try reader.number(name, orZero: true))
+        case "--event": event = Int(try reader.number(name, orZero: true))
+        case "--no-access": scene.access = .denied
+        case "--no-events": scene.isEmptyDay = true
+        case "--lang": settings.language = try reader.value(name) == "ru" ? .ru : .en
+        case "--work": settings.work = try reader.choice(name)
+        case "--hover": settings.hover = try reader.choice(name)
+        case "--burst":
+            let effect: BurstEffect = try reader.choice(name)
+            (burst, settings.burst) = (effect, effect)
+        case "--reach": settings.reach = try reader.choice(name)
         case "--hovering": isHovering = true
-        case "--country": country = try reader.value(name).uppercased()
+        case "--country": scene.country = try reader.value(name).uppercased()
         default: return false
         }
         return true
@@ -99,16 +140,16 @@ struct LaunchOptions: Equatable {
 
     private mutating func readPicture(_ name: String, _ reader: inout ArgumentReader) throws -> Bool {
         switch name {
-        case "--screen": screenWidth = try reader.number(name)
-        case "--height": height = try reader.number(name)
-        case "--scale": scale = try reader.number(name)
+        case "--screen": screenWidth = try reader.number(name, upTo: 8000)
+        case "--height": height = try reader.number(name, upTo: 8000)
+        case "--scale": scale = try reader.number(name, upTo: 4)
         case "--time": timeMs = try reader.number(name, orZero: true)
         case "--tick": tick = Int(try reader.number(name, orZero: true))
         case "--backdrop": backdrop = try reader.value(name)
         case "--notch":
             let sides = try reader.value(name).split(separator: "x").compactMap { Double($0) }
-            guard sides.count == 2, sides.allSatisfy({ $0 > 0 }) else {
-                throw Problem(message: "--notch needs <width>x<height>")
+            guard sides.count == 2, (1...1000).contains(sides[0]), (1...200).contains(sides[1]) else {
+                throw Problem(message: "--notch needs <width>x<height>, up to 1000x200")
             }
             (cameraWidth, barHeight) = (sides[0], sides[1])
         default: return false
@@ -116,15 +157,18 @@ struct LaunchOptions: Equatable {
         return true
     }
 
-    var lightSettings: LightSettings {
-        var settings = LightSettings()
-        settings.work = work
-        settings.hover = hover
-        settings.reach = reach
-        return settings
+    /// Days from today of the chosen tab.
+    @MainActor
+    func dayOffset(_ model: IslandModel) -> Int {
+        let states = model.services.states, offsets = DayTabs.offsets(today: states.now, calendar: states.calendar)
+        return offsets.indices.contains(dayIndex) ? offsets[dayIndex] : 0
     }
 
-    func content(of state: StateID) -> StateContent { DemoContent.content(of: state, among: states, country: country) }
+    @MainActor
+    func selectedEvent(_ model: IslandModel) -> String? {
+        let events = model.builder.schedule(dayOffset: dayOffset(model)).events
+        return event.flatMap { events.indices.contains($0) ? events[$0].id : nil }
+    }
 }
 
 private struct ArgumentReader {
@@ -139,9 +183,9 @@ private struct ArgumentReader {
         return value
     }
 
-    mutating func number(_ name: String, orZero: Bool = false) throws -> Double {
+    mutating func number(_ name: String, orZero: Bool = false, upTo limit: Double = 1e9) throws -> Double {
         let text = try value(name)
-        guard let number = Double(text), number.isFinite, number > 0 || orZero && number == 0 else {
+        guard let number = Double(text), number.isFinite, number > 0 || orZero && number == 0, number <= limit else {
             throw LaunchOptions.Problem(message: "\(name): \(text) will not do")
         }
         return number

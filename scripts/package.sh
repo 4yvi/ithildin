@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and signs Ithildin.app in ./dist.   Usage: scripts/package.sh [--install | version]
+# Builds and signs Ithildin.app in ./dist.   Usage: scripts/package.sh [--install] [version]
 # SIGN_IDENTITY picks the certificate. Without it the signature is ad hoc and macOS forgets the permissions after
 # every build.
 set -euo pipefail
@@ -9,7 +9,17 @@ APP_DIR="$ROOT/dist/Ithildin.app"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
 VERSION="0.1.0"
-if [[ -n "${1:-}" && "${1:-}" != "--install" ]]; then VERSION="$1"; fi
+INSTALL=false
+for argument in "$@"; do
+    if [[ "$argument" == "--install" ]]; then
+        INSTALL=true
+    elif [[ "$argument" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+        VERSION="$argument"
+    else
+        echo "Unknown argument: $argument. Usage: scripts/package.sh [--install] [version]" >&2
+        exit 64
+    fi
+done
 
 cd "$ROOT"
 swift build -c release
@@ -40,7 +50,7 @@ done
 codesign --force --sign "$SIGN_IDENTITY" "$APP_DIR"
 codesign --verify --strict "$APP_DIR"
 
-if [[ "${1:-}" == "--install" ]]; then
+if $INSTALL; then
     # Removed first: writing over the files of a running app can crash it.
     rm -rf /Applications/Ithildin.app
     ditto "$APP_DIR" /Applications/Ithildin.app

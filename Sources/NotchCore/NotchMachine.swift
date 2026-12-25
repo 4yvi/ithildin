@@ -7,6 +7,10 @@ public struct Presentation: Equatable, Sendable {
     public var isHovering = false
     /// Closed by hand under the pointer: does not open again until the pointer leaves.
     public var isBlocked = false
+    /// The owner has clicked on the last minute: its light calms down.
+    public var isAcknowledged = false
+    /// What is left of the time of the card. Zero when it has none.
+    public var cardSecondsLeft = 0
 
     public init() {}
 }
@@ -18,7 +22,15 @@ public enum NotchInput: Equatable, Sendable {
     /// A click on something inside the open panel.
     case panelInteraction
     case outsideClicked, escape
-    /// Opened or closed by an event, not by the pointer.
+    /// Another program has taken the keyboard, so Esc would not get here any more.
+    case focusLost
+    /// "Dismiss" in the card.
+    case dismiss
+    /// The states have changed, the newest first. `byUser`: the owner has just pressed a button that led to it.
+    case activity([StateID], byUser: Bool)
+    /// Another second has passed. Needed only while `wantsSeconds`.
+    case second
+    /// Opened or closed by a command, for the demo and the settings.
     case present(NotchMode)
 }
 
@@ -30,14 +42,29 @@ public enum NotchTimer: Equatable, Sendable {
 
 public enum NotchEffect: Equatable, Sendable {
     case schedule(NotchTimer), cancel(NotchTimer)
+    /// Light up.
+    case fire(count: Int, StateID)
+    /// The card has waited long enough. The state has to give way to `next`.
+    case timeout(StateID, next: StateID?)
 }
 
-/// Opening and closing by pointer, click and key.
+/// Everything about opening, closing and lighting up. Knows no clock and no screen.
 public struct NotchMachine: Sendable {
     public private(set) var presentation = Presentation()
+    public private(set) var active: [StateID] = [.idle]
+    /// The states to show, the main one first.
+    public private(set) var visible: [StateID] = []
     private var isPointerInside = false
+    private var secondsAsMain = 0
 
     public init() {}
+
+    public var main: StateID { visible.first ?? .idle }
+
+    /// Whether `second` has anything to do.
+    public var wantsSeconds: Bool {
+        main.spec.repeatSeconds != nil || presentation.mode == .card && main.spec.cardSeconds != nil
+    }
 
     public mutating func handle(_ input: NotchInput, settings: Settings) -> [NotchEffect] {
         switch input {
@@ -45,7 +72,7 @@ public struct NotchMachine: Sendable {
             isPointerInside = true
             if presentation.isBlocked || presentation.mode != .shut { return [.cancel(.leave)] }
             presentation.isHovering = true
-            return [.cancel(.leave)] + (settings.opensOnHover ? [.schedule(.hover)] : [])
+            return [.cancel(.leave)] + (settings.opensOn == .hover ? [.schedule(.hover)] : [])
         case .pointerExited:
             isPointerInside = false
             presentation.isBlocked = false
@@ -59,12 +86,12 @@ public struct NotchMachine: Sendable {
             if presentation.mode == .full && !presentation.isPinned && !isPointerInside { close() }
             return []
         case .barClicked:
+            presentation.isAcknowledged = true
             if presentation.mode == .shut || presentation.mode == .full && !presentation.isPinned {
                 open(.full)
                 presentation.isPinned = true
             } else {
-                presentation.isBlocked = isPointerInside
-                close()
+                closeByHand()
             }
             return [.cancel(.hover), .cancel(.leave)]
         case .panelInteraction:
@@ -73,17 +100,79 @@ public struct NotchMachine: Sendable {
         case .outsideClicked:
             if presentation.mode == .full { close() }
             return []
-        case .escape:
-            if presentation.mode != .shut {
-                presentation.isBlocked = isPointerInside
-                close()
-            }
+        case .focusLost:
+            if presentation.isPinned { close() }
+            return []
+        case .escape, .dismiss:
+            if presentation.mode != .shut { closeByHand() }
             return [.cancel(.hover), .cancel(.leave)]
         case .present(let mode):
             if mode == .shut { close() } else { open(mode) }
+            if mode == .card { presentation.cardSecondsLeft = main.spec.cardSeconds ?? 0 }
             return [.cancel(.hover), .cancel(.leave)]
+        case .activity(let states, let byUser):
+            return show(states, byUser: byUser, settings: settings)
+        case .second:
+            return passSecond()
         }
     }
+
+    // MARK: - States
+
+    /// What the settings make of the states.
+    static func accepted(_ states: [StateID], _ settings: Settings) -> [StateID] {
+        var states = states.map { id in
+            if id == .offer && !settings.offersToRecord { return StateID.call }
+            if id == .stop && !settings.asksWhenCallEnds { return .trans }
+            return id
+        }
+        if settings.isSyncPaused { states.removeAll { $0.spec.part == .mirror } }
+        if !settings.tellsAboutCountry { states.removeAll { $0 == .flag } }
+        return states.isEmpty ? [.idle] : states
+    }
+
+    private mutating func show(_ states: [StateID], byUser: Bool, settings: Settings) -> [NotchEffect] {
+        let before = active, mainBefore = main
+        active = Self.accepted(states, settings)
+        visible = Ordering.visible(active, settings)
+        if active.contains(.last) && !before.contains(.last) { presentation.isAcknowledged = false }
+
+        var effects: [NotchEffect] = []
+        if main != mainBefore || byUser {
+            secondsAsMain = 0
+            presentation.cardSecondsLeft = main.spec.cardSeconds ?? 0
+            if main.spec.opensCard && (main != .ask || settings.opensWhenAsked) {
+                open(.card)
+                effects += [.cancel(.hover), .cancel(.leave)]
+            } else if byUser {
+                closeByHand()
+            } else if presentation.mode == .card || presentation.mode == .full && !presentation.isPinned && !isPointerInside {
+                // The card belonged to what was the main one. An open panel stays under the eyes of the owner.
+                close()
+            }
+        }
+        if let news = active.first, !before.contains(news), let part = news.spec.part, settings.enabledParts.contains(part),
+           news.spec.bursts > 0, news != .done || settings.lightsUpWhenDone {
+            effects.append(.fire(count: main == news ? news.spec.bursts : 1, news))
+        }
+        return effects
+    }
+
+    private mutating func passSecond() -> [NotchEffect] {
+        let main = main
+        if presentation.mode == .card && main.spec.cardSeconds != nil {
+            presentation.cardSecondsLeft -= 1
+            if presentation.cardSecondsLeft <= 0 {
+                close()
+                return [.timeout(main, next: main.spec.onTimeout)]
+            }
+        }
+        secondsAsMain += 1
+        guard let pause = main.spec.repeatSeconds, secondsAsMain % pause == 0 else { return [] }
+        return [.fire(count: 1, main)]
+    }
+
+    // MARK: - Modes
 
     private mutating func open(_ mode: NotchMode) {
         presentation.mode = mode
@@ -95,5 +184,10 @@ public struct NotchMachine: Sendable {
         presentation.mode = .shut
         presentation.isHovering = false
         presentation.isPinned = false
+    }
+
+    private mutating func closeByHand() {
+        presentation.isBlocked = isPointerInside
+        close()
     }
 }

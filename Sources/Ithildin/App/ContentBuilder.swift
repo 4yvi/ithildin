@@ -1,0 +1,211 @@
+import CalendarCore
+import ClaudeCore
+import CountryCore
+import Foundation
+import IthildinKit
+import NotchCore
+import PixelCore
+import RecorderCore
+import SyncCore
+
+/// Turns the answers of the services into words, numbers and buttons.
+@MainActor
+struct ContentBuilder {
+    let services: Services
+    let settings: Settings
+
+    private var lang: Lang { settings.language }
+    var texts: Formatters { Formatters(lang) }
+    var time: DayTime { DayTime(services.states.now, calendar: services.states.calendar) }
+
+    func schedule(dayOffset: Int) -> DaySchedule {
+        let events = services.calendar.events(dayOffset: dayOffset)
+            .filter { $0.source == .work ? settings.showsWork : settings.showsPersonal }
+        return DaySchedule(events: events, now: dayOffset == 0 ? time.minute : nil, preferred: services.recorder.eventID)
+    }
+
+    func content(of id: StateID) -> StateContent {
+        switch id.spec.part {
+        case .claude: claude(id)
+        case .cal: calendar(id)
+        case .meet: meeting(id)
+        case .mirror: sync(id)
+        case .flag: country()
+        case nil: StateContent()
+        }
+    }
+
+    // MARK: - Claude
+
+    static func state(of status: SessionStatus) -> StateID {
+        switch status {
+        case .idle: .idle
+        case .working: .work
+        case .waiting, .question: .ask
+        case .done: .done
+        case .failed: .err
+        }
+    }
+
+    /// The most urgent ones first, then the latest.
+    var sessions: [ClaudeSession] {
+        services.claude.sessions.sorted {
+            let a = Self.state(of: $0.status).spec.order, b = Self.state(of: $1.status).spec.order
+            return a == b ? $0.updatedAt > $1.updatedAt : a > b
+        }
+    }
+
+    private func claude(_ id: StateID) -> StateContent {
+        let marks: [StateID: Mark] = [.work: .spin, .ask: .ask, .done: .tick, .err: .bang]
+        var content = StateContent(mark: marks[id])
+        guard let session = sessions.first(where: { Self.state(of: $0.status) == id }) else { return content }
+        let steps = session.steps, note = session.note.map { ": \($0)" } ?? ""
+        let isInNarsil = session.host?.lowercased().contains("narsil") == true
+        let open = StateButton((isInNarsil ? Phrase.openInNarsil : .open)(lang), .openHost(session.id))
+        switch id {
+        case .work:
+            content.title = Phrase.claudeIsWorking(lang)
+            content.detail = steps.map { texts.step(session.project, $0.done, of: $0.total) } ?? session.project
+            content.progress = steps.map { Double($0.done) / Double(max(1, $0.total)) }
+        case .ask where session.status == .question:
+            content.title = Phrase.claudeHasQuestion(lang)
+            content.detail = session.project + note
+            content.buttons = [open]
+        case .ask:
+            content.title = Phrase.claudeNeedsPermission(lang)
+            content.detail = session.project + note
+            content.buttons = [StateButton(Phrase.allow(lang), .allow(session.id))]
+                + (session.canAllowAlways ? [StateButton(Phrase.always(lang), .always(session.id))] : [])
+                + [StateButton(Phrase.deny(lang), .deny(session.id))]
+        case .done:
+            content.title = Phrase.claudeIsDone(lang)
+            content.detail = steps.map { texts.finished(session.project, $0.done, of: $0.total) } ?? session.project
+            content.buttons = [open]
+        default:
+            content.title = Phrase.claudeStopped(lang)
+            content.detail = session.project + note
+            content.buttons = [open]
+        }
+        return content
+    }
+
+    // MARK: - Calendar
+
+    private func calendar(_ id: StateID) -> StateContent {
+        let day = schedule(dayOffset: 0), time = time
+        var content = StateContent()
+        let event = id == .also ? day.another ?? day.current ?? day.next : day.next
+        switch id {
+        case .soon:
+            guard let event else {
+                content.title = Phrase.noMoreMeetings(lang)
+                return content
+            }
+            let left = event.start - time.minute
+            content.text = left < 100 ? texts.minutes(left) : nil
+            content.title = texts.startsTitle(in: left)
+        case .last:
+            let seconds = event.map { time.seconds(until: $0.start) } ?? 0
+            content.text = texts.countdown(seconds)
+            content.isBold = true
+            content.title = texts.meeting(in: seconds)
+        default:
+            content.text = Phrase.inProgress(lang)
+            content.title = texts.started(event?.title ?? "")
+            content.link = event?.link?.url.absoluteString
+            return content
+        }
+        content.detail = event?.title ?? ""
+        content.link = event?.link?.url.absoluteString
+        return content
+    }
+
+    // MARK: - Meetings
+
+    /// How long the recording runs. Zero when it does not.
+    private var recordedSeconds: Int {
+        switch services.recorder.phase {
+        case .recording(let since), .askingStop(let since): max(0, Int(services.states.now.timeIntervalSince(since)))
+        default: 0
+        }
+    }
+
+    private func meeting(_ id: StateID) -> StateContent {
+        let day = schedule(dayOffset: 0), event = day.event(services.recorder.eventID)
+        let title = event?.title ?? Phrase.callWithoutAnEvent(lang)
+        let left = event.flatMap { day.isNow($0) ? ", " + texts.left($0.end - time.minute) : nil } ?? ""
+        var content = StateContent()
+        switch id {
+        case .offer:
+            content.mark = .ask
+            content.title = Phrase.offerTitle(lang)
+            content.detail = title
+            content.link = event?.link?.url.absoluteString
+            content.buttons = [StateButton(Phrase.record(lang), .record), StateButton(Phrase.notNow(lang), .notNow)]
+        case .rec:
+            content = StateContent(text: texts.clock(recordedSeconds), isBold: true, mark: .eq, markIsForMain: true)
+            content.title = texts.recording(recordedSeconds)
+            content.detail = title + left
+            content.buttons = [StateButton(Phrase.stopRecording(lang), .stopRecording)]
+        case .call:
+            content.text = day.current.map { texts.minutes($0.end - time.minute) }
+            content.title = Phrase.callTitle(lang)
+            content.detail = title + left
+            content.buttons = [StateButton(Phrase.record(lang), .record)]
+        case .stop:
+            content.mark = .ask
+            content.title = Phrase.stopTitle(lang)
+            content.detail = texts.recorded(recordedSeconds)
+            content.buttons = [
+                StateButton(Phrase.stop(lang), .stopRecording), StateButton(Phrase.keepRecording(lang), .keepRecording)
+            ]
+        case .trans:
+            let row = services.recorder.recent.first { if case .transcribing = $0.stage { true } else { false } }
+            if case .transcribing(let progress) = row?.stage {
+                content.text = "\(Int((progress * 100).rounded()))%"
+                content.progress = progress
+            }
+            content.title = Phrase.transcribing(lang)
+            content.detail = row?.title ?? Phrase.callWithoutAnEvent(lang)
+        default:
+            let row = services.recorder.recent.first { $0.stage == .ready }
+            content.mark = .tick
+            content.title = Phrase.summaryReady(lang)
+            content.detail = row?.title ?? Phrase.callWithoutAnEvent(lang)
+            content.buttons = [
+                StateButton(Phrase.open(lang), .openSummary(row?.id ?? "")), StateButton(Phrase.later(lang), .later)
+            ]
+        }
+        return content
+    }
+
+    // MARK: - Sync and country
+
+    private func sync(_ id: StateID) -> StateContent {
+        var content = StateContent()
+        if id == .sync {
+            content.mark = .dots
+            content.title = Phrase.syncingCalendars(lang)
+            if case .running(let done, let total) = services.sync.state, total > 0 {
+                content.progress = Double(done) / Double(total)
+                content.detail = texts.syncing(services.sync.personalName, services.sync.workName, done: done, of: total)
+            }
+        } else {
+            let report = services.sync.lastReport ?? SyncReport()
+            content.text = report.added > 0 ? "+\(report.added)" : report.changed > 0 ? "~\(report.changed)" : "−\(report.removed)"
+            content.title = Phrase.calendarsInSync(lang)
+            content.detail = texts.synced(added: report.added, changed: report.changed, removed: report.removed)
+        }
+        return content
+    }
+
+    private func country() -> StateContent {
+        guard case .known(let code, let address, let previous, _) = services.country.state else { return StateContent() }
+        var content = StateContent(
+            text: code, artMode: code + "~", lightColors: settings.lightsInFlagColors ? Flags.lightColors(code) : [Palette.white]
+        )
+        content.title = texts.country(code)
+        content.detail = texts.countryDetail(previous: previous, address: address)
+        return content
+    }
+}

@@ -64,25 +64,29 @@ final class ScreenTracker {
 
     private static func findNotch() -> NotchMetrics? { NSScreen.screens.lazy.compactMap(NotchMetrics.init).first }
 
-    /// A window as wide as the screen while the menu bar is away. Reads only the places of windows, which needs
-    /// no permission.
+    /// A window as wide as the screen while the menu bar is away. A menu bar that hides by itself is always away, then
+    /// the missing desktop tells a full-screen program from a large window. Reads only the places of windows, which
+    /// needs no permission.
     private static func isCovered(_ metrics: NotchMetrics?) -> Bool {
         guard let metrics, let main = NSScreen.screens.first,
-              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
                 as? [[String: Any]] else { return false }
         // Window lists count from the top of the first screen, AppKit from its bottom.
         let top = main.frame.maxY - metrics.screenFrame.maxY
         let menuLevel = Int(CGWindowLevelForKey(.mainMenuWindow))
-        var hasMenuBar = false, hasCover = false
+        let desktopLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
+        var hasMenuBar = false, hasCover = false, hasDesktop = false
         for info in list {
             guard let level = info[kCGWindowLayer as String] as? Int,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds),
                   rect.minX == metrics.screenFrame.minX, rect.width == metrics.screenFrame.width else { continue }
             if level == menuLevel && rect.minY == top { hasMenuBar = true }
+            if level <= desktopLevel { hasDesktop = true }
             if level == 0 && rect.minY <= top + metrics.barHeight + 1
                 && rect.maxY >= top + metrics.screenFrame.height - 1 { hasCover = true }
         }
-        return hasCover && !hasMenuBar
+        let hidesByItself = UserDefaults.standard.bool(forKey: "_HIHideMenuBar")
+        return hasCover && !hasMenuBar && !(hidesByItself && hasDesktop)
     }
 }

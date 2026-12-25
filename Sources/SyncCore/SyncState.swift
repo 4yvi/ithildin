@@ -6,3 +6,14 @@ public enum SyncState: Equatable, Sendable {
     case blocked(deletions: Int)
     case failed(String)
 }
+
+/// What a pass has changed.
+public struct SyncReport: Equatable, Sendable {
+    public var added, changed, removed: Int
+
+    public init(added: Int = 0, changed: Int = 0, removed: Int = 0) {
+        self.added = added
+        self.changed = changed
+        self.removed = removed
+    }
+}

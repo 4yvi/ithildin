@@ -3,43 +3,46 @@ import IthildinKit
 import LightCore
 import NotchCore
 
-/// Which flash belongs to which part.
-struct BurstChoice: Equatable {
-    var common = BurstEffect.rays
-    var byPart: [Part: BurstEffect] = [:]
-    var isRandom = false
-
-    func effect(for state: StateID) -> BurstEffect {
-        if isRandom { return BurstEffect.allCases.randomElement() ?? common }
-        return state.spec.part.flatMap { byPart[$0] } ?? common
-    }
-}
-
 /// Holds the notch together: the states come in, the windows, the light and the pointer live here.
 @MainActor
 final class NotchController {
-    var settings = Settings() { didSet { refresh() } }
-    var light = LightSettings() { didSet { refresh() } }
-    var bursts = BurstChoice()
-    /// The endless flashes of the last minute stop after a click.
-    private(set) var isAlarmSilenced = false
+    var settings: Settings {
+        didSet {
+            if settings == oldValue { return }
+            // Some states may be hidden or shown by it.
+            perform(machine.handle(.activity(states, byUser: false), settings: settings))
+            refresh()
+        }
+    }
+    private(set) var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    private var light: LightSettings { settings.light(reduceMotion: reduceMotion) }
 
-    private(set) var active: [StateID] = [.idle]
-    private(set) var visible: [StateID] = []
-    var presentation: Presentation { machine.presentation }
+    /// What the states say. Asked again on every refresh.
+    var content: (StateID) -> StateContent = { _ in StateContent() }
     /// Called after every opening and closing.
     var onPresentation: (Presentation) -> Void = { _ in }
+    /// Called every second while something counts time, before the notch is drawn again.
+    var onSecond: () -> Void = {}
+    /// A card has not been answered in time.
+    var onTimeout: (StateID) -> Void = { _ in }
+    var onSettings: () -> Void = {}
+    /// For the measurements: a hand on the mouse must not change them.
+    var ignoresPointer = false
+
+    var presentation: Presentation { machine.presentation }
+    var visible: [StateID] { machine.visible }
 
     let tracker: ScreenTracker
     private let panel: any IslandPanel
-    private var content: (StateID) -> StateContent = { _ in StateContent() }
+    /// As they came, before the settings had their say.
+    private var states: [StateID] = [.idle]
     private var machine = NotchMachine()
     private var stage: Stage?
     private var queue = BurstQueue()
     private var pointer = 0.0
     private let hoverSeed = BurstQueue.randomSeed()
     private var timers: [NotchTimer: Task<Void, Never>] = [:]
-    private var repeats: Timer?
+    private var clockwork: Timer?
     private var settle: Task<Void, Never>?
     private var outsideClicks: Any?
 
@@ -51,13 +54,19 @@ final class NotchController {
         let bar: BarView
         let clock: FrameClock
         var animator: IslandAnimator
+        var isOpen = false
     }
 
-    init(panel: any IslandPanel = EmptyPanel(), tracker: ScreenTracker = ScreenTracker()) {
+    init(panel: any IslandPanel, settings: Settings = Settings(), tracker: ScreenTracker = ScreenTracker()) {
         self.panel = panel
+        self.settings = settings
         self.tracker = tracker
-        light.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         tracker.onChange = { [weak self] in self?.screenChanged() }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.motionChanged() }
+        }
         buildStage()
     }
 
@@ -66,31 +75,37 @@ final class NotchController {
 
     // MARK: - States
 
-    /// Shows new states, the newest first. `mode` opens the notch at once, `flashes` lights the news up.
-    func show(_ active: [StateID], mode: NotchMode? = nil, flashes: Bool = true, content: @escaping (StateID) -> StateContent) {
-        self.active = active
-        self.content = content
-        if active.contains(.last) { isAlarmSilenced = false }
-        if let mode { perform(machine.handle(.present(mode), settings: settings)) }
+    /// Takes new states, the newest first. The news light up, and the notch opens when it has to.
+    func show(_ states: [StateID], byUser: Bool = false) {
+        self.states = states
+        perform(machine.handle(.activity(states, byUser: byUser), settings: settings))
         refresh()
-        if flashes, let news = active.first, let part = news.spec.part, settings.enabledParts.contains(part), news.spec.bursts > 0 {
-            fire(news, count: visible.first == news ? news.spec.bursts : 1)
-        }
+    }
+
+    /// Goes straight to a picture, without any light. For the demo and the measurements.
+    func set(_ states: [StateID], mode: NotchMode) {
+        self.states = states
+        _ = machine.handle(.activity(states, byUser: true), settings: settings)
+        perform(machine.handle(.present(mode), settings: settings))
+        refresh()
     }
 
     func fire(_ state: StateID, count: Int, effect: BurstEffect? = nil) {
-        if light.reduceMotion { return }
+        if reduceMotion { return }
         queue.fire(
-            count: count, effect: effect ?? bursts.effect(for: state), colors: colors(of: state), nowMs: FrameClock.nowMs
+            count: count, effect: effect ?? settings.burst(for: state.spec.part), colors: colors(of: state), nowMs: FrameClock.nowMs
         )
-        stage?.clock.isRunning = true
+        stage?.clock.isRunning = !tracker.isAsleep
     }
 
-    /// A click inside the panel keeps it open.
-    func panelInteraction() { send(.panelInteraction) }
+    /// A click inside the panel keeps it open and may change its size.
+    func panelInteraction() {
+        send(.panelInteraction)
+        refresh()
+    }
 
-    /// The content of the panel has a new size.
-    func panelSizeChanged() { refresh() }
+    /// The states are the same, their words may be not.
+    func contentChanged() { refresh() }
 
     private func colors(of state: StateID) -> [RGBA] { content(state).lightColors ?? [state.spec.color] }
 
@@ -99,8 +114,7 @@ final class NotchController {
     func send(_ input: NotchInput) {
         let before = machine.presentation
         perform(machine.handle(input, settings: settings))
-        if input == .barClicked { isAlarmSilenced = true }
-        if machine.presentation != before || input == .barClicked { refresh() }
+        if machine.presentation != before { refresh() }
     }
 
     private func perform(_ effects: [NotchEffect]) {
@@ -114,11 +128,16 @@ final class NotchController {
                     try? await Task.sleep(for: .milliseconds(timer.delayMs))
                     if !Task.isCancelled { self?.send(timer == .hover ? .hoverDelayElapsed : .leaveDelayElapsed) }
                 }
+            case .fire(let count, let state):
+                fire(state, count: count)
+            case .timeout(let state, _):
+                onTimeout(state)
             }
         }
     }
 
     private func pointerChanged(_ change: IslandView.Pointer) {
+        if ignoresPointer { return }
         switch change {
         case .entered: send(.pointerEntered)
         case .exited: send(.pointerExited)
@@ -134,20 +153,42 @@ final class NotchController {
         refresh()
     }
 
+    private func motionChanged() {
+        let now = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if now == reduceMotion { return }
+        reduceMotion = now
+        queue.removeAll()
+        buildStage()
+    }
+
+    /// Nothing may go on listening or ticking without a screen.
+    private func takeStageDown() {
+        settle?.cancel()
+        settle = nil
+        watchOutsideClicks(false)
+        guard let stage else { return }
+        self.stage = nil
+        stage.clock.invalidate()
+        stage.lightWindow.light.film.stop()
+        stage.lightWindow.close()
+        stage.islandWindow.onFocusLost = {}
+        stage.islandWindow.close()
+    }
+
     private func buildStage() {
-        if let stage {
-            stage.clock.invalidate()
-            stage.lightWindow.light.film.stop()
-            stage.lightWindow.close()
-            stage.islandWindow.close()
-        }
-        stage = nil
+        takeStageDown()
+        _ = machine.handle(.present(.shut), settings: settings)
+        timers.values.forEach { $0.cancel() }
+        timers = [:]
+        scheduleClockwork()
         guard let metrics = tracker.metrics else { return }
-        let bar = BarView(barHeight: metrics.barHeight, scale: metrics.scale, reduceMotion: light.reduceMotion)
+        let bar = BarView(barHeight: metrics.barHeight, scale: metrics.scale, reduceMotion: reduceMotion)
         let lightWindow = LightWindow(metrics: metrics)
         let islandWindow = IslandWindow(metrics: metrics, bar: bar, panel: panel)
         islandWindow.island.onPointer = { [weak self] in self?.pointerChanged($0) }
+        islandWindow.island.menu = makeMenu()
         islandWindow.onEscape = { [weak self] in self?.send(.escape) }
+        islandWindow.onFocusLost = { [weak self] in self?.send(.focusLost) }
         let clock = FrameClock(view: lightWindow.light)
         clock.onTick = { [weak self] in self?.tick(nowMs: $0) }
         let size = SizeRules.island(
@@ -169,51 +210,63 @@ final class NotchController {
 
     /// Takes the states and the mode to the windows. The size moves there by itself.
     private func refresh() {
+        scheduleClockwork()
         guard let stage else { return }
-        let presentation = presentation, metrics = stage.metrics, isOpen = presentation.mode != .shut
-        visible = Ordering.visible(active, settings)
+        let presentation = presentation, visible = visible, metrics = stage.metrics, isOpen = presentation.mode != .shut
         stage.bar.show(isHidden ? .empty : Ordering.bar(visible, content: content))
 
         let side = stage.bar.sideWidth
         let width = SizeRules.openWidth(
             mode: presentation.mode, sideWidth: side, cameraWidth: metrics.cameraWidth, screenWidth: metrics.screenWidth
         )
-        panel.update(mode: presentation.mode, visible: visible)
+        panel.update(presentation, visible: visible)
         let size = SizeRules.island(
             mode: presentation.mode, magnification: presentation.isHovering ? light.hover.magnification : 1,
-            sideWidth: side, cameraWidth: metrics.cameraWidth, barHeight: metrics.barHeight,
-            screenWidth: metrics.screenWidth, panelHeight: isOpen ? panel.height(mode: presentation.mode, width: width) : 0
+            sideWidth: side, cameraWidth: metrics.cameraWidth, barHeight: metrics.barHeight, screenWidth: metrics.screenWidth,
+            panelHeight: isOpen ? panel.height(mode: presentation.mode, width: width, limit: metrics.panelLimit) : 0
         )
-        let wasOpen = stage.animator.target.height > metrics.barHeight * 1.5
-        if light.reduceMotion {
-            self.stage?.animator.jump(to: size)
-        } else {
-            self.stage?.animator.move(to: size, spring: light.hover == .spring && !isOpen && !wasOpen, nowMs: FrameClock.nowMs)
+        let before = stage.animator.target, wasOpen = stage.isOpen
+        if size != before || isOpen != wasOpen {
+            self.stage?.isOpen = isOpen
+            if reduceMotion {
+                self.stage?.animator.jump(to: size)
+            } else {
+                self.stage?.animator.move(to: size, spring: light.hover == .spring && !isOpen && !wasOpen, nowMs: FrameClock.nowMs)
+            }
+            fitWindow(from: before, wasOpen: wasOpen)
         }
-        stage.islandWindow.island.showPanel(isOpen, animated: !light.reduceMotion)
-        fitWindow(isOpen: isOpen, wasOpen: wasOpen)
+        stage.islandWindow.island.showPanel(isOpen, animated: !reduceMotion)
         takeKeyboard(presentation.isPinned)
         watchOutsideClicks(isOpen)
-        scheduleRepeats()
         onPresentation(presentation)
         tick(nowMs: FrameClock.nowMs)
     }
 
-    /// The window grows before the notch does and shrinks after it.
-    private func fitWindow(isOpen: Bool, wasOpen: Bool) {
+    /// The window is exactly as large as the notch, so that it takes no clicks from the menu bar. It grows before the
+    /// notch does and shrinks after it.
+    private func fitWindow(from before: IslandSize, wasOpen: Bool) {
         guard let stage else { return }
         settle?.cancel()
         settle = nil
-        let target = stage.animator.target
-        let fits = target.barWidth * 1.25 >= stage.islandWindow.frame.width
-        if isOpen && !(wasOpen && target.height < stage.islandWindow.frame.height) || !isOpen && !wasOpen && fits {
-            stage.islandWindow.fit(target, isOpen: isOpen)
+        let target = stage.animator.target, window = stage.islandWindow, isOpen = stage.isOpen
+        // What was the panel a moment ago belongs to the windows under it from now on.
+        window.ignoresMouseEvents = wasOpen && !isOpen
+        let grows = target.width >= window.frame.width && target.height >= window.frame.height
+        if grows || window.frame.isEmpty || reduceMotion {
+            window.fit(target)
+            window.ignoresMouseEvents = false
+            if !isOpen { stage.lightWindow.light.trim() }
             return
         }
+        window.fit(IslandSize(
+            width: max(target.width, window.frame.width), height: max(target.height, window.frame.height),
+            barWidth: target.barWidth, barScale: target.barScale
+        ))
         settle = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(420))
             guard !Task.isCancelled, let self, let stage = self.stage else { return }
-            stage.islandWindow.fit(target, isOpen: isOpen)
+            stage.islandWindow.fit(target)
+            stage.islandWindow.ignoresMouseEvents = false
             if !isOpen { stage.lightWindow.light.trim() }
             self.tick(nowMs: FrameClock.nowMs)
         }
@@ -242,26 +295,71 @@ final class NotchController {
         }
     }
 
-    /// A question flashes again until it is answered.
-    private func scheduleRepeats() {
-        let seconds = visible.first?.spec.repeatSeconds.map(Double.init)
-        if repeats?.timeInterval == seconds { return }
-        repeats?.invalidate()
-        repeats = seconds.map { seconds in
-            Timer.scheduledTimer(withTimeInterval: seconds, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, let main = self.visible.first else { return }
-                    self.fire(main, count: 1)
-                }
+    // MARK: - Time
+
+    /// How often the notch has to look at the clock. Nil at rest.
+    private var pace: Double? {
+        if stage == nil || tracker.isAsleep { return nil }
+        if presentation.mode != .shut || machine.wantsSeconds || !Set(visible).isDisjoint(with: [.rec, .stop, .last]) { return 1 }
+        return Set(visible).isDisjoint(with: [.soon, .call]) ? nil : 60
+    }
+
+    private func scheduleClockwork() {
+        let pace = pace
+        if clockwork?.timeInterval == pace { return }
+        clockwork?.invalidate()
+        clockwork = pace.map { pace in
+            // Whole minutes change on the minute.
+            let first = pace == 60 ? 60 - Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 60) + 0.1 : pace
+            let timer = Timer(fire: Date().addingTimeInterval(first), interval: pace, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.timePassed() }
             }
+            timer.tolerance = pace == 60 ? 1 : 0.05
+            RunLoop.main.add(timer, forMode: .common)
+            return timer
         }
+    }
+
+    private func timePassed() {
+        if clockwork?.timeInterval == 1 { perform(machine.handle(.second, settings: settings)) }
+        onSecond()
+        refresh()
+    }
+
+    // MARK: - Menu
+
+    private func makeMenu() -> NSMenu {
+        let menu = NSMenu()
+        for (title, action) in [(Phrase.settings, #selector(MenuTarget.settings)), (.quit, #selector(MenuTarget.quit))] {
+            let item = NSMenuItem(title: title(settings.language), action: action, keyEquivalent: "")
+            item.target = menuTarget
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    /// Closes the panel, the settings come instead of it.
+    func openSettings() {
+        send(.present(.shut))
+        onSettings()
+    }
+
+    private lazy var menuTarget = MenuTarget(controller: self)
+
+    private final class MenuTarget: NSObject {
+        weak var controller: NotchController?
+
+        init(controller: NotchController) { self.controller = controller }
+
+        @MainActor @objc func settings() { controller?.openSettings() }
+        @MainActor @objc func quit() { NSApp.terminate(nil) }
     }
 
     // MARK: - Light
 
     private func tick(nowMs: Double) {
         guard let stage else { return }
-        let size = stage.animator.size(nowMs: nowMs), main = visible.first ?? .idle, metrics = stage.metrics
+        let light = light, size = stage.animator.size(nowMs: nowMs), main = machine.main, metrics = stage.metrics
         var scene = LightScene(
             screenWidth: metrics.screenWidth, islandWidth: size.width, islandHeight: size.height, barHeight: metrics.barHeight
         )
@@ -278,9 +376,9 @@ final class NotchController {
             stage.clock.isRunning = false
             return
         }
-        let isAlarm = main == .last && !isAlarmSilenced && !light.reduceMotion
+        let isAlarm = main == .last && settings.keepsLastMinuteLit && !presentation.isAcknowledged && !reduceMotion
         if isAlarm && queue.wantsAnother(nowMs: nowMs, speed: light.speed) {
-            queue.fire(count: 1, effect: bursts.effect(for: .last), colors: colors(of: .last), nowMs: nowMs)
+            queue.fire(count: 1, effect: settings.burst(for: .cal), colors: colors(of: .last), nowMs: nowMs)
         }
         let frame = LightComposer.frame(scene, light, bursts: &queue, nowMs: nowMs, hoverSeed: hoverSeed)
         let target = stage.animator.target, isMoving = stage.animator.isRunning(nowMs: nowMs) || isAlarm

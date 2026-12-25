@@ -8,24 +8,35 @@ import UniformTypeIdentifiers
 /// Paints the top of a screen into a file with the same code that paints the real one. Needs no permission.
 @MainActor
 enum SnapshotCommand {
-    static func run(_ options: LaunchOptions, path: String, panel: any IslandPanel = EmptyPanel()) throws {
+    static func run(_ options: LaunchOptions, path: String) throws {
+        try options.checkPictureSize()
         let metrics = NotchMetrics(
             screenWidth: options.screenWidth, cameraWidth: options.cameraWidth, barHeight: options.barHeight, scale: options.scale
         )
-        let visible = Ordering.visible(options.states, Settings()), main = visible.first ?? .idle
+        var scenery = options.scene
+        scenery.isFrozen = true
+        let world = DemoWorld(scenery)
+        world.isRussian = options.settings.language == .ru
+        let model = IslandModel(services: world.services, settings: options.settings), builder = model.builder
+        let panel = PanelHost(model: model, dayOffset: options.dayOffset(model), selected: options.selectedEvent(model))
+        // The same rules as on the screen, only without the clock.
+        var machine = NotchMachine()
+        _ = machine.handle(.activity(scenery.states, byUser: false), settings: options.settings)
+        _ = machine.handle(.present(options.mode ?? .shut), settings: options.settings)
+        let visible = machine.visible, main = machine.main, mode = machine.presentation.mode, isOpen = mode != .shut
         let bar = BarView(barHeight: metrics.barHeight, scale: options.scale)
-        bar.show(Ordering.bar(visible, content: options.content), isPlaying: false)
+        bar.show(Ordering.bar(visible, content: builder.content), isPlaying: false)
         bar.freeze(tick: options.tick)
 
-        let mode = options.mode, isOpen = mode != .shut
         let hovering = options.isHovering && !isOpen
-        panel.update(mode: mode, visible: visible)
         let width = SizeRules.openWidth(
             mode: mode, sideWidth: bar.sideWidth, cameraWidth: metrics.cameraWidth, screenWidth: metrics.screenWidth
         )
-        let panelHeight = isOpen ? panel.height(mode: mode, width: width) : 0
+        panel.update(machine.presentation, visible: visible)
+        let highest = options.height ?? (PixelSize.limit / options.scale).rounded(.down) - 17, limit = max(0, highest - metrics.barHeight - 40)
+        let panelHeight = isOpen ? panel.height(mode: mode, width: width, limit: limit) : 0
         let size = SizeRules.island(
-            mode: mode, magnification: hovering ? options.hover.magnification : 1, sideWidth: bar.sideWidth,
+            mode: mode, magnification: hovering ? options.settings.hover.magnification : 1, sideWidth: bar.sideWidth,
             cameraWidth: metrics.cameraWidth, barHeight: metrics.barHeight, screenWidth: metrics.screenWidth, panelHeight: panelHeight
         )
 
@@ -35,14 +46,14 @@ enum SnapshotCommand {
         scene.isOpen = isOpen
         scene.isHovering = hovering
         scene.motion = main.spec.motion
-        scene.progress = options.content(of: main).progress ?? 0.5
-        let colors = options.content(of: main).lightColors ?? [main.spec.color]
+        scene.progress = builder.content(of: main).progress ?? 0.5
+        let colors = builder.content(of: main).lightColors ?? [main.spec.color]
         scene.colors = main == .idle && hovering ? [Palette.white] : colors
         // The same picture every time.
         let seed = (0..<120).map { (Double($0) * 0.618034).truncatingRemainder(dividingBy: 1) }
         var queue = BurstQueue()
         if let burst = options.burst { queue.fire(count: 1, effect: burst, colors: colors, nowMs: 0, seed: { seed }) }
-        let frame = LightComposer.frame(scene, options.lightSettings, bursts: &queue, nowMs: options.timeMs, hoverSeed: seed)
+        let frame = LightComposer.frame(scene, options.settings.light(reduceMotion: false), bursts: &queue, nowMs: options.timeMs, hoverSeed: seed)
 
         let canvas = CGSize(width: metrics.screenWidth, height: options.height ?? (size.height + 90).rounded(.up))
         let context = try makeContext(canvas, scale: options.scale)
@@ -58,12 +69,9 @@ enum SnapshotCommand {
         }
         context.translateBy(x: (metrics.screenWidth - size.width) / 2, y: 0)
         if isOpen {
-            panel.view.wantsLayer = true
-            panel.view.frame = CGRect(x: 0, y: 0, width: size.width, height: panelHeight)
-            panel.view.layoutSubtreeIfNeeded()
             context.saveGState()
             context.translateBy(x: 0, y: metrics.barHeight)
-            panel.view.layer?.render(in: context)
+            draw(panel.view, size: CGSize(width: size.width, height: panelHeight), in: context)
             context.restoreGState()
         }
         bar.frame = CGRect(x: 0, y: 0, width: size.width, height: size.height)
@@ -72,12 +80,26 @@ enum SnapshotCommand {
         try write(context, to: path)
     }
 
+    /// Views are drawn only in a window, so they get one that is never shown.
+    private static func draw(_ view: NSView, size: CGSize, in context: CGContext) {
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        view.wantsLayer = true
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        CATransaction.flush()
+        context.clip(to: CGRect(origin: .zero, size: size))
+        view.layer?.render(in: context)
+    }
+
     private static func makeContext(_ size: CGSize, scale: Double) throws -> CGContext {
+        guard let pixels = PixelSize(size, scale: scale) else { throw LaunchOptions.pictureTooLarge }
         guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(
-            data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
+            data: nil, width: pixels.width, height: pixels.height, bitsPerComponent: 8, bytesPerRow: 0,
             space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         ) else { throw LaunchOptions.Problem(message: "a picture of this size cannot be made") }
-        context.translateBy(x: 0, y: (size.height * scale).rounded(.down))
+        context.translateBy(x: 0, y: Double(pixels.height))
         context.scaleBy(x: scale, y: -scale)
         return context
     }

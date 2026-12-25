@@ -115,6 +115,10 @@ final class IslandView: NSView {
         if contains(point) && (!isOpen || point.y <= barHeight) { onPointer(.clickedBar) }
     }
 
+    override func rightMouseDown(with event: NSEvent) {
+        if let menu { NSMenu.popUpContextMenu(menu, with: event, for: self) }
+    }
+
     private func contains(_ point: CGPoint) -> Bool {
         let frame = clip.frame
         guard point.x >= frame.minX, point.x <= frame.maxX, point.y >= -1, point.y <= frame.maxY else { return false }

@@ -1,0 +1,73 @@
+import Foundation
+import Testing
+@testable import CalendarCore
+
+private func event(_ id: String, _ start: Int, _ end: Int) -> DayEvent {
+    DayEvent(id: id, title: id, start: start, end: end, source: .work)
+}
+
+private let events = [event("b", 795, 825), event("a", 750, 810), event("c", 900, 945)]
+
+@Test func knowsWhatRunsAndWhatComes() {
+    let before = DaySchedule(events: events, now: 738)
+    #expect(before.events.map(\.id) == ["a", "b", "c"])
+    #expect(before.current == nil && before.next?.id == "a")
+
+    let both = DaySchedule(events: events, now: 800, preferred: "b")
+    #expect(both.current?.id == "b" && both.another?.id == "a" && both.next?.id == "c")
+    #expect(DaySchedule(events: events, now: 800).current?.id == "a")
+    #expect(both.phase(of: events[2]) == .ahead)
+    #expect(abs(both.progress(of: events[1]) - 50.0 / 60) < 1e-9)
+
+    // A meeting is over at the very minute it ends.
+    #expect(DaySchedule(events: events, now: 825).running.isEmpty)
+    #expect(DaySchedule(events: events, now: 1000).next == nil)
+}
+
+@Test func findsOverlaps() {
+    let day = DaySchedule(events: events, now: 738)
+    #expect(day.overlap(of: events[1])?.event.id == "b" && day.overlap(of: events[1])?.minutes == 15)
+    #expect(day.overlap(of: events[0])?.event.id == "a")
+    #expect(day.overlap(of: events[2]) == nil)
+    // One right after another is not an overlap.
+    #expect(DaySchedule(events: [event("a", 600, 660), event("b", 660, 700)], now: nil).overlap(of: event("a", 600, 660)) == nil)
+}
+
+@Test func cutsEventsToTheDay() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "Europe/Amsterdam"))
+    func date(_ day: Int, _ hour: Int, _ minute: Int = 0) throws -> Date {
+        try #require(calendar.date(from: DateComponents(year: 2030, month: 5, day: day, hour: hour, minute: minute)))
+    }
+    func cut(_ from: Date, _ to: Date) throws -> DayEvent? {
+        DayEvent(id: "x", title: "x", from: from, to: to, on: try date(6, 12), calendar: calendar, source: .work)
+    }
+    let usual = try cut(try date(6, 10, 15), try date(6, 11)), night = try cut(try date(5, 23), try date(6, 1))
+    #expect(usual?.start == 615 && usual?.end == 660)
+    #expect(night?.start == 0 && night?.end == 60)
+    #expect(try cut(try date(6, 22), try date(7, 0))?.end == 1440)
+    #expect(try cut(try date(5, 10), try date(6, 0)) == nil)
+    #expect(try cut(try date(7, 0), try date(7, 1)) == nil)
+
+    #expect(DayTime(try date(6, 12, 30), calendar: calendar) == DayTime(minute: 750))
+    #expect(DayTime(minute: 749, second: 20).seconds(until: 750) == 40)
+    // 2030-05-06 is a Monday, 05-10 a Friday.
+    #expect(DayTabs.offsets(today: try date(6, 9), calendar: calendar) == [0, 1, 2])
+    #expect(DayTabs.offsets(today: try date(10, 9), calendar: calendar) == [0, 1, 3])
+}
+
+@Test func findsTheLinkOfACall() {
+    func find(url: String? = nil, location: String? = nil, notes: String? = nil) -> MeetingLink? {
+        MeetingLink.find(url: url, location: location, notes: notes)
+    }
+    #expect(find(url: "https://us02web.zoom.us/j/123?pwd=abc")?.service == .zoom)
+    #expect(find(location: "Room 5, https://meet.google.com/abc-defg-hij")?.text == "meet.google.com/abc-defg-hij")
+    #expect(find(notes: "Join: <https://teams.microsoft.com/l/meetup-join/19%3ameeting/0> or call")?.service == .teams)
+    // A known service in the notes wins over an unknown address.
+    #expect(find(url: "https://wiki.example/page", notes: "https://zoom.us/j/5")?.service == .zoom)
+    #expect(find(url: "https://calls.example/room")?.service == .other)
+    #expect(find(location: "Gym on Fifth", notes: "see https://wiki.example/page") == nil)
+    // Lookalikes and pages that are not calls.
+    #expect(find(notes: "https://zoom.us.evil.example/j/1 https://notzoom.us/j/1 https://support.zoom.us/hc/en") == nil)
+    #expect(find(url: "ftp://zoom.us/j/1") == nil)
+}

@@ -140,7 +140,7 @@ public enum LightComposer {
         }
         for burst in active {
             burst.effect.draw(
-                into: &pen, ms: (nowMs - burst.startMs) * settings.speed, colors: burst.colors, seed: burst.seed
+                into: &pen, ms: burst.effect.visibleMs((nowMs - burst.startMs) * settings.speed), colors: burst.colors, seed: burst.seed
             )
         }
         frame.moving = pen.list

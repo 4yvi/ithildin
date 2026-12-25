@@ -20,7 +20,7 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
 
 @Test func onlyAnswersWhenAClickIsAskedFor() {
     var settings = Settings()
-    settings.opensOnHover = false
+    settings.opensOn = .click
     var machine = NotchMachine()
     #expect(machine.handle(.pointerEntered, settings: settings) == [.cancel(.leave)])
     #expect(machine.presentation.isHovering)
@@ -53,4 +53,98 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
     let card = machine(.present(.card), .pointerEntered, .pointerExited, .leaveDelayElapsed)
     #expect(card.presentation.mode == .card)
     #expect(machine(.present(.card), .barClicked).presentation.mode == .shut)
+}
+
+@Test func aCardOfAnEventWaitsThirtySeconds() {
+    var offer = machine(.activity([.offer], byUser: false))
+    #expect(offer.presentation.mode == .card && offer.presentation.cardSecondsLeft == 30 && offer.wantsSeconds)
+    var fired = 0
+    for _ in 1..<30 { fired += offer.handle(.second, settings: Settings()).count }
+    // A flash every five seconds.
+    #expect(fired == 5 && offer.presentation.cardSecondsLeft == 1)
+    #expect(offer.handle(.second, settings: Settings()) == [.timeout(.offer, next: .call)])
+    #expect(offer.presentation.mode == .shut)
+}
+
+@Test func theTimeRunsOnlyInTheCard() {
+    var offer = machine(.activity([.offer], byUser: false), .dismiss)
+    #expect(offer.presentation.mode == .shut)
+    for _ in 1...100 { #expect(!offer.handle(.second, settings: Settings()).contains(.timeout(.offer, next: .call))) }
+    #expect(offer.presentation.cardSecondsLeft == 30)
+}
+
+@Test func aQuestionFlashesUntilItIsAnswered() {
+    var ask = machine(.activity([.ask], byUser: false), .dismiss)
+    let flashes = (1...12).map { _ in ask.handle(.second, settings: Settings()) }
+    #expect(flashes.enumerated().allSatisfy { ($0.offset + 1) % 4 == 0 ? $0.element == [.fire(count: 1, .ask)] : $0.element.isEmpty })
+    _ = ask.handle(.activity([.work], byUser: true), settings: Settings())
+    #expect(!ask.wantsSeconds)
+}
+
+@Test func onlyTheMainStateOpensTheCard() {
+    #expect(machine(.activity([.ask], byUser: false)).presentation.mode == .card)
+    // During a recording the question waits.
+    var quiet = machine(.activity([.rec], byUser: false))
+    #expect(quiet.handle(.activity([.ask, .rec], byUser: false), settings: Settings()) == [.fire(count: 1, .ask)])
+    #expect(quiet.presentation.mode == .shut)
+    var settings = Settings()
+    settings.opensWhenAsked = false
+    #expect(machine(.activity([.ask], byUser: false), settings: settings).presentation.mode == .shut)
+}
+
+@Test func oldNewsDoNotComeBack() {
+    // Dismissed, then something less important begins and ends.
+    var ready = machine(.activity([.ready], byUser: false), .dismiss)
+    #expect(ready.handle(.activity([.work, .ready], byUser: false), settings: Settings()).isEmpty)
+    #expect(ready.presentation.mode == .shut)
+    #expect(ready.handle(.activity([.ready], byUser: false), settings: Settings()).isEmpty)
+    #expect(ready.presentation.mode == .shut)
+}
+
+@Test func anAnswerClosesThePanelUntilThePointerLeaves() {
+    let answered = machine(.pointerEntered, .activity([.ask], byUser: false), .activity([.work], byUser: true), .pointerEntered)
+    #expect(answered.presentation.mode == .shut && answered.presentation.isBlocked && !answered.presentation.isHovering)
+}
+
+@Test func newsDoNotTakeAnOpenPanelAway() {
+    let pinned = machine(.barClicked, .activity([.done], byUser: false))
+    #expect(pinned.presentation.mode == .full && pinned.presentation.isPinned)
+    let hovered = machine(.pointerEntered, .hoverDelayElapsed, .activity([.done], byUser: false))
+    #expect(hovered.presentation.mode == .full)
+    // A question is different.
+    #expect(machine(.barClicked, .activity([.offer], byUser: false)).presentation.mode == .card)
+}
+
+@Test func aClickCalmsTheLastMinute() {
+    var last = machine(.activity([.last], byUser: false))
+    #expect(!last.presentation.isAcknowledged)
+    _ = last.handle(.barClicked, settings: Settings())
+    #expect(last.presentation.isAcknowledged)
+    _ = last.handle(.activity([.work, .last], byUser: false), settings: Settings())
+    #expect(last.presentation.isAcknowledged)
+    _ = last.handle(.activity([.work], byUser: false), settings: Settings())
+    _ = last.handle(.activity([.last, .work], byUser: false), settings: Settings())
+    #expect(!last.presentation.isAcknowledged)
+}
+
+@Test func settingsChangeTheStates() {
+    var settings = Settings()
+    settings.offersToRecord = false
+    settings.asksWhenCallEnds = false
+    settings.isSyncPaused = true
+    #expect(NotchMachine.accepted([.offer, .sync, .work], settings) == [.call, .work])
+    #expect(NotchMachine.accepted([.stop], settings) == [.trans])
+    #expect(NotchMachine.accepted([.synced], settings) == [.idle])
+}
+
+/// Without the keyboard Esc would not reach the panel, so a pinned one closes. An unpinned one never had the keyboard.
+@Test func losingTheKeyboardClosesOnlyAPinnedPanel() {
+    var machine = NotchMachine()
+    _ = machine.handle(.barClicked, settings: Settings())
+    #expect(machine.presentation.isPinned && machine.presentation.mode == .full)
+    _ = machine.handle(.focusLost, settings: Settings())
+    #expect(machine.presentation.mode == .shut && !machine.presentation.isPinned)
+    _ = machine.handle(.present(.card), settings: Settings())
+    _ = machine.handle(.focusLost, settings: Settings())
+    #expect(machine.presentation.mode == .card)
 }

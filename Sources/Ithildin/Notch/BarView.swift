@@ -11,6 +11,7 @@ final class BarView: NSView {
     private let scale, barHeight: Double
     private let reduceMotion: Bool
     private var icons: [PixelLayer] = []
+    private var texts: [CATextLayer] = []
     private var isPlaying = false
     /// Whether the light is being painted on every tick at the moment.
     var isInStep = false {
@@ -53,13 +54,14 @@ final class BarView: NSView {
     }
 
     func show(_ layout: BarLayout, isPlaying: Bool = true) {
-        if layout == self.layout { return }
+        if layout == self.layout || changeTexts(to: layout) { return }
         self.layout = layout
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         left.sublayers = nil
         right.sublayers = nil
         icons = []
+        texts = []
 
         var x = Self.padding
         if layout.overflow > 0 {
@@ -88,6 +90,30 @@ final class BarView: NSView {
         self.isPlaying = isPlaying && !reduceMotion
         if self.isPlaying { icons.forEach { $0.play(inStep: isInStep) } }
     }
+
+    /// A clock that ticks: only the digits are new and they are all of one width, so the icons go on as they were.
+    private func changeTexts(to new: BarLayout) -> Bool {
+        var old = layout
+        guard new.values.count == old.values.count else { return false }
+        for index in old.values.indices {
+            guard Self.shape(old.values[index].text) == Self.shape(new.values[index].text) else { return false }
+            old.values[index].text = new.values[index].text
+        }
+        guard old == new else { return false }
+        layout = new
+        let words = new.values.compactMap(\.text).filter { !$0.isEmpty }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (layer, text) in zip(texts.suffix(words.count), words) {
+            guard let string = (layer.string as? NSAttributedString)?.mutableCopy() as? NSMutableAttributedString else { continue }
+            string.mutableString.setString(text)
+            layer.string = string
+        }
+        CATransaction.commit()
+        return true
+    }
+
+    private static func shape(_ text: String?) -> String? { text.map { String($0.map { $0.isNumber ? "0" : $0 }) } }
 
     func arrange(viewWidth: Double, barWidth: Double, scale: Double) {
         CATransaction.begin()
@@ -128,6 +154,7 @@ final class BarView: NSView {
         layer.contentsScale = scale * 1.5
         layer.frame = CGRect(x: x, y: ((barHeight - height) / 2 * scale).rounded() / scale, width: ceil(width) + 2, height: height)
         group.addSublayer(layer)
+        texts.append(layer)
         return width
     }
 }

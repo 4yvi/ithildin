@@ -20,6 +20,14 @@ public enum BurstEffect: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// The moment to paint. After the strike the lightning only flickers, in steps of 70 ms and more, and its long zigzags
+    /// are dear: thirty pictures a second are enough for it.
+    func visibleMs(_ ms: Double) -> Double {
+        if self != .bolt || ms < 260 { return ms }
+        let step = 1000 / 30.0
+        return max(260, (ms / step).rounded(.down) * step)
+    }
+
     /// Paints the moment `ms` after the start. `seed` is a row of 120 numbers from 0 to 1.
     public func draw(into pen: inout Pen, ms: Double, colors: [RGBA], seed: [Double]) {
         switch self {

@@ -17,6 +17,28 @@ public enum StateID: String, CaseIterable, Codable, Sendable {
 
     public var spec: StateSpec { StateSpec.all[self] ?? StateSpec(nil, 0, .crab, "still", .idle, Palette.grey) }
 
+    public var name: Phrase {
+        switch self {
+        case .idle: .idle
+        case .work: .working
+        case .ask: .needsPermission
+        case .done: .done
+        case .err: .error
+        case .soon: .meetingSoon
+        case .last: .meetingInAMinute
+        case .offer: .recordTheMeeting
+        case .rec: .recording
+        case .call: .meetingNotRecorded
+        case .also: .anotherOneStarted
+        case .stop: .stopRecordingQuestion
+        case .trans: .transcript
+        case .ready: .summaryReady
+        case .sync: .calendarSync
+        case .synced: .calendarsInSync
+        case .flag: .countryChanged
+        }
+    }
+
     /// The place of the state in the notch, counted from the camera to the edges. It never changes.
     public var slot: Int {
         switch self {

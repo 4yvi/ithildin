@@ -67,6 +67,26 @@ now=738;re=1;sec=754;
 put('notch/single.json',Object.keys(S).map(k=>({states:[k],now,meeting:re,results:variants([k])})));
 put('notch/states.json',Object.fromEntries(Object.entries(S).map(([k,s])=>[k,{part:s.a||null,order:s.o,art:s.i[0],artMode:s.i[1],motion:s.k,color:s.c,iconColor:s.ic||null,rays:s.ray||0,repeat:s.rep||null,auto:!!s.auto,time:s.time||null,then:s.then||null}])));
 
+/* calendar: the numbers of the drawings and the texts of the lines, read back from the html of the mock-up */
+const all=(h,re)=>[...h.matchAll(re)],px1=(tag,k)=>{const m=tag.match(new RegExp('[";]'+k+':(-?[\\\\d.]+)px'));return m?n4(+m[1]):null};
+const boxes=(h,re)=>all(h,re).map(m=>['left','top','width','height'].map(k=>px1(m[0],k)));
+const stage=h=>{const m=h.match(/data-x="([^"]*)"[^>]*><div style="width:([\\d.]+)px;height:([\\d.]+)px/);return m?{start:n4(+m[1]),width:n4(+m[2]),height:+m[3]}:{}};
+const lines1=(h,re)=>all(h,re).map(m=>text(m[1].replace(/<br>/g,' ')).replace(/ +/g,' ').trim());
+const VIEW={
+list:h=>({lines:all(h,/<span class="t ?([^"]*)">([^<]*)<\\/span><span class="rl[\\s\\S]*?<\\/span><(?:button|span)[^>]*>([\\s\\S]*?)<\\/(?:button|span)>(?=<|$)|<span class="g">([^<]*)/g).map(m=>m[4]?m[4]:m[2]+' '+text(m[3].replace(/<br>/g,' ')).replace(/ +/g,' ').trim())}),
+road:h=>({...stage(h),crab:px1((h.match(/<span class="cr"[^>]*>/)||[''])[0],'left'),items:boxes(h,/<button data-ev[^>]*>/g),lines:lines1(h,/<button data-ev[^>]*><b>[\\s\\S]*?<\\/b><span>([\\s\\S]*?)<\\/span>/g)}),
+board:h=>({lines:lines1(h,/<em[^>]*>([^<]*)/g)}),
+tape:h=>({...stage(h),items:boxes(h,/<button class="e [^>]*>/g),gaps:boxes(h,/<span class="gap"[^>]*>/g),lines:lines1(h,/<button class="e [^>]*><b>[\\s\\S]*?<\\/b><span>([\\s\\S]*?)<\\/span>/g)}),
+radio:h=>({start:n4(+h.match(/data-x="([^"]*)"/)[1]),width:px1(h.match(/<div class="in0"[^>]*>/)[0],'width'),items:boxes(h,/<button data-ev[^>]*>/g)}),
+sound:h=>({...stage(h),bars:boxes(h,/<i style="left[^>]*>/g).map(b=>[b[0],b[3]]),items:boxes(h,/<button class="hit[^>]*>/g),labels:boxes(h,/<span class="lb[^>]*>/g)}),
+city:h=>({...stage(h),crab:px1((h.match(/<span class="cr"[^>]*>/)||[''])[0],'left'),items:boxes(h,/<button class="bd[^>]*>/g),labels:boxes(h,/<span class="lb[^>]*>/g),backdrop:boxes(h,/<i class="bk"[^>]*>/g)}),
+space:h=>({...stage(h),items:boxes(h,/<button class="pl[^>]*>/g),sizes:all(h,/<svg width="(\\d+)" height="\\d+" viewBox="0 0 (\\d+) /g).filter(m=>m[1]!=30).map(m=>+m[2]),labels:boxes(h,/<span class="lb[^>]*>/g),sides:all(h,/text-align:(\\w+)/g).map(m=>m[1]),path:all(h,/<rect x="(\\d+)" y="(\\d+)" width="3"/g).map(m=>[+m[1],+m[2]])})};
+ev=null;
+put('calendar/layouts.json',{events:ALL.map(e=>({day:e.d,start:e.s,end:e.e,title:e.n,source:e.w=='job'?'work':'personal'})),
+ cases:[[25,570,1],[25,615,0],[25,738,1],[25,767,1],[25,800,1],[25,800,2],[25,880,2],[25,1250,3],[26,738,1],[28,738,1]].map(([d,m,r])=>{day=d;now=m;re=r;
+  return{day:d,now:d==25?m:null,meeting:r,views:Object.fromEntries(Object.keys(VIEW).map(k=>[k,VIEW[k](KAL[k][1]())]))}}),thumbnails:TH});
+day=25;now=738;re=1;
+
 /* flags as a Swift source: a string is quick to compile and needs no resource bundle inside the app */
 writeFile(flagsOut,'// Made by Tools/golden/export.sh, do not edit. 16 by 12 pixels from flag-icons 7.10.0, MIT, Panayiotis Lipiridis.\\n// Every line: country code, palette, then one hexadecimal palette index for each pixel, row by row.\\nenum FlagData {\\n    static let text = """\\n'+Object.entries(FLAGS).map(([c,v])=>'    '+c+' '+v.replace('|',' ')).join('\\n')+'\\n    """\\n}\\n');
 print('flags: '+Object.keys(FLAGS).length+', effects: '+Object.keys(RAY).length+'+'+Object.keys(WK).length+'+'+Object.keys(HV).length+', mixes: '+MIX.length);

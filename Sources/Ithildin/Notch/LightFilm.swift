@@ -124,7 +124,12 @@ final class LightFilm {
             while tiles[index].reels[reel].count < count {
                 guard let buffer = SurfaceBuffer(
                     frame: tiles[index].frame, scale: scale, screenWidth: screenWidth, island: .fill
-                ) else { return }
+                ) else {
+                    // No memory for the picture: this reel is lost, the next one tries again in its own time.
+                    missed += count
+                    endMs = start + Self.reelMs
+                    return
+                }
                 tiles[index].reels[reel].append(buffer)
             }
             for (buffer, list) in zip(tiles[index].reels[reel], lists) { buffer.paint(list) }

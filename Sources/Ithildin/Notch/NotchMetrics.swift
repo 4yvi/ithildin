@@ -9,6 +9,10 @@ struct NotchMetrics: Equatable {
     var scale: Double
 
     var screenWidth: Double { screenFrame.width }
+    /// As far down as the light may reach. The window of the light is never resized.
+    var lightHeight: Double { min(screenFrame.height, 900) }
+    /// The highest panel that still has its glow around it.
+    var panelLimit: Double { lightHeight - barHeight - 40 }
 
     /// Nil for a screen without a notch.
     @MainActor init?(_ screen: NSScreen) {

@@ -1,0 +1,53 @@
+import Foundation
+import IthildinKit
+import LightCore
+import Testing
+@testable import NotchCore
+
+private func decode(_ json: String) throws -> Settings { try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
+
+@Test func defaultsAreThoseOfTheMockup() throws {
+    let data = try JSONEncoder().encode(Settings())
+    let keys = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let expected: [String: Any] = [
+        "lang": "en", "open": "hover", "hint": "grow", "th": 1, "glow": 70, "zoom": 1, "fs": true, "login": true,
+        "fx_all": "rays", "fx_claude": "", "fx_cal": "", "fx_meet": "", "fx_mirror": "", "fx_flag": "", "wk": "spark",
+        "reach": "e", "rnd": false, "speed": 100, "under": true, "on_claude": true, "on_meet": true, "on_cal": true,
+        "on_mirror": true, "on_flag": true, "askopen": true, "quiet": true, "donefx": true, "cal": "list", "job": true,
+        "own": true, "warn": 15, "last": true, "offer": true, "askstop": true, "summ": true, "keep": 30, "folder": "",
+        "pers": "", "corp": "", "p2c": true, "c2p": true, "allday": true, "free": true, "block": "Busy", "excl": "",
+        "pause": false, "fnote": true, "fcol": true
+    ]
+    #expect(NSDictionary(dictionary: keys) == NSDictionary(dictionary: expected))
+}
+
+@Test func settingsSurviveSaving() throws {
+    var settings = Settings()
+    settings.language = .ru
+    settings.enabledParts = [.claude, .flag]
+    settings.partBursts = [.cal: .comet]
+    settings.thickness = 1.5
+    settings.keepAudioDays = 0
+    settings.calendarStyle = .city
+    settings.excludedWords = "doctor, gift"
+    #expect(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings)) == settings)
+}
+
+@Test func brokenSettingsBecomeUsualOnes() throws {
+    #expect(try decode("{}") == Settings())
+    #expect(try decode("[1, 2]") == Settings())
+    let mixed = try decode(#"{"lang": "xx", "th": 7, "warn": "soon", "glow": 900, "speed": 60, "fx_cal": "none", "cal": "road", "new": 1}"#)
+    var expected = Settings()
+    expected.speed = 60
+    expected.calendarStyle = .road
+    #expect(mixed == expected)
+}
+
+@Test func aPartMayHaveItsOwnFlash() {
+    var settings = Settings()
+    settings.partBursts[.claude] = .bolt
+    #expect(settings.burst(for: .claude) == .bolt && settings.burst(for: .cal) == .rays && settings.burst(for: nil) == .rays)
+    settings.glow = 140
+    settings.speed = 50
+    #expect(settings.light(reduceMotion: true).glow == 2 && settings.light(reduceMotion: true).speed == 0.5)
+}

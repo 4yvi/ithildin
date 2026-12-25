@@ -1,0 +1,62 @@
+import IthildinKit
+import PixelCore
+
+/// What the owner can ask for from the panel. The model hands it over to the services.
+public enum StateAction: Hashable, Sendable {
+    /// Answers to Claude, by session.
+    case allow(String), always(String), deny(String)
+    /// Brings the program with the session to the front.
+    case openHost(String)
+    case record, notNow, stopRecording, keepRecording
+    /// By recording.
+    case openSummary(String), later
+    /// An address from an event.
+    case openLink(String)
+    case askForCalendarAccess
+}
+
+public struct StateButton: Equatable, Sendable {
+    public var title: String
+    public var action: StateAction
+
+    public init(_ title: String, _ action: StateAction) {
+        self.title = title
+        self.action = action
+    }
+}
+
+/// What a state says: on the right of the notch, in the card and in a row under it.
+public struct StateContent: Equatable, Sendable {
+    // The strip.
+    public var text: String?
+    /// The text of the state that counts time is heavier.
+    public var isBold: Bool
+    public var mark: Mark?
+    /// Shown only while the state is the main one.
+    public var markIsForMain: Bool
+    /// The mode of the icon when it depends on data, as the country of a flag does.
+    public var artMode: String?
+    /// The colours of the light, when they are not those of the state.
+    public var lightColors: [RGBA]?
+    public var progress: Double?
+
+    // The panel.
+    public var title = ""
+    public var detail = ""
+    public var link: String?
+    /// The first one is the main one.
+    public var buttons: [StateButton] = []
+
+    public init(
+        text: String? = nil, isBold: Bool = false, mark: Mark? = nil, markIsForMain: Bool = false,
+        artMode: String? = nil, lightColors: [RGBA]? = nil, progress: Double? = nil
+    ) {
+        self.text = text
+        self.isBold = isBold
+        self.mark = mark
+        self.markIsForMain = markIsForMain
+        self.artMode = artMode
+        self.lightColors = lightColors
+        self.progress = progress
+    }
+}

@@ -1,0 +1,276 @@
+import IthildinKit
+
+/// Every fixed text of the app. The ones with numbers and names inside are in `Formatters`.
+public enum Phrase: String, CaseIterable, Sendable {
+    case settings, idle, working, needsPermission, done, error, meetingSoon, recordTheMeeting, recording
+    case meetingNotRecorded, anotherOneStarted, stopRecordingQuestion, transcript, summaryReady, calendarSync
+    case calendarsInSync, countryChanged, claudeIsWorking, claudeNeedsPermission, allow, always, deny, claudeIsDone
+    case claudeStopped, offerTitle, record, notNow, stopRecording, callTitle, stopTitle, stop, keepRecording
+    case transcribing, open, later, syncingCalendars, today, tomorrow, calendarList, calendarRoad, calendarBoard
+    case calendarTape, notch, effects, calendar, meetingRecorder, country, general, hoverGrow, hoverGlow, allEvents
+    case recordingPart, whileWorking, allowed, generalNote, language, launchAtLogin, permissions, calendars
+    case calendarAccessNote, microphoneAndCallAudio, recorderAccessNote, reset, restoreDefaultSettings, resetButton
+    case notchNote, hover, click, openOn, openOnHoverNote, openOnClickNote, hoverHint, outline, thickness, glow
+    case actual, larger, size, fullScreen, hideInFullScreen, fullScreenNote, workEffectNote, burstEffectNote
+    case sameAsAll, reachContour, reachNearby, reachEdge, reach, differentEveryTime, randomEffectNote, shade
+    case shadeNote, speed, calendarNote, showMeetingsInTheNotch, workCalendar, personalCalendar, remindBefore
+    case recorderNote, offerToRecord, offerNote, askWhenCallEnds, askStopNote, writeSummary, keepAudio
+    case keepAudioNote, recordingsFolder, choose, recentMeetings, callWithoutAnEvent, summary, transcribe
+    case startRecording, syncNote, keepCalendarsInSync, pause, notSelected, rules, personalToWork
+    case personalToWorkNote, workToPersonal, workToPersonalNote, skipAllDay, skipFree, blockTitle, blockTitleNote
+    case busy, neverMirrorWords, separatedByCommas, doctorGift, syncNow, dryRun, confirmRemove, removeMirrored
+    case mirroredEventsRemoved, countryNote, showCountry, showCountryNote, tellMeWhenItChanges
+    case lightInTheColorsOfTheFlag, allFlags, searchCountries, noSuchCountry, claudeNote, showClaudeCode
+    case openWhenAsked, askOpenNote, stayQuiet, quietNote, lightUpWhenDone, tryIt, tryAskWhileRecording, tryDone
+    case burstRays, burstLine, burstPx, burstLed, burstWave, burstPulse, burstDrops, burstEq, burstSnake, burstBolt
+    case burstEcho, burstCrabs, burstAurora, burstSalute, burstMorse, burstCheck, burstComet, burstTide, workSpark
+    case workBreath, workDash, workWave, workDots, workFill, workMeter, workCrabs, workStill, meetingInAMinute
+    case hoverSpring, hoverFollow, hoverRipple, hoverGlint, hoverStars, calendarRadio, calendarSound, calendarCity
+    case calendarSpace, keepLastMinute, lastMinuteNote, now, inProgress, ended, endedShort, planned, free
+    case nothingPlanned, noMoreMeetings, overlaps, openSummary, dismiss, sessionIdle, syncPaused, syncRunning
+    case syncDone, tapeHint, wholeDay, openInNarsil, claudeHasQuestion, claudeNotConnected, noCalendarAccess
+    case allowAccess, chooseCalendars, syncStandby, syncBlocked, syncFailed, syncNoAccess, noConnection
+    case checkingCountry, openNotch, closeNotch, quit
+
+    public func callAsFunction(_ lang: Lang) -> String {
+        guard let pair = Self.table[rawValue] else { return rawValue }
+        return lang == .en ? pair.en : pair.ru
+    }
+
+    /// Read once: a dictionary literal of this size is slow to compile.
+    static let table: [String: (en: String, ru: String)] = {
+        var table: [String: (en: String, ru: String)] = [:]
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            if parts.count == 3 { table[parts[0]] = (parts[1], parts[2]) }
+        }
+        return table
+    }()
+
+    static let text = """
+    settings|Settings|Настройки
+    idle|Idle|Покой
+    working|Working|Работает
+    needsPermission|Needs permission|Просит разрешение
+    done|Done|Готово
+    error|Error|Ошибка
+    meetingSoon|Meeting soon|Скоро встреча
+    recordTheMeeting|Record the meeting?|Записать встречу?
+    recording|Recording|Встреча и запись
+    meetingNotRecorded|Meeting, not recorded|Встреча без записи
+    anotherOneStarted|Another one started|Началась ещё одна
+    stopRecordingQuestion|Stop recording?|Остановить запись?
+    transcript|Transcript|Расшифровка
+    summaryReady|Summary ready|Конспект готов
+    calendarSync|Calendar Sync|Синхронизация
+    calendarsInSync|Calendars in sync|Календари совпали
+    countryChanged|Country changed|Сменилась страна
+    claudeIsWorking|Claude is working|Claude работает
+    claudeNeedsPermission|Claude needs permission|Claude просит разрешение
+    allow|Allow|Разрешить
+    always|Always|Всегда
+    deny|Deny|Нет
+    claudeIsDone|Claude is done|Claude закончил
+    claudeStopped|Claude stopped|Claude остановился
+    offerTitle|Meeting started. Record it?|Встреча началась. Записать?
+    record|Record|Записать
+    notNow|Not now|Не сейчас
+    stopRecording|Stop recording|Остановить запись
+    callTitle|In a meeting, not recording|Идёт встреча, запись выключена
+    stopTitle|Meeting ended. Stop recording?|Встреча закончилась. Остановить запись?
+    stop|Stop|Остановить
+    keepRecording|Keep recording|Продолжить
+    transcribing|Transcribing|Расшифровываю запись
+    open|Open|Открыть
+    later|Later|Позже
+    syncingCalendars|Syncing calendars|Сверяю календари
+    today|Today|Сегодня
+    tomorrow|Tomorrow|Завтра
+    calendarList|Agenda|Друг за другом
+    calendarRoad|Road|Дорога
+    calendarBoard|Board|Табло
+    calendarTape|Timeline|Лента
+    notch|Notch|Вырез
+    effects|Effects|Эффекты
+    calendar|Calendar|Календарь
+    meetingRecorder|Meeting Recorder|Запись встреч
+    country|Country|Страна
+    general|General|Общее
+    hoverGrow|Grows|Подрастает
+    hoverGlow|Lights up|Загорается
+    allEvents|All events|Все события
+    recordingPart|Recording|Запись
+    whileWorking|While working|Пока идёт работа
+    allowed|Allowed|Разрешено
+    generalNote|Meeting recording, calendar sync and country are parts of this app. Nothing else to install.|Запись встреч, синхронизация и страна это части одной программы, отдельно их ставить не нужно.
+    language|Language|Язык
+    launchAtLogin|Launch at login|Запускать при входе
+    permissions|Permissions|Доступы
+    calendars|Calendars|Календари
+    calendarAccessNote|For the calendar and sync|Для календаря и синхронизации
+    microphoneAndCallAudio|Microphone and call audio|Микрофон и звук звонка
+    recorderAccessNote|For recording meetings|Для записи встреч
+    reset|Reset|Сброс
+    restoreDefaultSettings|Restore default settings|Вернуть настройки по умолчанию
+    resetButton|Reset|Сбросить
+    notchNote|Move the pointer over the notch to try it.|Наведи мышь на вырез, чтобы попробовать.
+    hover|Hover|Наведение
+    click|Click|Нажатие
+    openOn|Open on|Как открывать
+    openOnHoverNote|The panel opens when the pointer is over the notch|Панель раскрывается сама, когда мышь на вырезе
+    openOnClickNote|Hovering only shows a hint, a click opens the panel|При наведении только отклик, панель открывается нажатием
+    hoverHint|Hover hint|Отклик на наведение
+    outline|Outline|Контур
+    thickness|Thickness|Толщина
+    glow|Glow|Свечение
+    actual|Actual|Как на Mac
+    larger|Larger|Крупнее
+    size|Size|Размер
+    fullScreen|Full screen|Полный экран
+    hideInFullScreen|Hide in full screen|Прятаться в полном экране
+    fullScreenNote|Light effects and important questions still show|Останутся лучи и важные вопросы
+    workEffectNote|How the light moves while Claude works, or a transcript or sync is running.|Движение света, пока работает Claude, идёт расшифровка или синхронизация.
+    burstEffectNote|A burst of light when something happens. One effect for everything, or one for each part.|Вспышка света, когда что-то произошло. Один эффект на всё или свой для каждой части.
+    sameAsAll|Same as all|Как у всех
+    reachContour|Notch only|Только вырез
+    reachNearby|Nearby|Рядом
+    reachEdge|Screen edge|До края экрана
+    reach|How far the light goes|Докуда идёт свет
+    differentEveryTime|Different every time|Каждый раз разные
+    randomEffectNote|Picks an effect at random|Эффект выбирается случайно
+    shade|Shade under the light|Тень под лучами
+    shadeNote|Keeps it visible on light wallpapers|Чтобы свет было видно на светлых обоях
+    speed|Speed|Скорость
+    calendarNote|Click a meeting to see its time, link and people.|Нажми на встречу, и ниже появятся время, ссылка и участники.
+    showMeetingsInTheNotch|Show meetings in the notch|Показывать встречи в вырезе
+    workCalendar|Work calendar|Рабочий календарь
+    personalCalendar|Personal calendar|Личный календарь
+    remindBefore|Remind before a meeting|Напоминать до встречи
+    recorderNote|Recording, transcript and summary are made on this Mac.|Запись, расшифровка и конспект делаются на этом Mac.
+    offerToRecord|Offer to record when a call starts|Предлагать запись, когда начался звонок
+    offerNote|The notch opens by itself for 30 seconds|Вырез раскроется сам на 30 секунд
+    askWhenCallEnds|Ask when the call ends|Спрашивать, когда звонок закончился
+    askStopNote|Otherwise recording stops by itself|Иначе запись остановится сама
+    writeSummary|Write a summary after the transcript|Делать конспект после расшифровки
+    keepAudio|Keep audio|Хранить звук
+    keepAudioNote|Transcripts and summaries stay|Расшифровки и конспекты остаются
+    recordingsFolder|Recordings folder|Папка с записями
+    choose|Choose|Выбрать
+    recentMeetings|Recent meetings|Последние встречи
+    callWithoutAnEvent|Call without an event|Звонок без события
+    summary|Summary|Конспект
+    transcribe|Transcribe|Расшифровать
+    startRecording|Start recording|Начать запись
+    syncNote|Keeps your personal and work calendars in step.|Держит личный и рабочий календари в согласии.
+    keepCalendarsInSync|Calendar sync|Синхронизация календарей
+    pause|Pause|Пауза
+    notSelected|Not selected|Не выбран
+    rules|Rules|Правила
+    personalToWork|Personal to work|Личный в рабочий
+    personalToWorkNote|Busy blocks only, no details|Только блоки «занято», без подробностей
+    workToPersonal|Work to personal|Рабочий в личный
+    workToPersonalNote|Full copy of the event|Полная копия события
+    skipAllDay|Skip all-day events|Пропускать события на весь день
+    skipFree|Skip events marked “free”|Пропускать события «свободен»
+    blockTitle|Block title|Название блока
+    blockTitleNote|What coworkers see for a personal event|Так личное событие видят коллеги
+    busy|Busy|Занято
+    neverMirrorWords|Never mirror words|Не переносить слова
+    separatedByCommas|Separated by commas|Через запятую
+    doctorGift|doctor, gift|врач, подарок
+    syncNow|Sync now|Синхронизировать сейчас
+    dryRun|Dry run|Пробный прогон
+    confirmRemove|Yes, remove|Да, удалить
+    removeMirrored|Remove all mirrored events|Удалить все перенесённые события
+    mirroredEventsRemoved|Mirrored events removed|Перенесённые события удалены
+    countryNote|Shows the country you are online from, and when it changes.|Показывает, из какой страны ты сейчас выходишь в сеть, и когда она сменилась.
+    showCountry|Show country|Показывать страну
+    showCountryNote|Checked every 30 seconds and when the network changes|Проверка каждые 30 секунд и при смене сети
+    tellMeWhenItChanges|Tell me when it changes|Сообщать о смене
+    lightInTheColorsOfTheFlag|Light in the colors of the flag|Свет в цветах флага
+    allFlags|All flags|Все флаги
+    searchCountries|Search countries|Найти страну
+    noSuchCountry|No such country|Такой страны нет в списке
+    claudeNote|A separate app. These settings only control how the notch shows its work.|Отдельная программа. Здесь только то, как вырез показывает её работу.
+    showClaudeCode|Show Claude Code|Показывать Claude Code
+    openWhenAsked|Open when an answer is needed|Раскрывать, когда нужен ответ
+    askOpenNote|Allow and Deny right in the notch|Кнопки «Разрешить» и «Нет» прямо в вырезе
+    stayQuiet|Stay quiet during meetings|Не отвлекать во время встречи
+    quietNote|The question shows as an icon, the notch stays closed|Вопрос виден значком, вырез сам не раскрывается
+    lightUpWhenDone|Light up when done|Лучи, когда закончил
+    tryIt|Try it|Попробовать
+    tryAskWhileRecording|Needs permission while recording|Просит во время записи
+    tryDone|Done|Закончил
+    burstRays|Rays|Лучи
+    burstLine|Single line|Одна линия
+    burstPx|Pixels|Пиксели
+    burstLed|Lights|Огоньки
+    burstWave|Wave|Волна
+    burstPulse|Pulse|Пульс
+    burstDrops|Drops|Капли
+    burstEq|Equalizer|Эквалайзер
+    burstSnake|Snakes|Змейки
+    burstBolt|Lightning|Молния
+    burstEcho|Echo|Эхо
+    burstCrabs|Crabs|Крабы
+    burstAurora|Aurora|Сияние
+    burstSalute|Fireworks|Салют
+    burstMorse|Morse|Морзе
+    burstCheck|Checkers|Шахматка
+    burstComet|Comets|Кометы
+    burstTide|Tide|Прилив
+    workSpark|Spark|Искра
+    workBreath|Breathing|Дыхание
+    workDash|Dashes|Пунктир
+    workWave|Light waves|Волны света
+    workDots|Dots|Точки
+    workFill|Fill|Наполнение
+    workMeter|Progress|Прогресс
+    workCrabs|Walking crabs|Крабы гуляют
+    workStill|Still|Без движения
+    meetingInAMinute|Meeting in a minute|Минута до встречи
+    hoverSpring|Springs|Пружинит
+    hoverFollow|Follows the pointer|Свет за мышью
+    hoverRipple|Ripples|Круги
+    hoverGlint|Glint|Блик
+    hoverStars|Sparkles|Искорки
+    calendarRadio|Radio|Радио
+    calendarSound|Waveform|Звук
+    calendarCity|City|Город
+    calendarSpace|Space|Космос
+    keepLastMinute|Keep the last minute lit|Последняя минута без остановки
+    lastMinuteNote|The light runs until the meeting starts or you click the notch|Анимация идёт, пока встреча не начнётся или пока не нажмёшь на вырез
+    now|now|сейчас
+    inProgress|now|идёт
+    ended|ended|прошла
+    endedShort|ended|прошло
+    planned|planned|по плану
+    free|free|свободно
+    nothingPlanned|Nothing planned, the day is free|Событий нет, день свободен
+    noMoreMeetings|No more meetings|Встреч больше нет
+    overlaps|Overlaps:|Пересекается:
+    openSummary|Open summary|Открыть конспект
+    dismiss|Dismiss|Убрать
+    sessionIdle|idle|ждёт задачи
+    syncPaused|calendar sync paused|календари на паузе
+    syncRunning|syncing calendars|сверяю календари
+    syncDone|calendars in sync|календари совпали
+    tapeHint|The strip below is the whole day. Click a meeting for details.|Полоска ниже ленты это весь день. Нажми на встречу, чтобы увидеть подробности.
+    wholeDay|Whole day, click to jump|Весь день, нажми, чтобы перейти
+    openInNarsil|Open in Narsil|Открыть в Narsil
+    claudeHasQuestion|Claude has a question|У Claude вопрос
+    claudeNotConnected|Claude Code is not connected|Claude Code не подключён
+    noCalendarAccess|Ithildin cannot see your calendars|Ithildin не видит календари
+    allowAccess|Allow access|Дать доступ
+    chooseCalendars|choose calendars to sync|выбери календари
+    syncStandby|calendar sync on standby|синхронизация ждёт
+    syncBlocked|sync needs your answer|синхронизация ждёт ответа
+    syncFailed|sync failed|ошибка синхронизации
+    syncNoAccess|no access to calendars|нет доступа к календарям
+    noConnection|No connection|Нет сети
+    checkingCountry|Checking the country|Узнаю страну
+    openNotch|Open|Раскрыть
+    closeNotch|Close|Свернуть
+    quit|Quit Ithildin|Завершить Ithildin
+    """
+}
