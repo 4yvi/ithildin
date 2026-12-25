@@ -71,7 +71,9 @@ final class LightView: NSView {
             opacities[index].1 = alpha
             if shade.frame.height != height {
                 shade.frame = CGRect(x: 0, y: 0, width: screenWidth, height: height)
-                shade.colors = [topAlpha, 0].map { CGColor(srgbRed: 0, green: 0, blue: 0, alpha: $0) }
+                let ends: [CGFloat] = [topAlpha, 0]
+                let colors: [CGColor] = ends.map { CGColor(srgbRed: 0, green: 0, blue: 0, alpha: $0) }
+                shade.colors = colors
             }
         }
         for (shade, opacity) in opacities where shade.opacity != Float(opacity) { shade.opacity = Float(opacity) }
