@@ -84,7 +84,8 @@ extension ContentBuilder {
         }
         state.day = day(offset: dayOffset, selected: selected)
         state.hasClaude = settings.enabledParts.contains(.claude)
-        state.isClaudeConnected = services.claude.hookStatus != .notInstalled
+        // Hooks may also stand in the settings of a single project.
+        state.isClaudeConnected = services.claude.hookStatus != .notInstalled || !services.claude.sessions.isEmpty
         state.sessions = sessions.map { session in
             let id = Self.state(of: session.status)
             return PanelState.Session(

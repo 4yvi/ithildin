@@ -90,6 +90,16 @@ private let events = [event("b", 795, 825), event("a", 750, 810), event("c", 900
     // From 2:45 to 2:15.
     let short = try #require(try cut(10, 27, (0, 45), (1, 15)))
     #expect(short.start == 165 && short.end == 195)
+    // From 2:10 to 2:40 an hour later: the clock shows half an hour.
+    let long = try #require(try cut(10, 27, (0, 10), (1, 40)))
+    #expect(long.start == 130 && long.end - long.start == 90)
+    // From 1:30, before that hour, into its second pass.
+    let into = try #require(try cut(10, 27, (23 - 24, 30), (1, 15)))
+    #expect(into.start == 90 && into.end - into.start == 105)
+    // Over the whole of it, and only within its second pass: the clock is right.
+    #expect(try cut(10, 27, (0, 10), (3, 0))?.end == 240 && cut(10, 27, (1, 10), (1, 40))?.end == 160)
+    // An end before the beginning, also when the clock shows it the other way round.
+    #expect(try cut(10, 27, (1, 10), (0, 40)).map { $0.end - $0.start } == 0 && cut(6, 1, (10, 0), (9, 0)).map { $0.end - $0.start } == 0)
     // From 1:30 to 3:30, though it takes an hour.
     let on = try #require(try cut(3, 31, (0, 30), (1, 30)))
     #expect(on.start == 90 && on.end == 210)

@@ -23,7 +23,7 @@ let package = Package(
         .target(name: "RecorderCore", dependencies: ["IthildinKit"]),
         .target(name: "SyncCore", dependencies: ["IthildinKit"]),
         .target(name: "CountryCore", dependencies: ["IthildinKit"]),
-        // The small helper Claude Code runs on every hook. Foundation only.
+        // The small helper Claude Code runs on every hook. No Foundation: it has to start and leave in a moment.
         .executableTarget(name: "ithildin-hook", path: "Sources/IthildinHook"),
         .executableTarget(name: "Ithildin", dependencies: [
             "IthildinKit", "LightCore", "PixelCore", "NotchCore",
@@ -34,6 +34,10 @@ let package = Package(
         .testTarget(name: "PixelCoreTests", dependencies: ["PixelCore"]),
         .testTarget(name: "NotchCoreTests", dependencies: ["NotchCore"]),
         .testTarget(name: "CalendarCoreTests", dependencies: ["CalendarCore"]),
-        .testTarget(name: "IthildinTests", dependencies: ["Ithildin"])
+        .testTarget(name: "ClaudeCoreTests", dependencies: ["ClaudeCore"]),
+        .testTarget(name: "IthildinTests", dependencies: ["Ithildin"]),
+        // The services with their sockets and helpers. In a process of their own: the tests of the windows keep the main
+        // thread busy for longer than a hook waits.
+        .testTarget(name: "ServiceTests", dependencies: ["Ithildin", "ithildin-hook"])
     ]
 )

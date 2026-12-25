@@ -64,11 +64,14 @@ struct ContentBuilder {
         }
     }
 
-    /// The most urgent ones first, then the latest.
+    /// The most urgent ones first, then the latest. Requests keep their places while others come: a button must not get
+    /// another meaning under the pointer.
     var sessions: [ClaudeSession] {
         services.claude.sessions.sorted {
             let a = Self.state(of: $0.status).spec.order, b = Self.state(of: $1.status).spec.order
-            return a == b ? $0.updatedAt > $1.updatedAt : a > b
+            if a != b { return a > b }
+            if ($0.request == nil) != ($1.request == nil) { return $0.request != nil }
+            return $0.request == nil ? $0.updatedAt > $1.updatedAt : $0.updatedAt < $1.updatedAt
         }
     }
 
@@ -78,30 +81,35 @@ struct ContentBuilder {
         guard let session = sessions.first(where: { Self.state(of: $0.status) == id }) else { return content }
         let steps = session.steps, note = session.note.map { ": \($0)" } ?? ""
         let isInNarsil = session.host?.lowercased().contains("narsil") == true
-        let open = StateButton((isInNarsil ? Phrase.openInNarsil : .open)(lang), .openHost(session.id))
+        // Without a host there is nothing to open.
+        let open = session.host == nil ? [] : [StateButton((isInNarsil ? Phrase.openInNarsil : .open)(lang), .openHost(session.id))]
         switch id {
         case .work:
             content.title = Phrase.claudeIsWorking(lang)
             content.detail = steps.map { texts.step(session.project, $0.done, of: $0.total) } ?? session.project
             content.progress = steps.map { Double($0.done) / Double(max(1, $0.total)) }
-        case .ask where session.status == .question:
-            content.title = Phrase.claudeHasQuestion(lang)
-            content.detail = session.project + note
-            content.buttons = [open]
         case .ask:
+            guard let request = session.request else {
+                content.title = Phrase.claudeHasQuestion(lang)
+                content.detail = session.project + note
+                content.buttons = open
+                return content
+            }
+            let text = request.question.text, saysMore = request.rules != "Bash(\(text))"
             content.title = Phrase.claudeNeedsPermission(lang)
-            content.detail = session.project + note
-            content.buttons = [StateButton(Phrase.allow(lang), .allow(session.id))]
-                + (session.canAllowAlways ? [StateButton(Phrase.always(lang), .always(session.id))] : [])
-                + [StateButton(Phrase.deny(lang), .deny(session.id))]
+            content.detail = session.project
+            content.quote = Quote(text, hidden: request.question.hidden, rules: saysMore ? request.rules : nil)
+            content.buttons = [StateButton(Phrase.allow(lang), .allow(request.id))]
+                + (request.rules != nil ? [StateButton(Phrase.always(lang), .always(request.id))] : [])
+                + [StateButton(Phrase.deny(lang), .deny(request.id))]
         case .done:
             content.title = Phrase.claudeIsDone(lang)
             content.detail = steps.map { texts.finished(session.project, $0.done, of: $0.total) } ?? session.project
-            content.buttons = [open]
+            content.buttons = open
         default:
             content.title = Phrase.claudeStopped(lang)
             content.detail = session.project + note
-            content.buttons = [open]
+            content.buttons = open
         }
         return content
     }

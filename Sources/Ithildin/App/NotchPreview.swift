@@ -48,6 +48,11 @@ final class NotchPreview {
     }
 
     func end() {
+        // Without a trial there may be a real flash, and it is not ours to end.
+        if model.guest == nil && !controller.isTrying {
+            world = nil
+            return
+        }
         controller.endFlash()
         model.invite(nil)
         world = nil

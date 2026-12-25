@@ -40,12 +40,25 @@ public struct DayEvent: Equatable, Hashable, Sendable, Identifiable {
         func minute(_ date: Date) -> Int { calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date) }
         let start = from < midnight ? 0 : minute(from)
         var end = to >= next ? 1440 : minute(to)
-        // An hour that comes twice: the end may show the same time as the beginning, or an earlier one. Then the real length counts.
-        if end <= start { end = min(1440, start + Int(to.timeIntervalSince(max(from, midnight)) / 60)) }
+        let begin = max(from, midnight), length = Int(to.timeIntervalSince(begin) / 60)
+        if length <= 0 {
+            end = start
+        } else if to < next, Self.isSecondPass(to, since: begin, calendar.timeZone) {
+            // An hour that comes twice: its second pass shows the time of the first one. Then the real length counts.
+            end = min(1440, start + length)
+        }
         self.init(
             id: id, title: title, start: start, end: end,
             source: source, attendees: attendees, place: place, link: link
         )
+    }
+}
+
+private extension DayEvent {
+    /// The clocks have been put back since `begin`, and `date` shows a time that was there before.
+    static func isSecondPass(_ date: Date, since begin: Date, _ zone: TimeZone) -> Bool {
+        let before = zone.secondsFromGMT(for: begin), step = before - zone.secondsFromGMT(for: date)
+        return step > 0 && zone.secondsFromGMT(for: date.addingTimeInterval(-Double(step))) == before
     }
 }
 

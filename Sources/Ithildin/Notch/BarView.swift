@@ -53,7 +53,7 @@ final class BarView: NSView {
     /// Says in words what the icons show.
     func describe(_ states: [StateContent], isOpen: Bool, lang: Lang) {
         let words = states.map { state in
-            [state.title, state.detail].filter { !$0.isEmpty }.joined(separator: ", ")
+            [state.title, state.detail, state.quote?.text ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
         }
         let label = words.isEmpty ? Phrase.notchAtRest(lang) : words.joined(separator: ". ")
         if accessibilityLabel() != label { setAccessibilityLabel(label) }

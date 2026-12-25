@@ -159,7 +159,7 @@ struct ButtonRow: View {
     @Environment(PanelActions.self) private var actions
 
     var body: some View {
-        ForEach(Array(item.content.buttons.prefix(isSmall ? 2 : 9).enumerated()), id: \.offset) { index, button in
+        ForEach(Array(item.content.buttons.prefix(isSmall && item.content.quote == nil ? 2 : 9).enumerated()), id: \.offset) { index, button in
             Button(button.title) { actions.perform(button.action) }
                 .buttonStyle(PanelButtonStyle(fill: index == 0 ? Color(item.id.spec.color) : nil, isSmall: isSmall))
         }

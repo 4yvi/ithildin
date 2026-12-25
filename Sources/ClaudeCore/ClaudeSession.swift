@@ -11,6 +11,22 @@ public struct ClaudeSession: Equatable, Sendable, Identifiable {
         }
     }
 
+    /// A permission that can be given from the notch.
+    public struct Request: Equatable, Sendable, Identifiable {
+        /// The answer goes to exactly this one, never to what has come instead of it.
+        public var id: String
+        /// What Claude wants to do.
+        public var question: ShownText
+        /// What "Always" would allow. Nil when there is nothing to remember.
+        public var rules: String?
+
+        public init(id: String, question: ShownText, rules: String? = nil) {
+            self.id = id
+            self.question = question
+            self.rules = rules
+        }
+    }
+
     public var id: String
     /// The name of the folder.
     public var project: String
@@ -18,15 +34,16 @@ public struct ClaudeSession: Equatable, Sendable, Identifiable {
     public var host: String?
     public var status: SessionStatus
     public var steps: Steps?
-    /// What it asks for or what went wrong, in one line.
+    /// What it asks or what went wrong, in one line.
     public var note: String?
-    /// Whether "Always" has something to remember.
-    public var canAllowAlways: Bool
+    /// The oldest one that waits.
+    public var request: Request?
+    /// When the status or the request became what it is.
     public var updatedAt: Date
 
     public init(
         id: String, project: String, host: String? = nil, status: SessionStatus, steps: Steps? = nil, note: String? = nil,
-        canAllowAlways: Bool = false, updatedAt: Date
+        request: Request? = nil, updatedAt: Date
     ) {
         self.id = id
         self.project = project
@@ -34,7 +51,7 @@ public struct ClaudeSession: Equatable, Sendable, Identifiable {
         self.status = status
         self.steps = steps
         self.note = note
-        self.canAllowAlways = canAllowAlways
+        self.request = request
         self.updatedAt = updatedAt
     }
 }

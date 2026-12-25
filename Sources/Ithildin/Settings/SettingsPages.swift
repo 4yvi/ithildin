@@ -31,7 +31,7 @@ struct GeneralPage: View {
         }
         Heading(Phrase.reset(lang))
         Rows {
-            Row(Phrase.restoreDefaultSettings(lang)) {
+            Row(Phrase.restoreDefaultSettings(lang), note: Phrase.resetNote(lang)) {
                 TextButton(Phrase.resetButton(lang), name: Phrase.restoreDefaultSettings(lang)) { model.reset() }
             }
         }
@@ -361,9 +361,10 @@ struct SyncPage: View {
     }
 
     private func calendars(_ name: Phrase, _ choices: [CalendarChoice], _ selected: String, _ set: @escaping (String) -> Void) -> some View {
-        PopUpList(
-            name: name(model.lang), choices: [("", Phrase.notSelected(model.lang))] + choices.map { ($0.id, $0.title) }, selected: selected, set: set
-        )
+        var all = [("", Phrase.notSelected(model.lang))] + choices.map { ($0.id, $0.title) }
+        // It is still chosen, only not to be seen now: its account may be switched off for a while.
+        if !all.contains(where: { $0.0 == selected }) { all.append((selected, Phrase.calendarUnavailable(model.lang))) }
+        return PopUpList(name: name(model.lang), choices: all, selected: selected, set: set)
     }
 }
 

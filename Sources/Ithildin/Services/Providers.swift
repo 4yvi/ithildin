@@ -24,8 +24,11 @@ extension Provider {
 protocol ClaudeProviding: Provider {
     var sessions: [ClaudeSession] { get }
     var hookStatus: HookStatus { get }
-    func answer(_ decision: PermissionDecision, session: String)
+    /// `request` is the one that was on the screen when the button was pressed.
+    func answer(_ decision: PermissionDecision, request: String)
     func openHost(session: String)
+    /// Looks at the settings of Claude Code again.
+    func readHookStatus()
     /// Adds the hooks to the settings of Claude Code. Returns the copy of the file as it was before, if one was made.
     func connect() throws -> URL?
     func disconnect() throws -> URL?

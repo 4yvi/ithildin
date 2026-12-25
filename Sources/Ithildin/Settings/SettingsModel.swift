@@ -171,6 +171,12 @@ final class SettingsModel {
         endTrial()
     }
 
+    /// The window comes to the front. Other programs may have written to the settings of Claude Code.
+    func windowOpened() {
+        services.claude.readHookStatus()
+        refresh()
+    }
+
     /// The window has been closed or put away.
     func endTrial() {
         notice = nil
@@ -202,10 +208,7 @@ final class SettingsModel {
         services.login.setLaunchesAtLogin(isOn)
     }
 
-    func reset() {
-        change { $0.reset() }
-        services.login.setLaunchesAtLogin(settings.launchesAtLogin)
-    }
+    func reset() { change { $0.reset() } }
 
     func setOpening(_ mode: OpenMode) {
         change { $0.opensOn = mode }
@@ -354,7 +357,16 @@ final class SettingsModel {
             let backup = isOn ? try services.claude.connect() : try services.claude.disconnect()
             notice = .hooks(backup: backup.map { ($0.path as NSString).abbreviatingWithTildeInPath })
         } catch {
-            notice = .failed(error.localizedDescription)
+            notice = .failed(explain(error))
+        }
+    }
+
+    private func explain(_ error: any Error) -> String {
+        switch error as? HooksInstaller.Problem {
+        case .unreadable: Phrase.hooksUnreadable(lang)
+        case .changedMeanwhile: Phrase.hooksChanged(lang)
+        case .system(let message): message
+        case nil: error.localizedDescription
         }
     }
 

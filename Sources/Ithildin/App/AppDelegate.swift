@@ -7,26 +7,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: NotchController?
     private var model: IslandModel?
     private var settings: SettingsWindowController?
+    private var live: LiveServices?
 
     init(options: LaunchOptions) { self.options = options }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let world = DemoWorld(options.scene)
         world.isRussian = options.settings.language == .ru
-        // Until the real services come the app has nothing of its own to tell.
-        let isMadeUp = options.command != .run && !options.hasNoServices
-        let model = IslandModel(services: isMadeUp ? world.services : NoServices.make(), settings: options.settings)
+        let home = SettingsStore.home
+        // The demo, the pictures and the measurements touch nothing real.
+        let live = options.command == .run && !options.hasNoServices ? LiveServices(home: home) : nil
+        let services = live?.services ?? (options.hasNoServices ? NoServices.make() : world.services)
+        let model = IslandModel(services: services, settings: options.settings)
         let panel = PanelHost(model: model, dayOffset: options.dayOffset(model), selected: options.selectedEvent(model))
         let controller = NotchController(panel: panel, settings: model.settings)
         let preview = NotchPreview(model: model, panel: panel, controller: controller)
         let settings = SettingsWindowController(model: SettingsModel(island: model, preview: preview))
         settings.model.tab = options.effectTab
         settings.model.search = options.search
-        (self.model, self.controller, self.settings) = (model, controller, settings)
+        (self.model, self.controller, self.settings, self.live) = (model, controller, settings, live)
         Self.connect(model, panel, controller)
         controller.onSettings = { [weak settings] in settings?.show() }
 
-        let home = SettingsStore.home, store = options.keepsSettings(home: home) ? SettingsStore(home: home) : nil
+        let store = options.keepsSettings(home: home) ? SettingsStore(home: home) : nil
         model.onSettings = { [weak controller, weak settings, weak world, weak preview] new in
             store?.save(new)
             world?.isRussian = new.language == .ru
@@ -34,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller?.settings = new
             settings?.languageChanged(new.language)
         }
+        if let live { Self.connect(live, model, controller) }
         model.onChange = { [weak settings] in settings?.model.refresh() }
         NSApp.mainMenu = MainMenu.make(model.settings.language, settings: settings)
 
@@ -49,11 +53,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let section = options.section { settings.show(section) }
         case .run:
             model.servicesChanged()
+            live?.start()
             if let section = options.section { settings.show(section) }
         case .snapshot:
             break
         }
     }
+
+    /// Hooks that wait get no answer, the questions stay in the terminal.
+    func applicationWillTerminate(_ notification: Notification) { live?.stop() }
 
     /// Opened again from the Finder: there is nothing else to show.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -61,13 +69,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// Whether anything can be seen decides whether Claude waits for an answer from here.
+    private static func connect(_ live: LiveServices, _ model: IslandModel, _ controller: NotchController) {
+        live.claude.canShow = { [weak model, weak controller] in
+            controller?.isSeen == true && model?.settings.enabledParts.contains(.claude) == true
+        }
+        controller.onPresentation = { [weak live] presentation in
+            live?.states.presentationChanged(presentation)
+            // The notch is being drawn right now, so its states change a moment later.
+            DispatchQueue.main.async { live?.claude.visibilityChanged() }
+        }
+    }
+
     /// States and words go down to the notch, clicks go back up.
     private static func connect(_ model: IslandModel, _ panel: PanelHost, _ controller: NotchController) {
         model.onStates = { [weak controller] in controller?.show($0, byUser: $1) }
         model.onRepeated = { [weak controller] in controller?.repeated($0) }
+        model.onLeave = { [weak controller] in controller?.send(.dismiss) }
         model.onContent = { [weak controller] in controller?.contentChanged() }
         controller.content = { [weak model] in model?.builder.content(of: $0) ?? StateContent() }
-        controller.onSecond = { [weak model] in model?.shown.states.secondPassed() }
+        controller.onSecond = { [weak model] in model?.secondPassed() }
         controller.onTimeout = { [weak model] in model?.timedOut($0) }
         panel.onInteraction = { [weak controller] in controller?.panelInteraction() }
         panel.actions.dismiss = { [weak controller] in controller?.send(.dismiss) }

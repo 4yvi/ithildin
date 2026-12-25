@@ -45,6 +45,33 @@ private func home(_ url: URL) -> HomeFolder {
     #expect(store.load() == nil)
 }
 
+/// Settings of a later version, or a file somebody has broken by hand.
+@Test func nothingInTheFileIsLost() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ithildin-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = SettingsStore(home: home(folder)), file = folder.appendingPathComponent("settings.v1.json")
+    func names() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() }
+
+    try Data(#"{"glow": 90, "later": {"x": [1, 2]}}"#.utf8).write(to: file)
+    var settings = try #require(store.load())
+    #expect(settings.glow == 90)
+    settings.glow = 100
+    store.save(settings)
+    let kept = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+    #expect(kept["glow"] as? Double == 100 && (kept["later"] as? [String: [Int]]) == ["x": [1, 2]])
+    #expect(try names() == ["settings.v1.json"])
+
+    let broken = Data(#"{"glow": 90,"#.utf8)
+    try broken.write(to: file)
+    #expect(store.load() == nil)
+    store.save(settings)
+    store.save(settings)
+    #expect(store.load() == settings)
+    let copy = try #require(try names().last)
+    #expect(try names().count == 2 && Data(contentsOf: folder.appendingPathComponent(copy)) == broken)
+}
+
 /// A trial takes the place of the real services on the notch and leaves with the first real news.
 @MainActor
 @Test func aTrialGivesWayToRealNews() {
@@ -67,6 +94,22 @@ private func home(_ url: URL) -> HomeFolder {
     guest.set([.done])
     model.servicesChanged()
     #expect(shown == [.rec])
+}
+
+/// The clock of the real day does not stop while the owner tries something.
+@MainActor
+@Test func theRealDayGoesOnBehindATrial() {
+    var scene = DemoWorld.Scene()
+    // A minute before the end of the last minute the meeting is offered to be recorded.
+    (scene.states, scene.minute) = ([.last], 750)
+    let world = DemoWorld(scene), model = IslandModel(services: world.services)
+    model.servicesChanged()
+    var shown: [StateID] = []
+    model.onStates = { states, _ in shown = states }
+    model.invite(DemoWorld(DemoWorld.Scene()).services)
+    #expect(shown == [.idle] && model.guest != nil)
+    model.secondPassed()
+    #expect(world.active == [.offer] && shown == [.offer] && model.guest == nil)
 }
 
 @Test func readsArgumentsOfTheSettings() throws {

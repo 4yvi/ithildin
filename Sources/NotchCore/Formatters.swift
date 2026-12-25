@@ -52,6 +52,17 @@ public struct Formatters: Equatable, Sendable {
 
     // MARK: - Things
 
+    /// A warning: the owner must not decide upon what is not seen.
+    public func notShown(_ count: Int) -> String {
+        pick(
+            "Not all of it is here: \(count) more character\(count == 1 ? "" : "s"). See the rest in the terminal.",
+            "Здесь не всё: ещё \(count) \(Self.plural(count, "символ", "символа", "символов")). Остальное смотри в терминале."
+        )
+    }
+
+    /// What a click on "Always" would allow from now on.
+    public func alwaysAllows(_ rules: String) -> String { pick("Always allows: ", "Всегда разрешит: ") + rules }
+
     public func recording(_ seconds: Int) -> String { pick("Recording ", "Идёт запись ") + clock(seconds) }
 
     public func recorded(_ seconds: Int) -> String { pick("Recorded ", "Записано ") + clock(seconds) }

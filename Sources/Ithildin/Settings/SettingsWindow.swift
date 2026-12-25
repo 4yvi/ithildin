@@ -79,6 +79,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func show(_ section: SettingsSection? = nil) {
         if let section { model.open(section) }
+        model.windowOpened()
         let window = window ?? makeWindow()
         self.window = window
         if window.isMiniaturized { window.deminiaturize(nil) }
@@ -112,7 +113,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         }
         window.contentView = content
         if let place {
-            window.setFrame(place, display: false)
+            window.setFrame(Self.reachable(place, on: NSScreen.screens.map(\.visibleFrame)), display: false)
         } else if let screen = NSScreen.main {
             // Low enough for the notch to be seen above it.
             let area = screen.visibleFrame, height = min(Self.size.height, area.height)
@@ -122,6 +123,21 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             ), display: false)
         }
         return window
+    }
+
+    /// The screen the window was on may be gone. Enough of its upper edge has to be in reach to move it by hand.
+    /// `areas`: the main one first.
+    nonisolated static func reachable(_ frame: CGRect, on areas: [CGRect]) -> CGRect {
+        let edge = CGRect(x: frame.minX, y: frame.maxY - 40, width: frame.width, height: 40)
+        let isSeen = areas.contains { area in
+            let seen = area.intersection(edge)
+            return seen.width >= min(200, frame.width) && seen.height >= 20
+        }
+        guard !isSeen, let area = areas.first else { return frame }
+        let width = min(frame.width, area.width), height = min(frame.height, area.height)
+        return CGRect(
+            x: (area.midX - width / 2).rounded(), y: (area.minY + (area.height - height) * 0.3).rounded(), width: width, height: height
+        )
     }
 
     private func askForFolder(_ answer: @escaping (String) -> Void) {

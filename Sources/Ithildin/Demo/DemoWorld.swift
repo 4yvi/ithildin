@@ -189,17 +189,18 @@ extension DemoWorld: ClaudeProviding {
         let states = Ordering.visible(active, Settings()).filter { $0.spec.part == .claude }
         let known: [StateID: SessionStatus] = [.work: .working, .ask: .waiting, .done: .done, .err: .failed]
         return (states.isEmpty ? [.idle] : states).enumerated().map { index, state in
+            let request = ClaudeSession.Request(id: "0", question: ShownText("npm run build"), rules: "Bash(npm run build)")
             let error = isRussian ? "сервер не отвечает" : "the server does not answer"
             return ClaudeSession(
                 id: "\(index)", project: index == 0 ? "moon-base" : "star-map", host: "example.narsil", status: known[state] ?? .idle,
                 steps: ClaudeSession.Steps(done: state == .done ? 7 : 4, total: 7),
-                note: state == .ask ? "npm run build" : state == .err ? error : nil, canAllowAlways: true,
-                updatedAt: midnight.addingTimeInterval(-Double(index))
+                note: state == .err ? error : nil, request: state == .ask ? request : nil, updatedAt: midnight.addingTimeInterval(-Double(index))
             )
         }
     }
 
-    func answer(_ decision: PermissionDecision, session: String) { step(from: .ask, to: .work) }
+    func readHookStatus() {}
+    func answer(_ decision: PermissionDecision, request: String) { step(from: .ask, to: .work) }
 
     func openHost(session: String) {
         if let state = first(of: .err, .done, .ask) { step(from: state, to: nil) }

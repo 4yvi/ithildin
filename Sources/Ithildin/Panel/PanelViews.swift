@@ -39,7 +39,11 @@ struct CardView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Line(Text(main.content.title).tracking(-0.18), size: 18, weight: .semibold, lineHeight: 22.5, limit: 2)
                     VStack(alignment: .leading, spacing: 0) {
-                        if !main.content.detail.isEmpty { Line(main.content.detail, limit: 3).foregroundStyle(Ink.dim) }
+                        if let quote = main.content.quote {
+                            QuoteView(source: main.content.detail, quote: quote, texts: state.texts)
+                        } else if !main.content.detail.isEmpty {
+                            Line(main.content.detail, limit: 3).foregroundStyle(Ink.dim)
+                        }
                         if let link = main.content.link { LinkLine(link: link) }
                     }
                     .padding(.top, 2)
@@ -70,19 +74,73 @@ struct CardView: View {
             let rest = state.items.dropFirst().filter { isCard || $0.id != .work }
             if !rest.isEmpty {
                 Rule()
-                ForEach(rest) { OtherRow(item: $0, hasButtons: !isCard) }
+                ForEach(rest) { OtherRow(item: $0, hasButtons: !isCard, texts: state.texts) }
             }
         }
     }
+}
+
+/// What Claude wants to do. In one line if it fits, otherwise as a whole with all its lines. Nothing is cut here, and what
+/// was cut before is said.
+struct QuoteView: View {
+    var source: String
+    var quote: Quote
+    var texts: Formatters
+
+    private var isPlain: Bool { quote.hidden == 0 && quote.rules == nil && !quote.text.contains("\n") }
+
+    var body: some View {
+        if isPlain {
+            ViewThatFits(in: .horizontal) {
+                Self.line(source, quote).fixedSize().foregroundStyle(Ink.dim)
+                whole
+            }
+        } else {
+            whole
+        }
+    }
+
+    static func line(_ source: String, _ quote: Quote) -> Line { Line(source + ": " + quote.text) }
+
+    private var whole: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Line(source).foregroundStyle(Ink.dim)
+            Text(verbatim: quote.text).font(.system(size: 12, design: .monospaced)).foregroundStyle(Ink.text)
+                .fixedSize(horizontal: false, vertical: true)
+            if quote.hidden > 0 { note(texts.notShown(quote.hidden)).foregroundStyle(Color(Palette.yellow)) }
+            if let rules = quote.rules { note(texts.alwaysAllows(rules)).foregroundStyle(Ink.dim) }
+        }
+        .padding(.bottom, 2)
+    }
+
+    private func note(_ text: String) -> some View { Line(text, limit: nil).fixedSize(horizontal: false, vertical: true) }
 }
 
 /// Something that goes on besides the main thing.
 struct OtherRow: View {
     var item: PanelState.Item
     var hasButtons: Bool
+    var texts: Formatters
     @Environment(PanelActions.self) private var actions
 
     var body: some View {
+        if hasButtons, let quote = item.content.quote {
+            // Nobody should decide upon half a line.
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 11) {
+                    StateIcon(item: item, size: 18)
+                    Line(item.content.title).frame(maxWidth: .infinity, alignment: .leading)
+                    ButtonRow(item: item, isSmall: true)
+                }
+                .frame(height: 38)
+                QuoteView(source: item.content.detail, quote: quote, texts: texts).padding(.leading, 29)
+            }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 11) {
             StateIcon(item: item, size: 18)
             HStack(spacing: 0) {

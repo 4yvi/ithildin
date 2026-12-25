@@ -50,6 +50,8 @@ extension EnvironmentValues {
     /// For a picture: the moment all the previews show.
     @Entry var frozenMs: Double?
     @Entry var previewClock: PreviewClock?
+    /// For the tests: whether the pictures may not move, whatever this Mac is set to.
+    @Entry var forcedStillness: Bool?
 }
 
 /// The same light as around the notch, in a box.
@@ -65,7 +67,10 @@ struct EffectPreview: NSViewRepresentable {
     var colors: [RGBA]?
     @Environment(\.previewClock) private var clock
     @Environment(\.frozenMs) private var frozenMs
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReducesMotion
+    @Environment(\.forcedStillness) private var forcedStillness
+
+    private var reduceMotion: Bool { forcedStillness ?? systemReducesMotion }
 
     static let seed = (0..<120).map { (Double($0) * 0.618034).truncatingRemainder(dividingBy: 1) }
 

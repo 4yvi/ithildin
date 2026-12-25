@@ -3,7 +3,7 @@ import PixelCore
 
 /// What the owner can ask for from the panel. The model hands it over to the services.
 public enum StateAction: Hashable, Sendable {
-    /// Answers to Claude, by session.
+    /// Answers to Claude, by request.
     case allow(String), always(String), deny(String)
     /// Brings the program with the session to the front.
     case openHost(String)
@@ -25,6 +25,21 @@ public struct StateButton: Equatable, Sendable {
     }
 }
 
+/// Somebody else's words the owner is to decide upon. They are shown as a whole or with a note that they are not.
+public struct Quote: Equatable, Sendable {
+    public var text: String
+    /// How many characters are not in `text`.
+    public var hidden: Int
+    /// What "Always" would allow, when that is more than `text`.
+    public var rules: String?
+
+    public init(_ text: String, hidden: Int = 0, rules: String? = nil) {
+        self.text = text
+        self.hidden = hidden
+        self.rules = rules
+    }
+}
+
 /// What a state says: on the right of the notch, in the card and in a row under it.
 public struct StateContent: Equatable, Sendable {
     // The strip.
@@ -43,6 +58,8 @@ public struct StateContent: Equatable, Sendable {
     // The panel.
     public var title = ""
     public var detail = ""
+    /// Follows the detail.
+    public var quote: Quote?
     public var link: String?
     /// The first one is the main one.
     public var buttons: [StateButton] = []

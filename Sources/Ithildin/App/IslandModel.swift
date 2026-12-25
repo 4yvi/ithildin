@@ -1,5 +1,7 @@
 import AppKit
 import CalendarCore
+import ClaudeCore
+import Foundation
 import NotchCore
 
 /// Between the services and the notch: gathers the states, puts them into words and hands the buttons back.
@@ -32,10 +34,24 @@ final class IslandModel {
     private var active: [StateID] = []
     /// The states of the real services when the guest came.
     private var activeBefore: [StateID] = []
-    /// The sessions of Claude that wait for the owner.
-    private var asking: Set<String> = []
+    private var newsBefore: Set<News> = []
+    /// The sessions of Claude that want something from the owner or have just finished.
+    private var news: Set<News> = []
+    /// The request on the card, and since when.
+    private var front: (request: String, since: Date)?
     /// A service may need a moment to answer to a button.
     private var pressedAt = Date.distantPast
+
+    /// The owner has gone to another program, there is no need for the panel.
+    var onLeave: () -> Void = {}
+    var clock: () -> Date = { Date() }
+    /// Nobody reads a request faster. A click that comes sooner was meant for what had been there before.
+    static let shortestLook = 0.5
+
+    private struct News: Hashable {
+        var state: StateID
+        var id: String
+    }
 
     init(services: Services, settings: Settings = Settings()) {
         self.services = services
@@ -49,12 +65,21 @@ final class IslandModel {
     func servicesChanged() {
         defer { onChange() }
         // Real news are more important than a trial.
-        if guest != nil && services.states.active != activeBefore { guest = nil }
-        let before = asking
-        asking = Self.asking(shown)
+        if guest != nil {
+            let real = Self.news(services)
+            if services.states.active != activeBefore || !real.isSubset(of: newsBefore) { guest = nil } else { newsBefore = real }
+        }
+        let before = news
+        news = Self.news(shown)
+        lookAtFront()
         if shown.states.active == active {
             onContent()
-            if active.contains(.ask) && !asking.isSubset(of: before) { onRepeated(.ask) }
+            let added = news.subtracting(before)
+            if added.contains(where: { $0.state == .ask }) {
+                onRepeated(.ask)
+            } else if !added.isEmpty && settings.lightsUpWhenDone {
+                onRepeated(.done)
+            }
             return
         }
         active = shown.states.active
@@ -63,31 +88,58 @@ final class IslandModel {
         onStates(active, isAnswer)
     }
 
+    /// The real things go on behind a trial.
+    func secondPassed() {
+        services.states.secondPassed()
+        guest?.states.secondPassed()
+    }
+
     /// Puts something made up on the notch, or takes it away.
     func invite(_ guest: Services?) {
         if guest == nil && self.guest == nil { return }
         self.guest?.all.forEach { $0.onChange = {} }
         self.guest = guest
         activeBefore = services.states.active
+        newsBefore = Self.news(services)
         for provider in guest?.all ?? [] { provider.onChange = { [weak self] in self?.servicesChanged() } }
         active = shown.states.active
-        asking = Self.asking(shown)
+        news = Self.news(shown)
+        lookAtFront()
         onStates(active, true)
         onChange()
     }
 
-    private static func asking(_ services: Services) -> Set<String> {
-        Set(services.claude.sessions.filter { ContentBuilder.state(of: $0.status) == .ask }.map(\.id))
+    private static func news(_ services: Services) -> Set<News> {
+        Set(services.claude.sessions.compactMap { session in
+            let state = ContentBuilder.state(of: session.status)
+            return state == .ask || state == .done ? News(state: state, id: session.id + " " + (session.request?.id ?? "")) : nil
+        })
+    }
+
+    private func lookAtFront() {
+        let request = builder.sessions.first?.request?.id
+        if request != front?.request { front = request.map { ($0, clock()) } }
+    }
+
+    /// Only the request that is on the screen, and only after a look at it.
+    private func answer(_ decision: PermissionDecision, _ request: String) {
+        guard let front, front.request == request, shown.isDemo || clock().timeIntervalSince(front.since) >= Self.shortestLook else {
+            pressedAt = .distantPast
+            return
+        }
+        shown.claude.answer(decision, request: request)
     }
 
     func perform(_ action: StateAction) {
         let services = shown
         pressedAt = Date()
         switch action {
-        case .allow(let session): services.claude.answer(.allow, session: session)
-        case .always(let session): services.claude.answer(.always, session: session)
-        case .deny(let session): services.claude.answer(.deny, session: session)
-        case .openHost(let session): services.claude.openHost(session: session)
+        case .allow(let request): answer(.allow, request)
+        case .always(let request): answer(.always, request)
+        case .deny(let request): answer(.deny, request)
+        case .openHost(let session):
+            services.claude.openHost(session: session)
+            onLeave()
         case .record: services.recorder.start()
         case .notNow: services.recorder.declineOffer()
         case .stopRecording: services.recorder.stop()

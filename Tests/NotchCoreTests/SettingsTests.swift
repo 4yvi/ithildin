@@ -62,14 +62,37 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     #expect(settings.blockTitle == "Занят")
 }
 
-@Test func resettingKeepsTheCalendars() {
+/// Nothing that deletes a sound, writes to a calendar or starts the app comes back with the looks.
+@Test func resettingTouchesNoData() {
+    var kept = Settings()
+    (kept.personalCalendarID, kept.workCalendarID, kept.isSyncPaused) = ("a", "b", true)
+    (kept.keepAudioDays, kept.recordingsFolder, kept.launchesAtLogin) = (0, "/records", false)
+    (kept.mirrorsPersonalToWork, kept.skipsAllDay, kept.skipsFree, kept.excludedWords) = (false, false, false, "doctor")
+    kept.enabledParts.remove(.mirror)
+    kept.blockTitle = "Out"
+    var settings = kept
+    (settings.language, settings.glow, settings.calendarStyle, settings.warnMinutes) = (.ru, 10, .city, 5)
+    settings.enabledParts.remove(.cal)
+    settings.partBursts[.cal] = .comet
+    settings.reset()
+    #expect(settings == kept)
+
+    var russian = Settings()
+    russian.speak(.ru)
+    russian.reset()
+    #expect(russian == Settings())
+}
+
+/// Coworkers never see a block without a name.
+@Test func anEmptyTitleOfTheBlockIsNotKept() throws {
     var settings = Settings()
     settings.speak(.ru)
-    (settings.personalCalendarID, settings.workCalendarID, settings.glow) = ("a", "b", 10)
-    settings.reset()
-    var expected = Settings()
-    (expected.personalCalendarID, expected.workCalendarID) = ("a", "b")
-    #expect(settings == expected)
+    settings.blockTitle = "  "
+    #expect(settings.blockName == "Занято")
+    #expect(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings)).blockTitle == "Занято")
+    #expect(try decode(#"{"lang": "ru", "block": ""}"#).blockTitle == "Занято")
+    settings.speak(.en)
+    #expect(settings.blockTitle == "Busy")
 }
 
 @Test func findsCountriesInBothLanguages() {

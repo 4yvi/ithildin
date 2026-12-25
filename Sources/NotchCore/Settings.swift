@@ -92,16 +92,26 @@ public struct Settings: Codable, Equatable, Sendable {
 
     /// Changes the language, and with it the title of the blocks unless it has been written by hand: coworkers read it.
     public mutating func speak(_ new: Lang) {
-        if blockTitle == Phrase.busy(language) { blockTitle = Phrase.busy(new) }
+        if blockName == Phrase.busy(language) { blockTitle = Phrase.busy(new) }
         language = new
     }
 
-    /// Everything as it was at the first start. The calendars stay chosen: they are not a matter of taste.
+    /// The look and the behaviour as they were at the first start. Whatever decides about recordings, calendars and the
+    /// start of the Mac stays: a click for the looks must not delete a sound or write to a calendar.
     public mutating func reset() {
-        let (personal, work) = (personalCalendarID, workCalendarID)
+        let old = self
         self = Settings()
-        (personalCalendarID, workCalendarID) = (personal, work)
+        launchesAtLogin = old.launchesAtLogin
+        (keepAudioDays, recordingsFolder) = (old.keepAudioDays, old.recordingsFolder)
+        (personalCalendarID, workCalendarID, isSyncPaused) = (old.personalCalendarID, old.workCalendarID, old.isSyncPaused)
+        (mirrorsPersonalToWork, mirrorsWorkToPersonal) = (old.mirrorsPersonalToWork, old.mirrorsWorkToPersonal)
+        (skipsAllDay, skipsFree, excludedWords) = (old.skipsAllDay, old.skipsFree, old.excludedWords)
+        if !old.enabledParts.contains(.mirror) { enabledParts.remove(.mirror) }
+        if old.blockName != Phrase.busy(old.language) { blockTitle = old.blockTitle }
     }
+
+    /// The title of the blocks as coworkers see it. The field may be empty while it is being written.
+    public var blockName: String { blockTitle.allSatisfy(\.isWhitespace) ? Phrase.busy(language) : blockTitle }
 
     /// The flash for a part, or for everything when it has none of its own.
     public func burst(for part: Part?) -> BurstEffect {
@@ -123,6 +133,9 @@ public struct Settings: Codable, Equatable, Sendable {
     }
 
     // MARK: - Coding
+
+    /// The names the settings are kept under. Others belong to another version.
+    public static let keys = Set(CodingKeys.allCases.map(\.rawValue))
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case language = "lang", launchesAtLogin = "login"
@@ -188,6 +201,7 @@ public struct Settings: Codable, Equatable, Sendable {
         read(.skipsAllDay, &skipsAllDay)
         read(.skipsFree, &skipsFree)
         read(.blockTitle, &blockTitle)
+        blockTitle = blockName
         read(.excludedWords, &excludedWords)
         read(.isSyncPaused, &isSyncPaused)
         read(.tellsAboutCountry, &tellsAboutCountry)
@@ -233,7 +247,7 @@ public struct Settings: Codable, Equatable, Sendable {
         try box.encode(mirrorsWorkToPersonal, forKey: .mirrorsWorkToPersonal)
         try box.encode(skipsAllDay, forKey: .skipsAllDay)
         try box.encode(skipsFree, forKey: .skipsFree)
-        try box.encode(blockTitle, forKey: .blockTitle)
+        try box.encode(blockName, forKey: .blockTitle)
         try box.encode(excludedWords, forKey: .excludedWords)
         try box.encode(isSyncPaused, forKey: .isSyncPaused)
         try box.encode(tellsAboutCountry, forKey: .tellsAboutCountry)

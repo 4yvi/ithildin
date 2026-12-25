@@ -17,6 +17,7 @@ private final class Spy: StateProviding, ClaudeProviding, CalendarProviding {
     var now = Date()
     var calendar = Calendar(identifier: .gregorian)
     var opened: [URL] = []
+    var answered: [String] = []
     var sessions: [ClaudeSession] = []
     var hookStatus = HookStatus.installed
     var access = AccessState.granted
@@ -24,7 +25,8 @@ private final class Spy: StateProviding, ClaudeProviding, CalendarProviding {
 
     func secondPassed() {}
     func open(_ link: URL) { opened.append(link) }
-    func answer(_ decision: PermissionDecision, session: String) {}
+    func answer(_ decision: PermissionDecision, request: String) { answered.append(request) }
+    func readHookStatus() {}
     func openHost(session: String) {}
     func connect() throws -> URL? { nil }
     func disconnect() throws -> URL? { nil }
@@ -153,6 +155,80 @@ private final class Spy: StateProviding, ClaudeProviding, CalendarProviding {
     #expect(!window.ignoresMouseEvents)
     window.passClicks(wasOpen: false, isOpen: false)
     #expect(!window.ignoresMouseEvents)
+}
+
+/// The whole notch far away from any screen, whatever this Mac has and is set to.
+@MainActor
+private func makeController(_ model: IslandModel, stillness: Bool = false) -> NotchController {
+    var metrics = NotchMetrics(screenWidth: 1440, cameraWidth: 200, barHeight: 32, scale: 2)
+    metrics.screenFrame.origin = CGPoint(x: -30_000, y: -30_000)
+    _ = NSApplication.shared
+    let controller = NotchController(panel: PanelHost(model: model), tracker: ScreenTracker(fixed: metrics), stillness: stillness)
+    controller.content = { model.builder.content(of: $0) }
+    return controller
+}
+
+/// The window grows before the notch does and shrinks after it, and takes no clicks in between.
+@MainActor
+@Test(arguments: [false, true]) func theWindowFollowsTheNotch(isStill: Bool) async throws {
+    let controller = makeController(IslandModel(services: DemoWorld(DemoWorld.Scene()).services), stillness: isStill)
+    let window = try #require(controller.islandWindow), shut = window.fittedSize
+    // From the very beginning, or the pointer would never be seen.
+    #expect(shut == CGSize(width: 200, height: 32))
+    controller.send(.barClicked)
+    let open = window.fittedSize
+    #expect(open.width > shut.width && open.height > shut.height + 100 && !window.ignoresMouseEvents)
+    controller.send(.escape)
+    if !isStill {
+        #expect(window.fittedSize == open && window.ignoresMouseEvents)
+        // The states change while it shrinks. That does not let it take clicks earlier.
+        controller.show([.work])
+        #expect(window.ignoresMouseEvents)
+        for _ in 0..<50 where window.ignoresMouseEvents { try await Task.sleep(for: .milliseconds(100)) }
+    }
+    #expect(window.fittedSize.height == shut.height)
+    #expect(!window.ignoresMouseEvents)
+    window.orderOut(nil)
+}
+
+/// Going to another page ends a trial, but not a flash of something real.
+@MainActor
+@Test func onlyATrialIsPutOut() {
+    let model = IslandModel(services: NoServices.make()), controller = makeController(model)
+    let preview = NotchPreview(model: model, panel: PanelHost(model: model), controller: controller)
+    let settings = SettingsModel(island: model, preview: preview)
+    controller.fire(.done, count: 1)
+    settings.open(.notch)
+    #expect(controller.isFlashing)
+    preview.show(.flash(.rays, [Palette.red]))
+    settings.open(.effects)
+    #expect(!controller.isFlashing)
+    // Something real comes while the trial is on.
+    preview.show(.flash(.rays, [Palette.red]))
+    controller.fire(.done, count: 1)
+    settings.open(.notch)
+    #expect(controller.isFlashing)
+    controller.islandWindow?.orderOut(nil)
+}
+
+/// Another request of a real session comes while the notch shows a made-up one.
+@MainActor
+@Test func aRealRequestEndsATrial() {
+    let spy = Spy(), model = spy.model
+    func session(_ id: String) -> ClaudeSession {
+        ClaudeSession(id: id, project: "moon-base", status: .waiting, request: .init(id: id, question: ShownText("ls")), updatedAt: Date())
+    }
+    (spy.active, spy.sessions) = ([.ask], [session("a")])
+    model.servicesChanged()
+    var scene = DemoWorld.Scene(), repeated: [StateID] = []
+    scene.states = [.ask]
+    model.onRepeated = { repeated.append($0) }
+    model.invite(DemoWorld(scene).services)
+    spy.onChange()
+    #expect(model.guest != nil)
+    spy.sessions.append(session("b"))
+    spy.onChange()
+    #expect(model.guest == nil && repeated == [.ask])
 }
 
 /// On a wide strip the panel is wider than usual. A new second must not scroll the day back.

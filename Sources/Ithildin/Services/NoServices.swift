@@ -35,7 +35,8 @@ extension NoServices: StateProviding {
 extension NoServices: ClaudeProviding {
     var sessions: [ClaudeSession] { [] }
     var hookStatus: HookStatus { .notInstalled }
-    func answer(_ decision: PermissionDecision, session: String) {}
+    func answer(_ decision: PermissionDecision, request: String) {}
+    func readHookStatus() {}
     func openHost(session: String) {}
     func connect() throws -> URL? { nil }
     func disconnect() throws -> URL? { nil }

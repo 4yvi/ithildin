@@ -16,7 +16,9 @@ final class NotchController {
             refresh()
         }
     }
-    private(set) var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    private(set) var reduceMotion: Bool
+    /// For the tests: whatever this Mac is set to.
+    private let forcedStillness: Bool?
     private var light: LightSettings { settings.light(reduceMotion: reduceMotion) }
 
     /// What the states say. Asked again on every refresh.
@@ -28,11 +30,15 @@ final class NotchController {
     /// A card has not been answered in time.
     var onTimeout: (StateID) -> Void = { _ in }
     var onSettings: () -> Void = {}
+    /// The light on the notch is there because of the settings. Real news take it over.
+    private(set) var isTrying = false
     /// For the measurements: a hand on the mouse must not change them.
     var ignoresPointer = false
 
     var presentation: Presentation { machine.presentation }
     var visible: [StateID] { machine.visible }
+    /// Whether there is a notch the owner can see. Over a full-screen program it hides, if the settings say so.
+    var isSeen: Bool { stage != nil && !(settings.hidesInFullScreen && tracker.isFullScreen) }
     var main: StateID { machine.main }
 
     let tracker: ScreenTracker
@@ -61,8 +67,10 @@ final class NotchController {
         var isOpen = false
     }
 
-    init(panel: any IslandPanel, settings: Settings = Settings(), tracker: ScreenTracker = ScreenTracker()) {
+    init(panel: any IslandPanel, settings: Settings = Settings(), tracker: ScreenTracker = ScreenTracker(), stillness: Bool? = nil) {
         self.panel = panel
+        forcedStillness = stillness
+        reduceMotion = stillness ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         self.settings = settings
         self.tracker = tracker
         tracker.onChange = { [weak self] in self?.screenChanged() }
@@ -76,6 +84,8 @@ final class NotchController {
 
     var clock: FrameClock? { stage?.clock }
     var film: LightFilm? { stage?.lightWindow.light.film }
+    var islandWindow: IslandWindow? { stage?.islandWindow }
+    var isFlashing: Bool { !queue.isEmpty }
 
     // MARK: - States
 
@@ -95,6 +105,7 @@ final class NotchController {
     }
 
     func fire(_ state: StateID, count: Int, effect: BurstEffect? = nil) {
+        isTrying = false
         if reduceMotion { return }
         queue.fire(
             count: count, effect: effect ?? settings.burst(for: state.spec.part), colors: colors(of: state), nowMs: FrameClock.nowMs
@@ -107,11 +118,13 @@ final class NotchController {
         if presentation.mode != .shut { send(.present(.shut)) }
         queue.removeAll()
         if reduceMotion { return }
+        isTrying = true
         queue.fire(count: 1, effect: effect, colors: colors, nowMs: FrameClock.nowMs)
         stage?.clock.isRunning = !tracker.isAsleep
     }
 
     func endFlash() {
+        isTrying = false
         hint?.cancel()
         send(.showHint(false))
         queue.removeAll()
@@ -120,6 +133,7 @@ final class NotchController {
 
     /// Answers for a moment as if the pointer were on the notch.
     func showHint() {
+        isTrying = true
         hint?.cancel()
         send(.showHint(true))
         hint = Task { [weak self] in
@@ -190,7 +204,7 @@ final class NotchController {
     }
 
     private func motionChanged() {
-        let now = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let now = forcedStillness ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if now == reduceMotion { return }
         reduceMotion = now
         queue.removeAll()
@@ -232,6 +246,8 @@ final class NotchController {
             mode: .shut, magnification: 1, sideWidth: 0, cameraWidth: metrics.cameraWidth, barHeight: metrics.barHeight,
             screenWidth: metrics.screenWidth, panelHeight: 0
         )
+        // Nothing changes at rest, so nobody else would give the window its first size, and it would never see the pointer.
+        islandWindow.fit(size)
         stage = Stage(
             metrics: metrics, lightWindow: lightWindow, islandWindow: islandWindow, bar: bar, clock: clock,
             animator: IslandAnimator(size: size)

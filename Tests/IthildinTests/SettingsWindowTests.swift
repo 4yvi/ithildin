@@ -37,7 +37,9 @@ private final class Bench {
     let model: SettingsModel, island: IslandModel, window: SettingsWindow
     let clock = PreviewClock()
 
-    init(_ section: SettingsSection, tab: EffectTab = .all, settings: NotchCore.Settings = DemoWorld.settings, services: Services? = nil) {
+    init(
+        _ section: SettingsSection, tab: EffectTab = .all, settings: NotchCore.Settings = DemoWorld.settings, services: Services? = nil, isStill: Bool = false
+    ) {
         _ = NSApplication.shared
         // What VoiceOver does first of all. Without it the views say nothing.
         NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface")
@@ -50,6 +52,7 @@ private final class Bench {
         window = SettingsWindow(size: CGSize(width: 840, height: 1300))
         window.contentView = NSHostingView(
             rootView: SettingsView(model: model).environment(\.previewClock, clock).environment(window.keyboard)
+                .environment(\.forcedStillness, isStill)
         )
         settle()
     }
@@ -149,14 +152,56 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
 
 /// Parts without a service say so and have no live buttons.
 @MainActor
-@Test func buttonsWithoutServicesSleep() {
-    for section in [SettingsSection.recorder, .sync, .claude] {
-        let bench = Bench(section, services: NoServices.make())
-        #expect(bench.controls.contains { ($0.value as? String) == Phrase.partNotReady(.en) }, "\(section)")
+@Test func buttonsWithoutServicesSleep() throws {
+    let buttons: [(SettingsSection, [Phrase])] = [
+        (.recorder, [.startRecording]), (.sync, [.syncNow, .dryRun, .removeMirrored]), (.claude, [.connect])
+    ]
+    for (section, names) in buttons {
+        let sleeping = Bench(section, services: NoServices.make()), working = Bench(section, services: section == .claude ? unconnected : nil)
+        #expect(sleeping.controls.contains { ($0.value as? String) == Phrase.partNotReady(.en) }, "\(section)")
+        for name in names {
+            func isEnabled(_ bench: Bench) throws -> Bool? {
+                try #require(bench.controls.first { $0.label == name(.en) }, "\(name)").element.isAccessibilityEnabled?()
+            }
+            #expect(try isEnabled(sleeping) == false && isEnabled(working) == true, "\(name)")
+        }
     }
-    let bench = Bench(.claude, services: NoServices.make())
-    let connect = bench.controls.first { $0.label == Phrase.connect(.en) }
-    #expect(connect?.element.isAccessibilityEnabled?() == false)
+    // Permissions nobody can ask for have no buttons at all.
+    let general = Bench(.general, services: NoServices.make())
+    #expect(!general.controls.contains { $0.label.hasPrefix(Phrase.allowAccess(.en)) })
+}
+
+@MainActor private var unconnected: Services {
+    var scene = DemoWorld.Scene()
+    scene.hasHooks = false
+    return DemoWorld(scene).services
+}
+
+/// An account that is away for a while has not been taken out of the choice.
+@MainActor
+@Test func aMissingCalendarIsNotForgotten() {
+    var settings = DemoWorld.settings
+    settings.workCalendarID = "gone"
+    let bench = Bench(.sync, settings: settings)
+    func value(_ name: Phrase) -> String? { bench.controls.first { $0.label == name(.en) && $0.role == "AXButton" }?.value as? String }
+    #expect(value(.workCalendar) == Phrase.calendarUnavailable(.en) && value(.personalCalendar) == "Personal")
+    #expect(bench.island.settings.workCalendarID == "gone")
+}
+
+@Test func theWindowComesBackToAScreen() {
+    let main = CGRect(x: 0, y: 0, width: 1440, height: 870), second = CGRect(x: 1440, y: 0, width: 1920, height: 1080)
+    func place(_ x: Double, _ y: Double, _ areas: [CGRect]) -> CGRect {
+        SettingsWindowController.reachable(CGRect(x: x, y: y, width: 840, height: 590), on: areas)
+    }
+    #expect(place(2000, 300, [main, second]).minX == 2000)
+    // The second screen is gone.
+    #expect(main.contains(place(2000, 300, [main])))
+    // Half of it is out, but it can be taken by its upper edge.
+    #expect(place(1200, 100, [main]).minX == 1200 && place(100, -300, [main]).minY == -300)
+    #expect(main.contains(place(100, 860, [main])) && main.contains(place(1400, 100, [main])))
+    let small = CGRect(x: 0, y: 0, width: 800, height: 500)
+    #expect(place(5000, 0, [small]) == small)
+    #expect(place(5000, 0, []).minX == 5000)
 }
 
 @MainActor
@@ -183,11 +228,12 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
 
 @MainActor
 @Test func previewsMoveOnlyWhileTheyAreSeen() {
-    let bench = Bench(.effects)
+    let bench = Bench(.effects, isStill: false)
     #expect(!bench.clock.isRunning)
     bench.clock.isAwake = true
     #expect(bench.clock.isRunning)
-    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    // As long as it takes on a busy Mac.
+    for _ in 0..<50 where bench.clock.ticks <= 2 { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
     #expect(bench.clock.ticks > 2)
     bench.model.open(.general)
     bench.settle()
@@ -197,6 +243,19 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
     #expect(bench.clock.isRunning)
     bench.clock.isAwake = false
     #expect(!bench.clock.isRunning)
+}
+
+/// For those who want less motion the clock never starts.
+@MainActor
+@Test func previewsMayStandStill() {
+    let bench = Bench(.effects, isStill: true)
+    bench.clock.isAwake = true
+    for section in [SettingsSection.effects, .notch, .effects] {
+        bench.model.open(section)
+        bench.settle()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        #expect(!bench.clock.isRunning && bench.clock.ticks == 0)
+    }
 }
 
 /// Nothing is cut: titles in places of a fixed width are narrower than their places, in the smallest window too.

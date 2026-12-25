@@ -38,6 +38,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case yesterday, todaySmall, transcribingNow, closeSettings, minimize
     case zoomWindow, notchAtRest, edit, window, undo
     case redo, cut, copy, paste, selectAll, untitled
+    case hooksUnreadable, hooksChanged, resetNote, calendarUnavailable
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -120,6 +121,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     reset|Reset|Сброс
     restoreDefaultSettings|Restore default settings|Вернуть настройки по умолчанию
     resetButton|Reset|Сбросить
+    resetNote|Only the look and the behaviour. Recordings, calendars with their rules and the start at login stay as they are.|Только вид и поведение. Записи, календари с их правилами и автозапуск останутся как есть.
+    calendarUnavailable|Unavailable|Недоступен
     notchNote|Move the pointer over the notch to try it.|Наведи мышь на вырез, чтобы попробовать.
     hover|Hover|Наведение
     click|Click|Нажатие
@@ -280,6 +283,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     closeNotch|Close|Свернуть
     quit|Quit Ithildin|Завершить Ithildin
     untitled|Untitled|Без названия
+    hooksUnreadable|The settings of Claude Code cannot be read, nothing was changed.|Настройки Claude Code не читаются, ничего не изменено.
+    hooksChanged|Another program has just changed the settings, nothing was written. Try again.|Настройки только что изменила другая программа, ничего не записано. Попробуй ещё раз.
     claudeCode|Claude Code|Claude Code
     connection|Connection|Подключение
     hooksInstalled|Connected|Подключён

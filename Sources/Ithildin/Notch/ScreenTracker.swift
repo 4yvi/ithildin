@@ -24,6 +24,9 @@ final class ScreenTracker {
         observe(workspace, NSWorkspace.screensDidWakeNotification) { $0.sleepChanged(false) }
     }
 
+    /// For the tests: a screen that never changes.
+    init(fixed metrics: NotchMetrics?) { self.metrics = metrics }
+
     func stop() {
         recheck?.cancel()
         for (center, observer) in observers { center.removeObserver(observer) }
