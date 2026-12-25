@@ -84,7 +84,8 @@ struct TapeView: View {
         let isPast = context.schedule.isPast(event), shape = RoundedRectangle(cornerRadius: 7)
         return Button { actions.select(event: event.id) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                Line(event.title, weight: .semibold, lineHeight: 16.9)
+                // The system drops a space before the dots, unless something follows it: here a joiner without a width.
+                Line(event.title.replacing(" ", with: " \u{2060}"), weight: .semibold, lineHeight: 16.9)
                 Line(context.text.block(event), size: 12, lineHeight: 15.6).opacity(0.8)
             }
             .foregroundStyle(isPast ? Color(hex: 0xc4c4cc) : .black)

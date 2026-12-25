@@ -29,12 +29,16 @@ struct RoadView: View {
         let shape = UnevenRoundedRectangle(bottomTrailingRadius: 5, topTrailingRadius: 5)
         return Button { actions.select(event: event.id) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                Line(event.title, weight: .semibold)
-                    .foregroundStyle(isPast ? Ink.time : .black)
-                    .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(isPast ? Color(hex: 0x3a3a43) : context.color(event), in: shape)
-                    .ring(context.isSelected(event), shape)
-                    .frame(maxWidth: 148, alignment: .leading)
+                // A name that does not fit takes all of the width, not only what is left of it.
+                ViewThatFits(in: .horizontal) {
+                    Line(event.title, weight: .semibold).fixedSize()
+                    Line(event.title, weight: .semibold).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .foregroundStyle(isPast ? Ink.time : .black)
+                .padding(.horizontal, 9).padding(.vertical, 4)
+                .background(isPast ? Color(hex: 0x3a3a43) : context.color(event), in: shape)
+                .ring(context.isSelected(event), shape)
+                .frame(maxWidth: 148, alignment: .leading)
                 Line(context.text.when(event), size: 12.5, lineHeight: 18.12).foregroundStyle(isPast ? Ink.past : Ink.time)
                     .padding(.top, 4).padding(.leading, 9)
                 Spacer(minLength: 0)

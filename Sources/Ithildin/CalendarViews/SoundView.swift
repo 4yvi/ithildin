@@ -11,7 +11,7 @@ struct EventCaption: View {
 
     var body: some View {
         VStack(alignment: alignment, spacing: 0) {
-            Line(Text(event.title).underline(context.isSelected(event)), size: 12.5, weight: .semibold, lineHeight: 16.25)
+            Line(event.title, size: 12.5, weight: .semibold, lineHeight: 16.25).underlined(context.isSelected(event))
                 .foregroundStyle(context.schedule.isPast(event) ? Ink.past : Ink.text)
             Line(context.text.when(event), size: 12.5, lineHeight: 16.25).foregroundStyle(Ink.dim)
         }

@@ -38,7 +38,8 @@ struct Line: View {
 
     private var spare: Double {
         let font = NSFont.systemFont(ofSize: size)
-        return lineHeight - ceil(font.ascender - font.descender + font.leading)
+        // What SwiftUI gives a line of text by itself.
+        return lineHeight - (font.ascender.rounded() + ceil(font.leading - font.descender))
     }
 
     var body: some View {
@@ -46,6 +47,15 @@ struct Line: View {
             .lineLimit(limit).truncationMode(.tail)
             .lineSpacing(max(0, spare))
             .padding(.vertical, spare / 2)
+    }
+}
+
+extension View {
+    /// A line a little lower than the usual underline, as in the mock-up. It has the colour of the text.
+    func underlined(_ isOn: Bool = true) -> some View {
+        overlay(alignment: Alignment(horizontal: .leading, vertical: .lastTextBaseline)) {
+            if isOn { Rectangle().frame(height: 1).offset(y: 4) }
+        }
     }
 }
 
@@ -59,7 +69,7 @@ struct LinkLine: View {
 
     var body: some View {
         Button { actions.perform(.openLink(link)) } label: {
-            Line(Text(Self.text(link)).underline(), lineHeight: lineHeight).foregroundStyle(Ink.link)
+            Line(Self.text(link), lineHeight: lineHeight).underlined().foregroundStyle(Ink.link)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isLink)
