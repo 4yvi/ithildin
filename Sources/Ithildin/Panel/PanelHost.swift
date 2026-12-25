@@ -112,7 +112,7 @@ final class PanelHost: IslandPanel {
             if let day = state.day { strip.prepare(day, viewport: width, reveals: day.selected != nil, isAnimated: false) }
             render()
         }
-        let content = hosting.fittingSize.height.rounded(.up)
+        let content = hosting.fittingSize.height
         hosting.contentHeight = content
         scroll.limit = max(0, content - limit)
         scroll.offset = min(scroll.offset, scroll.limit)
@@ -143,7 +143,20 @@ private struct ScrolledPanel: View {
     var content: PanelRoot
     @Environment(PanelScroll.self) private var scroll
 
-    var body: some View { content.offset(y: -scroll.offset) }
+    var body: some View { WholePoints { content }.offset(y: -scroll.offset) }
+}
+
+/// Makes its content as high as the nearest whole point, as browsers do, and keeps it at the top. Otherwise the window
+/// would round it up and put the content in the middle, half a point lower.
+private struct WholePoints: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(proposal) ?? .zero
+        return CGSize(width: size.width, height: size.height.rounded())
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: proposal)
+    }
 }
 
 final class PanelHostingView: NSHostingView<AnyView> {
