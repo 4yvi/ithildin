@@ -122,7 +122,10 @@ private final class AudioListeners: @unchecked Sendable {
         onChange(objects.compactMap { object -> AudioProcess? in
             guard let pid: pid_t = Self.value(object, kAudioProcessPropertyPID), pid != getpid() else { return nil }
             let input: UInt32 = Self.value(object, kAudioProcessPropertyIsRunningInput) ?? 0
-            return AudioProcess(bundleID: Self.bundleID(object), parentBundleID: Self.bundleIDOfParent(pid), usesInput: input != 0)
+            let output: UInt32 = Self.value(object, kAudioProcessPropertyIsRunningOutput) ?? 0
+            return AudioProcess(
+                bundleID: Self.bundleID(object), parentBundleID: Self.bundleIDOfParent(pid), usesInput: input != 0, usesOutput: output != 0
+            )
         })
     }
 

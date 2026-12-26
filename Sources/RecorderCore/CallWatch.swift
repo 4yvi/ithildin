@@ -7,8 +7,11 @@ public struct AudioProcess: Equatable, Sendable {
     public var parentBundleID: String?
     /// It is taking sound from a microphone right now.
     public var usesInput: Bool
+    /// It is playing something, be it silence.
+    public var usesOutput: Bool
 
-    public init(bundleID: String?, parentBundleID: String? = nil, usesInput: Bool) {
+    public init(bundleID: String?, parentBundleID: String? = nil, usesInput: Bool, usesOutput: Bool = false) {
+        self.usesOutput = usesOutput
         self.bundleID = bundleID
         self.parentBundleID = parentBundleID
         self.usesInput = usesInput
@@ -28,6 +31,9 @@ public struct AudioSnapshot: Equatable, Sendable {
         self.processes = processes
         self.runningApps = runningApps
     }
+
+    /// Whether the call of a program may still be heard, though the owner says nothing.
+    public func plays(_ app: String) -> Bool { apps { $0.usesOutput }.contains(app) }
 
     /// A process of the system may outlive the program it has worked for.
     func apps(where isIncluded: (AudioProcess) -> Bool = { _ in true }) -> Set<String> {
