@@ -23,7 +23,8 @@ final class LiveServices {
         let calendar = CalendarService(store: CalendarStores.current(home: home), settings: settings)
         // With a home of its own the sync makes dry runs only.
         let sync = SyncService(
-            calendar: calendar, programs: programs, memory: ServiceMemory(home: home), settings: settings, mayWrite: !home.isOverridden
+            calendar: calendar, programs: programs, memory: ServiceMemory(home: home),
+            journal: JournalFile(url: home.url.appendingPathComponent("mirrors.v1.json")), settings: settings, mayWrite: !home.isOverridden
         )
         let country = CountryService(lookup: .current(home: home), programs: programs, settings: settings)
         states = LiveStates(sources: [

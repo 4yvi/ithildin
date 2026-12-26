@@ -22,7 +22,8 @@ private final class Stage {
         programs = OtherPrograms(isRunning: { running.value.contains($0) }, isInstalled: { _ in isInstalled })
         calendar = CalendarService(store: store, settings: settings)
         let sync = SyncService(
-            calendar: calendar, programs: programs, memory: memory, settings: settings, mayWrite: mayWrite, delays: delays
+            calendar: calendar, programs: programs, memory: memory, journal: JournalFile(url: folder.appendingPathComponent("mirrors.v1.json")),
+            settings: settings, mayWrite: mayWrite, delays: delays
         )
         self.sync = sync
         states = LiveStates(sources: [LiveStates.Source(states: { sync.states }, expire: { _ in sync.forgetSynced() })])
@@ -74,7 +75,7 @@ private final class Stage {
     stage.store.inner.changed()
     stage.sync.takeOverSync()
     try await until { stage.sync.mirroredCount != nil }
-    stage.sync.removeAllMirrors()
+    #expect(!stage.sync.removeAllMirrors())
     try await stage.wait()
     #expect(stage.store.writes.value.isEmpty)
     // It has quit: the part that was ours already goes on.
@@ -224,7 +225,10 @@ private func services(_ stage: Stage) -> Services {
     #expect(model.noticeText == Formatters(.en).removal(of: 2) && stage.copies.count == 2)
     model.removeMirrored()
     #expect(island.settings.isSyncPaused)
-    try await until { model.facts.mirroredCount == 0 }
+    // Not a word of success before it is done.
+    #expect(model.notice == .removing)
+    try await until { model.notice == .removed }
+    #expect(model.facts.removedCount == 2)
     #expect(model.noticeText == Phrase.mirroredEventsRemoved(.en))
     try await stage.wait()
     #expect(stage.copies.isEmpty && stage.store.inner.all(in: "personal").count == 1 && stage.store.inner.all(in: "work").count == 1)
@@ -276,6 +280,158 @@ private func services(_ stage: Stage) -> Services {
     #expect(store.all(in: "work").count == 1 && store.all(in: "personal").count == 1)
 }
 
+// MARK: - What must not be lost
+
+/// Nothing is written while the part is off, whatever is pressed. The dry run only reads.
+@MainActor
+@Test func aPartThatIsOffWritesNothing() async throws {
+    var settings = paired()
+    settings.enabledParts.remove(.mirror)
+    let stage = try Stage(settings: settings)
+    defer { stage.end() }
+    stage.store.add("a", to: "personal", in: 60)
+    stage.store.add("old", to: "work", in: 90) { $0.notes = "[calmirror:p2c:0123456789abcdef]" }
+    try await stage.start()
+    stage.sync.syncNow(dryRun: false)
+    #expect(try await stage.dryRun() == SyncReport(added: 1, strays: 1))
+    #expect(!stage.sync.removeStrays())
+    stage.sync.countMirrored()
+    try await until { stage.sync.mirroredCount == 1 }
+    #expect(!stage.sync.removeAllMirrors())
+    try await stage.wait()
+    #expect(stage.store.writes.value.isEmpty)
+
+    let new = try Stage(settings: settings, isOurs: false)
+    defer { new.end() }
+    try await new.start()
+    _ = try await new.dryRun()
+    new.sync.takeOverSync()
+    #expect(new.sync.syncTakeover != nil)
+}
+
+/// Switched off in the middle of a removal it stops, and nobody says that everything is gone.
+@MainActor
+@Test func aRemovalMayBeInterrupted() async throws {
+    let stage = try Stage()
+    defer { stage.end() }
+    for index in 0..<6 { stage.store.add("p\(index)", to: "personal", in: Double(index + 1) * 60) }
+    try await stage.start()
+    try await until { stage.sync.lastReport == SyncReport(added: 6) }
+    let island = IslandModel(services: services(stage), settings: paired()), model = SettingsModel(island: island)
+    island.onSettings = { stage.sync.settings = $0 }
+    island.onChange = { model.refresh() }
+    model.removeMirrored()
+    try await until { model.facts.mirroredCount == 6 }
+    let gate = DispatchSemaphore(value: 0)
+    stage.store.onWrite.value = { if $0 == 7 { gate.wait() } }
+    model.removeMirrored()
+    try await until { stage.store.writes.value.count == 7 }
+    stage.sync.settings.enabledParts.remove(.mirror)
+    gate.signal()
+    try await until { model.noticeText == Phrase.removalStopped(.en) }
+    #expect(model.notice == .removing && model.facts.removedCount == nil && stage.copies.count == 4)
+}
+
+/// The removal of copies without an origin does not pause the sync: it has to go on by itself.
+@MainActor
+@Test func theSyncGoesOnAfterARemoval() async throws {
+    let stage = try Stage(delays: .init(first: 0, settle: 0.02, echo: 60, between: 0.3, patience: 5))
+    defer { stage.end() }
+    stage.store.add("old", to: "work", in: 90) { $0.notes = "[calmirror:p2c:0123456789abcdef]" }
+    try await stage.start()
+    try await until { stage.sync.lastReport == SyncReport(strays: 1) }
+    #expect(stage.copies.count == 1)
+    let island = IslandModel(services: services(stage), settings: paired()), model = SettingsModel(island: island)
+    island.onChange = { model.refresh() }
+    model.refresh()
+    #expect(model.strays == 1)
+    model.removeStrays()
+    try await until { model.notice == .removed }
+    #expect(stage.copies.isEmpty)
+    stage.store.add("a", to: "personal", in: 60)
+    try await until { stage.copies.count == 1 }
+}
+
+/// The journal is a file without titles, for the owner only. When it is gone nothing is deleted.
+@MainActor
+@Test func theJournalIsKeptInAFile() async throws {
+    let stage = try Stage()
+    defer { stage.end() }
+    stage.store.add("Secret talk", to: "work", in: 60)
+    stage.store.add("Other", to: "work", in: 120)
+    try await stage.start()
+    try await until { stage.sync.lastReport == SyncReport(added: 2) }
+    let file = stage.folder.appendingPathComponent("mirrors.v1.json"), text = try String(contentsOf: file, encoding: .utf8)
+    #expect(!text.contains("Secret") && text.contains("c2p:"))
+    #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
+    #expect(!JournalFile(url: file).load().isEmpty)
+    for broken in [Data("{".utf8), nil] {
+        if let broken { try broken.write(to: file) } else { try FileManager.default.removeItem(at: file) }
+        #expect(JournalFile(url: file).load().isEmpty)
+    }
+    stage.store.inner.edit(in: "work") { $0.removeAll { $0.title == "Other" } }
+    stage.sync.syncNow(dryRun: false)
+    try await until { stage.sync.lastReport == SyncReport(strays: 1) }
+    #expect(stage.copies.count == 2)
+}
+
+@MainActor
+@Test func aServerWithoutMarksIsExplained() async throws {
+    let stage = try Stage()
+    defer { stage.end() }
+    stage.store.add("a", to: "personal", in: 60)
+    try await stage.start()
+    try await until { stage.sync.lastReport == SyncReport(added: 1) }
+    stage.store.inner.edit(in: "work") { for index in $0.indices { $0[index].notes = nil } }
+    for _ in 0..<3 {
+        stage.sync.syncNow(dryRun: false)
+        try await until { stage.sync.state == .failed(Formatters(.en).marksLost(1)) }
+    }
+    #expect(stage.store.writes.value == ["create"])
+}
+
+/// An account that is being set up again: a question, and the click counts only for what was on the screen.
+@MainActor
+@Test func aCalendarThatIsSuddenlyEmptyAsks() async throws {
+    let stage = try Stage()
+    defer { stage.end() }
+    for index in 0..<3 { stage.store.add("c\(index)", to: "work", in: Double(index + 1) * 60) }
+    try await stage.start()
+    try await until { stage.sync.lastReport == SyncReport(added: 3) }
+    stage.store.inner.edit(in: "work") { $0.removeAll() }
+    stage.sync.syncNow(dryRun: false)
+    try await until { stage.sync.state == .blocked(SyncReport(removed: 3), because: .sourcesGone) }
+    try await stage.wait()
+    #expect(stage.copies.count == 3)
+    stage.sync.allowBlocked()
+    try await until { stage.sync.lastReport == SyncReport(removed: 3) }
+    #expect(stage.copies.isEmpty)
+}
+
+/// Blocks at work keep their name when the language changes after the sync has been switched on.
+@MainActor
+@Test func theTakeoverKeepsTheNameOfTheBlocks() async throws {
+    let stage = try Stage(isOurs: false)
+    defer { stage.end() }
+    stage.store.add("a", to: "personal", in: 60)
+    try await stage.start()
+    let island = IslandModel(services: services(stage), settings: paired()), model = SettingsModel(island: island)
+    island.onSettings = { stage.sync.settings = $0 }
+    island.onChange = { model.refresh() }
+    model.takeOverSync()
+    // Too early: nothing has been seen, nothing is kept.
+    #expect(!island.settings.keepsBlockTitle)
+    try await until { model.facts.dryRun != nil }
+    model.takeOverSync()
+    #expect(island.settings.keepsBlockTitle)
+    try await until { stage.sync.lastReport == SyncReport(added: 1) }
+    model.setLanguage(.ru)
+    #expect(island.settings.blockTitle == "Busy" && island.settings.language == .ru)
+    stage.sync.syncNow(dryRun: false)
+    try await until { stage.sync.lastReport?.isEmpty == true }
+    #expect(stage.store.writes.value == ["create"])
+}
+
 // MARK: - The settings of CalMirror
 
 @MainActor
@@ -313,5 +469,5 @@ private func services(_ stage: Stage) -> Services {
     #expect(ServiceMemory(home: real, defaults: ours).migrated(paired(), domain: domain) == nil)
     var settings = NotchCore.Settings()
     Migration.calMirror(["blockTitle": "Away"], isRussian: true, into: &settings)
-    #expect(settings.blockName == "Away" && settings.personalCalendarID.isEmpty)
+    #expect(settings.keepsBlockTitle && settings.blockName == "Away" && settings.personalCalendarID.isEmpty)
 }

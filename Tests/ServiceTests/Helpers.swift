@@ -80,14 +80,14 @@ final class SpyStore: CalendarStore, @unchecked Sendable {
         return try inner.create(draft, in: calendarID)
     }
 
-    func update(id: String, with draft: EventDraft) throws {
+    func update(id: String, with draft: EventDraft, expecting: MirrorReference) throws {
         write("update")
-        try inner.update(id: id, with: draft)
+        try inner.update(id: id, with: draft, expecting: expecting)
     }
 
-    func delete(id: String) throws {
+    func delete(id: String, expecting: MirrorReference) throws {
         write("delete")
-        try inner.delete(id: id)
+        try inner.delete(id: id, expecting: expecting)
     }
 }
 

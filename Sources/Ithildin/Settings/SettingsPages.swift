@@ -309,21 +309,16 @@ struct SyncPage: View {
 
     var body: some View {
         let lang = model.lang, settings = model.settings, facts = model.facts
-        let isAble = facts.hasSync && facts.syncTakeover == nil
+        let isOn = settings.enabledParts.contains(.mirror), isAble = facts.hasSync && isOn && facts.syncTakeover == nil
         PageTitle(title: .calendarSync, note: .syncNote, lang: lang)
         if let takeover = facts.syncTakeover {
             VStack(alignment: .leading, spacing: 0) {
-                TakeoverRow(takeover: takeover, lang: lang, isSure: model.isSureOfTakeover) { model.takeOverSync() }
+                TakeoverRow(takeover: takeover, lang: lang, isSure: model.isSureOfTakeover) { model.takeOverSync() }.disabled(!isOn)
                 if model.notice == .askTakeover { NoticeLine(text: model.noticeText) }
             }
             .padding(.bottom, 14)
         }
-        if case .blocked(let plan) = facts.syncState {
-            Rows {
-                Row(texts(plan), note: Phrase.largePassNote(lang)) { TextButton(Phrase.allowOnce(lang)) { model.allowBlockedSync() } }
-            }
-            .padding(.bottom, 14)
-        }
+        questions(isAble: isAble)
         Rows {
             SwitchRow(Phrase.keepCalendarsInSync(lang), isOn: settings.enabledParts.contains(.mirror)) { model.set(.mirror, isOn: $0) }
             SwitchRow(Phrase.pause(lang), isOn: settings.isSyncPaused) { isOn in model.change { $0.isSyncPaused = isOn } }
@@ -349,7 +344,30 @@ struct SyncPage: View {
         NoticeLine(text: facts.hasSync ? model.notice == .askTakeover ? nil : model.syncNoticeText : Phrase.partNotReady(lang))
     }
 
-    private func texts(_ plan: SyncReport) -> String { model.texts.largePass(added: plan.added, changed: plan.changed, removed: plan.removed) }
+    /// What waits for a click.
+    @ViewBuilder private func questions(isAble: Bool) -> some View {
+        let lang = model.lang
+        if case .blocked(let plan, let reason) = model.facts.syncState {
+            let title = model.texts.largePass(added: plan.added, changed: plan.changed, removed: plan.removed)
+            let note: Phrase = switch reason {
+            case .large: .largePassNote
+            case .sourcesGone: .sourcesGoneNote
+            case .copiesGone: .copiesGoneNote
+            }
+            Rows {
+                Row(title, note: note(lang)) { TextButton(Phrase.allowOnce(lang)) { model.allowBlockedSync() }.disabled(!isAble) }
+            }
+            .padding(.bottom, 14)
+        }
+        if model.strays > 0 {
+            Rows {
+                Row(model.texts.strays(model.strays), note: Phrase.straysNote(lang)) {
+                    TextButton(Phrase.removeStrays(lang)) { model.removeStrays() }.disabled(!isAble)
+                }
+            }
+            .padding(.bottom, 14)
+        }
+    }
 
     private var rules: some View {
         let lang = model.lang, settings = model.settings

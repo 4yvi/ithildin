@@ -315,9 +315,13 @@ extension DemoWorld: SyncProviding {
     func countMirrored() {}
     func allowBlocked() {}
 
-    func removeAllMirrors() {
+    func removeStrays() -> Bool { false }
+    var removedCount: Int? { mirroredCount == 0 ? 14 : nil }
+
+    func removeAllMirrors() -> Bool {
         mirroredCount = 0
         onChange()
+        return true
     }
 
     func takeOverSync() {

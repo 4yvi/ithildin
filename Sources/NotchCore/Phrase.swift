@@ -41,6 +41,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case redo, cut, copy, paste, selectAll, untitled
     case hooksUnreadable, hooksChanged, resetNote, calendarUnavailable
     case largePassNote, allowOnce, syncIsOff, syncIsOffNote, turnOn, turnOnConfirm, chooseBothCalendars
+    case sourcesGoneNote, copiesGoneNote, straysNote, removeStrays, copiesChanged, removalStopped
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -334,5 +335,11 @@ public enum Phrase: String, CaseIterable, Sendable {
     turnOn|Turn on|Включить
     turnOnConfirm|Yes, turn on|Да, включить
     chooseBothCalendars|Choose both calendars first.|Сначала выбери оба календаря.
+    sourcesGoneNote|Most events of the other calendar have disappeared. Is it complete?|В другом календаре пропало большинство событий. Он загружен целиком?
+    copiesGoneNote|Copies made before are gone or have lost their marks. Look into the calendar first.|Созданные раньше копии исчезли или потеряли метки. Сначала загляни в календарь.
+    straysNote|Left by CalMirror, or copied by you. Anything you have made of them is deleted too.|Остались от CalMirror или скопированы тобой. Если ты их переделал, удалятся и они.
+    removeStrays|Remove them|Удалить их
+    copiesChanged|There are more copies now than were counted, nothing was removed. Look again.|Копий стало больше, чем было показано, ничего не удалено. Посмотри ещё раз.
+    removalStopped|The removal was interrupted, some copies are still there.|Удаление прервано, часть копий осталась.
     """
 }

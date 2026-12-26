@@ -98,7 +98,7 @@ final class SettingsModel {
         var country: String?
         var recorderTakeover, syncTakeover: Takeover?
         var dryRun: SyncReport?
-        var mirroredCount: Int?
+        var mirroredCount: Int?, removedCount: Int?
         var syncState = SyncState.notConfigured
         var syncProblem: String?
         var lastSync: SyncReport?
@@ -107,7 +107,7 @@ final class SettingsModel {
 
     /// The answer to a button, under the buttons of the page. Any other click takes it away.
     enum Notice: Equatable {
-        case dryRun, askRemoval, removed, askTakeover, synced
+        case dryRun, askRemoval, removing, removed, askTakeover, synced
         case hooks(backup: String?)
         case failed(String)
     }
@@ -166,7 +166,9 @@ final class SettingsModel {
         // How far it has come is only for the notch.
         if case .running = new.syncState { new.syncState = .running(done: 0, total: 0) }
         new.otherCountryProgram = services.country.otherProgram
+        new.removedCount = services.sync.removedCount
         if new != facts { facts = new }
+        if notice == .removing && facts.removedCount != nil { notice = .removed }
     }
 
     private static let recentLimit = 5
@@ -352,10 +354,24 @@ final class SettingsModel {
         // Not before it is known how many they are.
         if facts.mirroredCount == nil { return }
         // Or the next pass would bring them back.
+        let wasPaused = settings.isSyncPaused
         change { $0.isSyncPaused = true }
-        services.sync.removeAllMirrors()
-        notice = .removed
+        if services.sync.removeAllMirrors() {
+            notice = .removing
+            refresh()
+        } else {
+            change { $0.isSyncPaused = wasPaused }
+        }
     }
+
+    func removeStrays() {
+        makeRoom()
+        if services.sync.removeStrays() { notice = .removing }
+        refresh()
+    }
+
+    /// Copies without an origin, from the latest look at the calendars.
+    var strays: Int { (facts.dryRun ?? facts.lastSync)?.strays ?? 0 }
 
     func allowBlockedSync() {
         makeRoom()
@@ -370,6 +386,13 @@ final class SettingsModel {
         if isSureOfTakeover {
             services.sync.takeOverSync()
             notice = nil
+            // From now on there are blocks at work, and they keep their name.
+            if services.sync.syncTakeover == nil {
+                change {
+                    $0.blockTitle = $0.blockName
+                    $0.keepsBlockTitle = true
+                }
+            }
         } else {
             services.sync.syncNow(dryRun: true)
             notice = .askTakeover
@@ -417,8 +440,9 @@ final class SettingsModel {
         case .dryRun, .askTakeover:
             facts.dryRun.map { texts.dryRun(added: $0.added, changed: $0.changed, removed: $0.removed) } ?? whyNoSync
         case .synced: facts.syncState == .idle ? facts.lastSync.map(synced) : whyNoSync
-        case .removed where facts.mirroredCount == 0: Phrase.mirroredEventsRemoved(lang)
-        case .askRemoval, .removed: facts.mirroredCount.map(texts.removal) ?? whyNoSync
+        case .removing: facts.syncProblem
+        case .removed: Phrase.mirroredEventsRemoved(lang)
+        case .askRemoval: facts.mirroredCount.map(texts.removal) ?? whyNoSync
         case .hooks where facts.isDemo: Phrase.demoNothingWritten(lang)
         case .hooks(let backup): backup.map { Phrase.backupAt(lang) + " " + $0 }
         case .failed(let message): message

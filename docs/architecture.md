@@ -62,7 +62,11 @@ app → helper   <text>         what the helper prints for Claude Code
 
 ## Calendar and sync
 
-One service reads events through EventKit and sets a single timer for the next moment that matters. Mirrored events carry a marker at the end of their notes, in the form CalMirror used: `[calmirror:…]`. The marker tells a mirror from a real event, links it to its source, and only events with it are ever changed or deleted. A pass that would add and change, or delete, more than 25 events waits for a click.
+One service reads events through EventKit and sets a single timer for the next moment that matters. Mirrored events carry a marker at the end of their notes, in the form CalMirror used: `[calmirror:…]`. The marker tells a mirror from a real event, links it to its source, and only events with it are ever changed or deleted.
+
+The mark alone proves nothing, because people copy events together with their notes. A copy counts as a mirror only at the time of its source, without people and without repeating. `mirrors.v1.json` in the folder of the app is a journal of the mirrors we have made or found next to their events: mark, calendar, identifiers and start, no titles. A mirror whose source is gone is deleted only when the journal knows it. Others are counted as "without an original" and wait for a click. Without a journal nothing is deleted. Before every write the event is read anew and checked once more (`MirrorCheck`).
+
+A pass waits for a click when it would add and change, or delete, more than 25 events, when the source calendar is suddenly empty or has lost more than 5 events and more than half of what is ahead, and when copies made before have disappeared. It stops with an error when the server takes the marks out of the copies.
 
 ## Recorder
 

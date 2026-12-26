@@ -15,6 +15,7 @@ public enum Migration {
         settings.skipsFree = flag("skipFree", true)
         settings.isSyncPaused = flag("paused", false)
         settings.blockTitle = text("blockTitle").isEmpty ? Phrase.busy(isRussian ? .ru : .en) : text("blockTitle")
+        settings.keepsBlockTitle = true
         settings.excludedWords = text("excludeKeywords")
     }
 }

@@ -6,9 +6,9 @@ import SyncCore
 /// The Calendar app keeps Google and Exchange in step with their servers already, so neither passwords nor keys are needed.
 final class EventKitStore: CalendarStore, @unchecked Sendable {
     enum Problem: LocalizedError {
-        case noEvent, noCalendar
+        case noCalendar
 
-        var errorDescription: String? { self == .noEvent ? "The event is gone" : "The calendar is not available" }
+        var errorDescription: String? { "The calendar is not available" }
     }
 
     let queue = DispatchQueue(label: "ithildin.calendars", qos: .utility)
@@ -82,16 +82,19 @@ final class EventKitStore: CalendarStore, @unchecked Sendable {
     /// The keys go into the marks of the mirrors: they have to be made exactly as CalMirror makes them.
     func events(in calendarID: String, from: Date, to: Date) throws -> [CalendarEvent] {
         let predicate = store.predicateForEvents(withStart: from, end: to, calendars: [try calendar(calendarID)])
-        return store.events(matching: predicate).map { event in
-            let identifier: String = event.eventIdentifier ?? event.calendarItemIdentifier, start: Date = event.startDate
-            let me = event.attendees?.first { $0.isCurrentUser }
-            return CalendarEvent(
-                id: identifier, key: "\(identifier)@\(Int(start.timeIntervalSince1970))", title: event.title ?? "",
-                start: start, end: event.endDate, isAllDay: event.isAllDay, location: event.location, notes: event.notes,
-                url: event.url, isBusy: event.availability != .free, isDeclined: me?.participantStatus == .declined,
-                isCancelled: event.status == .canceled, attendees: event.attendees?.count
-            )
-        }
+        return store.events(matching: predicate).map(Self.plain)
+    }
+
+    private static func plain(_ event: EKEvent) -> CalendarEvent {
+        let identifier: String = event.eventIdentifier ?? event.calendarItemIdentifier, start: Date = event.startDate
+        let me = event.attendees?.first { $0.isCurrentUser }
+        return CalendarEvent(
+            id: identifier, key: "\(identifier)@\(Int(start.timeIntervalSince1970))", title: event.title ?? "",
+            start: start, end: event.endDate, isAllDay: event.isAllDay, location: event.location, notes: event.notes,
+            url: event.url, isBusy: event.availability != .free, isDeclined: me?.participantStatus == .declined,
+            isCancelled: event.status == .canceled, attendees: event.attendees?.count,
+            isRecurring: event.hasRecurrenceRules || event.isDetached
+        )
     }
 
     // MARK: - Writing
@@ -104,14 +107,22 @@ final class EventKitStore: CalendarStore, @unchecked Sendable {
         return event.eventIdentifier ?? event.calendarItemIdentifier
     }
 
-    func update(id: String, with draft: EventDraft) throws {
-        guard let event = store.event(withIdentifier: id) else { throw Problem.noEvent }
+    /// The event as it is now, if it still is the copy that was planned to be written to.
+    private func mirror(_ id: String, _ expected: MirrorReference) throws -> EKEvent {
+        // `refresh` is false for an event that has been deleted meanwhile.
+        guard let event = store.event(withIdentifier: id), event.refresh() else { throw NotOurs(.gone) }
+        try MirrorCheck.check(Self.plain(event), in: event.calendar?.calendarIdentifier, is: expected)
+        return event
+    }
+
+    func update(id: String, with draft: EventDraft, expecting: MirrorReference) throws {
+        let event = try mirror(id, expecting)
         apply(draft, to: event)
         try store.save(event, span: .thisEvent, commit: true)
     }
 
-    func delete(id: String) throws {
-        guard let event = store.event(withIdentifier: id) else { return }
+    func delete(id: String, expecting: MirrorReference) throws {
+        let event = try mirror(id, expecting)
         try store.remove(event, span: .thisEvent, commit: true)
     }
 

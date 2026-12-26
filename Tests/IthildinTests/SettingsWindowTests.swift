@@ -127,7 +127,8 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
             }
         }
     }
-    let all = Set(NotchCore.Settings.CodingKeys.allCases.map(\.rawValue))
+    // This one is set by the takeover of the sync.
+    let all = Set(NotchCore.Settings.CodingKeys.allCases.map(\.rawValue)).subtracting(["blockset"])
     #expect(changed == all, "nothing changes \(all.subtracting(changed).sorted())")
 }
 
@@ -241,7 +242,12 @@ private final class Waiting: SyncProviding {
     var pressed: [String] = []
     func syncNow(dryRun: Bool) { pressed.append(dryRun ? "dry run" : "sync") }
     func countMirrored() {}
-    func removeAllMirrors() {}
+    var removedCount: Int?
+    func removeAllMirrors() -> Bool { false }
+    func removeStrays() -> Bool {
+        pressed.append("strays")
+        return true
+    }
     func allowBlocked() { pressed.append("allow") }
     func takeOverSync() { pressed.append("take over") }
 }
@@ -263,6 +269,24 @@ private final class Neighbour: CountryProviding {
     #expect(says("The sync wants to add 30, remove 2"))
     try bench.press(Phrase.allowOnce(.en))
     #expect(waiting.pressed == ["allow"])
+    waiting.lastReport = SyncReport(strays: 3)
+    waiting.onChange()
+    bench.settle()
+    #expect(says("3 mirrored events without an original"))
+    try bench.press(Phrase.removeStrays(.en))
+    #expect(waiting.pressed == ["allow", "strays"])
+
+    // The part is off: the buttons that write are, too.
+    bench.island.settings.enabledParts.remove(.mirror)
+    bench.model.refresh()
+    bench.settle()
+    let writing = [Phrase.allowOnce, .removeStrays, .syncNow, .removeMirrored].map { $0(.en) }
+    for label in writing {
+        #expect(try #require(bench.controls.first { $0.label == label }, "\(label)").element.isAccessibilityEnabled?() == false, "\(label)")
+    }
+    bench.island.settings.enabledParts.insert(.mirror)
+    waiting.lastReport = nil
+    waiting.pressed = ["allow"]
 
     // The part is new here. The second click counts only when the dry run is there.
     waiting.state = .standby(reason: "")

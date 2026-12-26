@@ -79,7 +79,9 @@ extension NoServices: SyncProviding {
     var workName: String { "" }
     func syncNow(dryRun: Bool) {}
     func countMirrored() {}
-    func removeAllMirrors() {}
+    func removeAllMirrors() -> Bool { false }
+    func removeStrays() -> Bool { false }
+    var removedCount: Int? { nil }
     func allowBlocked() {}
     var syncTakeover: Takeover? { nil }
     func takeOverSync() {}

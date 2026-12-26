@@ -24,11 +24,13 @@ public struct CalendarEvent: Equatable, Sendable {
     public var isCancelled: Bool
     /// Only to be shown. It is never copied.
     public var attendees: Int?
+    /// It repeats, or is one changed occurrence of what repeats.
+    public var isRecurring: Bool
 
     public init(id: String, key: String, title: String, start: Date, end: Date,
                 isAllDay: Bool = false, location: String? = nil, notes: String? = nil,
                 url: URL? = nil, isBusy: Bool = true, isDeclined: Bool = false,
-                isCancelled: Bool = false, attendees: Int? = nil) {
+                isCancelled: Bool = false, attendees: Int? = nil, isRecurring: Bool = false) {
         self.id = id
         self.key = key
         self.title = title
@@ -42,6 +44,7 @@ public struct CalendarEvent: Equatable, Sendable {
         self.isDeclined = isDeclined
         self.isCancelled = isCancelled
         self.attendees = attendees
+        self.isRecurring = isRecurring
     }
 
     /// A copy made by the sync, not an event of its own.
@@ -76,8 +79,9 @@ public struct EventDraft: Equatable, Sendable {
 public protocol EventStoring {
     func events(in calendarID: String, from: Date, to: Date) throws -> [CalendarEvent]
     func create(_ draft: EventDraft, in calendarID: String) throws -> String
-    func update(id: String, with draft: EventDraft) throws
-    func delete(id: String) throws
+    /// Both read the event anew and throw `NotOurs` when `MirrorCheck` does not find the expected copy.
+    func update(id: String, with draft: EventDraft, expecting: MirrorReference) throws
+    func delete(id: String, expecting: MirrorReference) throws
 }
 
 public struct SyncSettings: Equatable, Sendable {
@@ -95,6 +99,8 @@ public struct SyncSettings: Equatable, Sendable {
     public var maxDeletesPerRun = 25
     /// The same for what it creates and updates.
     public var maxChangesPerRun = 25
+    /// So many events may disappear ahead at once, even when they are most of the calendar.
+    public var usualLosses = 5
 
     public init() {}
 }
@@ -104,8 +110,18 @@ public struct DirectionReport: Equatable, Sendable {
     public var updated = 0
     public var deleted = 0
     public var skipped = 0
+    /// Copies nobody can tell the origin of. They are deleted by `removeStrays` only.
+    public var strays = 0
     public init() {}
     public var changes: Int { created + updated + deleted }
+
+    /// What the calendar has refused has not been done after all.
+    mutating func take(back refused: DirectionReport) {
+        created -= refused.created
+        updated -= refused.updated
+        deleted -= refused.deleted
+        skipped += refused.changes
+    }
 }
 
 /// What one run has done, or would do.
@@ -116,11 +132,16 @@ public struct PassReport: Equatable, Sendable {
     public init() {}
     public var changes: Int { personalToCorp.changes + corpToPersonal.changes }
 
+    subscript(direction: Direction) -> DirectionReport {
+        get { direction == .personalToCorp ? personalToCorp : corpToPersonal }
+        set { if direction == .personalToCorp { personalToCorp = newValue } else { corpToPersonal = newValue } }
+    }
+
     /// Both directions together.
     public var total: SyncReport {
         SyncReport(
             added: personalToCorp.created + corpToPersonal.created, changed: personalToCorp.updated + corpToPersonal.updated,
-            removed: personalToCorp.deleted + corpToPersonal.deleted
+            removed: personalToCorp.deleted + corpToPersonal.deleted, strays: personalToCorp.strays + corpToPersonal.strays
         )
     }
 }
@@ -129,5 +150,7 @@ public enum SyncError: Error, Equatable {
     case notConfigured
     case sameCalendar
     /// Nothing has been written. The owner has to agree to these numbers first.
-    case tooMuch(SyncReport)
+    case tooMuch(SyncReport, because: HoldReason = .large)
+    /// The copies of the last run are there, but without their marks: another run would only make more of them.
+    case marksLost(Int)
 }

@@ -101,7 +101,11 @@ protocol SyncProviding: Provider {
     var workName: String { get }
     func syncNow(dryRun: Bool)
     func countMirrored()
-    func removeAllMirrors()
+    /// False when it cannot begin. The end is told by `removedCount` or `problem`.
+    func removeAllMirrors() -> Bool
+    /// Removes the copies without an origin the last report has counted.
+    func removeStrays() -> Bool
+    var removedCount: Int? { get }
     /// Agrees to what `SyncState.blocked` tells.
     func allowBlocked()
     /// Nil once it is done, or when there is nothing to take over.

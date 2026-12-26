@@ -128,6 +128,18 @@ public struct Formatters: Equatable, Sendable {
         return pick("The sync wants to ", "Синхронизация хочет ") + parts.joined(separator: ", ")
     }
 
+    public func marksLost(_ count: Int) -> String {
+        pick(
+            "The calendar server removes the marks from the copies (\(count)). The sync has stopped, or it would make them again and again.",
+            "Сервер календаря стирает метки у копий (\(count)). Синхронизация остановлена, иначе копии множились бы."
+        )
+    }
+
+    /// Marked copies whose events are not known.
+    public func strays(_ count: Int) -> String {
+        pick("\(count) mirrored event\(count == 1 ? "" : "s") without an original", "Копий без исходного события: \(count)")
+    }
+
     public func alsoShown(by app: String) -> String {
         pick("\(app) is running and shows the country too. It does no harm, you can quit it.", "\(app) запущен и тоже показывает страну. Это не мешает, его можно закрыть.")
     }

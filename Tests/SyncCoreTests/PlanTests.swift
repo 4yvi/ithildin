@@ -2,17 +2,18 @@ import Foundation
 import Testing
 @testable import SyncCore
 
-private let all = SyncReport(added: 10_000, changed: 10_000, removed: 10_000)
+private let all = SyncEngine.Consent(SyncReport(added: 10_000, changed: 10_000, removed: 10_000), repeats: true)
 
 /// 300 pairs of calendars, three runs each with changes in between. The engine of CalMirror 0.1.0 has written exactly the
-/// same 11441 things in the same order: this number is the digest of its own log.
+/// same 9815 things in the same order: this number is the digest of its own log.
 @Test func writesWhatCalMirrorWrote() throws {
     var digests: [String] = [], writes = 0
     for number in 0..<300 {
         var calendars = RandomCalendars(number)
         let engine = SyncEngine(store: calendars.store)
+        var journal = Journal()
         for _ in 0..<3 {
-            _ = try engine.run(personalID: "personal", corpID: "corp", settings: calendars.settings, now: RandomCalendars.now, allowed: all)
+            _ = try engine.run(personalID: "personal", corpID: "corp", settings: calendars.settings, journal: &journal, now: RandomCalendars.now, consent: all)
             calendars.live()
         }
         writes += calendars.store.log.count
@@ -20,8 +21,8 @@ private let all = SyncReport(added: 10_000, changed: 10_000, removed: 10_000)
     }
     var total: UInt64 = 0xcbf2_9ce4_8422_2325
     for byte in digests.joined(separator: " ").utf8 { total = (total ^ UInt64(byte)) &* 0x100_0000_01b3 }
-    #expect(digests[0] == "ec7f40b14356b024" && digests[1] == "677e34ca6d15dbe1")
-    #expect(writes == 11441 && String(total, radix: 16) == "e748ec3d7cdf22b1")
+    #expect(digests[0] == "3a5266f85fcc1a8f" && digests[1] == "a951e22c1e6caca9")
+    #expect(writes == 9815 && String(total, radix: 16) == "67dae4fdc9b4940e")
 }
 
 /// The calendars as CalMirror has left them, marks and all.
@@ -36,8 +37,14 @@ private let all = SyncReport(added: 10_000, changed: 10_000, removed: 10_000)
     store.add(CalendarEvent(
         id: "m2", key: "m2@1800090000", title: "Plan", start: later, end: end, notes: "agenda\r\n\r\n[calmirror:c2p:8d453cea4d1e2e6d]\r\n"
     ), to: "personal")
-    let report = try SyncEngine(store: store).run(personalID: "personal", corpID: "corp", settings: SyncSettings(), now: RandomCalendars.now)
-    #expect(report.changes == 0 && store.log.isEmpty)
+    // With an empty journal, as at the takeover, and again with the one that comes out of it.
+    var journal = Journal()
+    for _ in 0..<2 {
+        let report = try SyncEngine(store: store).run(
+            personalID: "personal", corpID: "corp", settings: SyncSettings(), journal: &journal, now: RandomCalendars.now
+        )
+        #expect(report.total == SyncReport() && report.personalToCorp.skipped == 0 && store.log.isEmpty && !journal.isEmpty)
+    }
 }
 
 /// Wherever a run breaks off, the next one ends with the same calendars, and nothing is there twice.
@@ -49,25 +56,29 @@ private let all = SyncReport(added: 10_000, changed: 10_000, removed: 10_000)
     }
     for number in 0..<20 {
         let whole = RandomCalendars(number), now = RandomCalendars.now
-        func run(_ store: InMemoryStore, beforeWrite: () throws -> Void = {}) throws -> PassReport {
+        func run(_ store: InMemoryStore, _ journal: inout Journal, beforeWrite: () throws -> Void = {}) throws -> PassReport {
             try SyncEngine(store: store).run(
-                personalID: "personal", corpID: "corp", settings: whole.settings, now: now, allowed: all, beforeWrite: beforeWrite
+                personalID: "personal", corpID: "corp", settings: whole.settings, journal: &journal, now: now, consent: all, beforeWrite: beforeWrite
             )
         }
-        let writes = try run(whole.store).changes
+        var clean = Journal()
+        let writes = try run(whole.store, &clean).changes
         for stop in 0..<writes {
             // The calendar itself fails, or somebody says stop.
             let failing = RandomCalendars(number), stopped = RandomCalendars(number)
+            var journals = [Journal(), Journal()]
             failing.store.writesLeft = stop
-            #expect(throws: InMemoryStore.Broken.self) { try run(failing.store) }
+            #expect(throws: InMemoryStore.Broken.self) { try run(failing.store, &journals[0]) }
             failing.store.writesLeft = .max
             #expect(throws: CancellationError.self) {
-                try run(stopped.store) { if stopped.store.log.count == stop { throw CancellationError() } }
+                try run(stopped.store, &journals[1]) { if stopped.store.log.count == stop { throw CancellationError() } }
             }
-            for store in [failing.store, stopped.store] {
+            // The app itself may have been killed, then its journal is the old one.
+            for (store, journal) in [(failing.store, journals[0]), (stopped.store, stop % 2 == 0 ? Journal() : journals[1])] {
+                var journal = journal
                 #expect(store.log.count == stop)
-                #expect(try run(store).changes == writes - stop && contents(store) == contents(whole.store))
-                #expect(try run(store).changes == 0)
+                #expect(try run(store, &journal).changes == writes - stop && contents(store) == contents(whole.store))
+                #expect(try run(store, &journal).changes == 0)
             }
         }
     }
@@ -80,13 +91,20 @@ private let all = SyncReport(added: 10_000, changed: 10_000, removed: 10_000)
         id: secret, key: secret, title: secret, start: start, end: start.addingTimeInterval(3600), location: secret, notes: secret,
         url: URL(string: "https://\(secret).example"), attendees: 3
     ), to: "personal")
-    func run() throws { _ = try SyncEngine(store: store).run(personalID: "personal", corpID: "corp", settings: SyncSettings(), now: RandomCalendars.now) }
+    var journal = Journal()
+    func run() throws {
+        _ = try SyncEngine(store: store).run(
+            personalID: "personal", corpID: "corp", settings: SyncSettings(), journal: &journal, now: RandomCalendars.now
+        )
+    }
     try run()
     let copy = try #require(store.events["corp"]?.first)
     #expect(copy.title == "Busy" && copy.start == start && copy.isBusy)
     #expect(copy.location == nil && copy.url == nil && copy.attendees == nil)
     #expect(copy.notes?.wholeMatch(of: /\[calmirror:p2c:[0-9a-f]{16}\]/) != nil)
     #expect(!store.log.joined().contains(secret))
+    // Nor is it written down on this Mac.
+    #expect(try !String(decoding: JSONEncoder().encode(journal), as: UTF8.self).contains(secret))
     // Somebody has written into the copy: it is cleaned again.
     store.modify(id: copy.id) { $0.location = "Clinic" }
     try run()
@@ -98,33 +116,27 @@ private let all = SyncReport(added: 10_000, changed: 10_000, removed: 10_000)
 
 /// More than 25 at once only with a click, and only as many as were on the screen.
 @Test func manyChangesNeedAnAnswer() throws {
-    let store = InMemoryStore(), engine = SyncEngine(store: store)
-    func add(_ index: Int) {
-        let start = RandomCalendars.now.addingTimeInterval(Double(index + 1) * 3600)
-        store.add(CalendarEvent(id: "p\(index)", key: "p\(index)", title: "A", start: start, end: start.addingTimeInterval(900)), to: "personal")
-    }
-    func run(dryRun: Bool = false, allowed: SyncReport = SyncReport(), settings: SyncSettings = SyncSettings()) throws -> SyncReport {
-        try engine.run(personalID: "personal", corpID: "corp", settings: settings, now: RandomCalendars.now, dryRun: dryRun, allowed: allowed).total
-    }
-    for index in 0..<26 { add(index) }
+    let desk = Desk()
+    for index in 0..<26 { desk.add("p\(index)", hours: Double(index + 1)) }
     let plan = SyncReport(added: 26)
-    #expect(try run(dryRun: true) == plan)
-    #expect(throws: SyncError.tooMuch(plan)) { try run() }
-    add(26)
-    #expect(throws: SyncError.tooMuch(SyncReport(added: 27))) { try run(allowed: plan) }
-    #expect(store.log.isEmpty)
-    #expect(try run(allowed: SyncReport(added: 27)).added == 27)
+    #expect(try desk.run(dryRun: true) == plan)
+    #expect(throws: SyncError.tooMuch(plan)) { try desk.run() }
+    desk.add("p26", hours: 27)
+    #expect(throws: SyncError.tooMuch(SyncReport(added: 27))) { try desk.run(plan) }
+    #expect(desk.store.log.isEmpty && desk.journal.isEmpty)
+    #expect(try desk.run(SyncReport(added: 27)).added == 27)
 
-    var renamed = SyncSettings()
-    renamed.blockTitle = "Taken"
-    #expect(throws: SyncError.tooMuch(SyncReport(changed: 27))) { try run(settings: renamed) }
-    store.remove(id: "p0")
-    store.remove(id: "p1")
-    #expect(try run().removed == 2)
+    desk.settings.blockTitle = "Taken"
+    #expect(throws: SyncError.tooMuch(SyncReport(changed: 27))) { try desk.run() }
+    desk.settings.blockTitle = "Busy"
+    desk.store.remove(id: "p0")
+    desk.store.remove(id: "p1")
+    #expect(try desk.run().removed == 2)
     // Exactly 25 are still usual.
-    #expect(try run(settings: renamed).changed == 25)
-    #expect(throws: SyncError.tooMuch(SyncReport(removed: 25))) {
-        try engine.removeAllMirrors(personalID: "personal", corpID: "corp", settings: renamed, now: RandomCalendars.now, limit: 24)
-    }
-    #expect(try engine.countMirrors(personalID: "personal", corpID: "corp", settings: renamed, now: RandomCalendars.now) == 25)
+    desk.settings.blockTitle = "Taken"
+    #expect(try desk.run().changed == 25)
+    #expect(throws: SyncError.tooMuch(SyncReport(removed: 25))) { try desk.removeAll(limit: 24) }
+    #expect(try desk.removeAll(limit: 25) == 25 && desk.copies.isEmpty)
+    // Removed by hand they may come back without a question.
+    #expect(try desk.run().added == 25)
 }
