@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let reader = ReaderWindowController(
             model: ReaderModel(island: model), defaults: options.command == .run && !home.isOverridden ? .standard : nil, dock: dock
         )
+        live?.sounds.onRecording = { [weak settings] in settings?.model.board.stop() }
         settings.model.hasNotch = { NSScreen.screens.contains { NotchMetrics($0) != nil } }
         settings.model.tab = options.effectTab
         settings.model.search = options.search

@@ -59,6 +59,7 @@ final class LiveServices {
         self.sounds = sounds
         recorder.beforeRecording = { [weak sounds] in await sounds?.beforeRecording() }
         recorder.meetings = calendar
+        sounds.onTurn = { [weak self] in self?.lookForSounds() }
         calendar.recording = { [weak recorder] in recorder?.running }
         calendar.call = { [weak recorder] in recorder?.call }
         recorder.onCall = { [weak calendar] in calendar?.callsChanged() }

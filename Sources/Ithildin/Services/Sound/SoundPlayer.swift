@@ -6,6 +6,7 @@ protocol SoundPlaying: AnyObject, Sendable {
     /// Takes the place of what is being heard. `level` goes from 0 to 1. `limit`: it fades away before that many seconds
     /// are over. `done` comes once on any thread when it is over, or at once when nothing can be heard.
     func play(_ pick: SoundPick, level: Double, limit: Double?, done: @escaping @Sendable () -> Void)
+    /// Also what has been asked for and has not begun yet does not begin any more.
     func stop()
 }
 
@@ -29,6 +30,9 @@ final class SoundPlayer: SoundPlaying, @unchecked Sendable {
     private struct Fading: @unchecked Sendable { let player: AVAudioPlayer }
 
     private let queue = DispatchQueue(label: "ithildin.sounds", qos: .userInitiated)
+    private let lock = NSLock()
+    /// The last wish. An earlier one that has not begun yet is not wanted any more. Under the lock.
+    private var wish = 0
     // Only on the queue.
     private var files: [SoundPick: Data] = [:]
     private var player: AVAudioPlayer?
@@ -36,12 +40,13 @@ final class SoundPlayer: SoundPlaying, @unchecked Sendable {
     private var done: (@Sendable () -> Void)?
 
     func play(_ pick: SoundPick, level: Double, limit: Double?, done: @escaping @Sendable () -> Void) {
+        let wish = newWish()
         queue.async { [self] in
             end()
-            // Without a device for the sound there is nothing to say about it.
-            guard let player = try? AVAudioPlayer(data: file(pick)) else { return done() }
+            // Without a device for the sound there is nothing to say about it. Waking it up is what may take long.
+            guard isWanted(wish), let player = try? AVAudioPlayer(data: file(pick)) else { return done() }
             player.volume = Float(level)
-            guard player.play() else { return done() }
+            guard player.prepareToPlay(), isWanted(wish), player.play() else { return done() }
             (self.player, self.done) = (player, done)
             let number = number
             if let limit, limit < player.duration {
@@ -52,7 +57,19 @@ final class SoundPlayer: SoundPlaying, @unchecked Sendable {
         }
     }
 
-    func stop() { queue.async { [self] in end() } }
+    func stop() {
+        _ = newWish()
+        queue.async { [self] in end() }
+    }
+
+    private func newWish() -> Int {
+        lock.withLock {
+            wish += 1
+            return wish
+        }
+    }
+
+    private func isWanted(_ one: Int) -> Bool { lock.withLock { one == wish } }
 
     /// Never in the middle of a wave: that would be a click.
     private func end() {

@@ -22,9 +22,16 @@ final class SoundService {
         }
     }
 
+    /// Something has waited for its turn, and it has come: `look` is wanted.
+    var onTurn: () -> Void = {}
+    /// Record has been pressed. Whatever else is being listened to has to end.
+    var onRecording: () -> Void = {}
+
     private let player: any SoundPlaying
     private let now: () -> Double
     private var rules = SoundRules()
+    /// Only while a question waits.
+    private(set) var turn: Timer?
     private var observers: [any NSObjectProtocol] = []
 
     init(player: any SoundPlaying, settings: Settings, now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }) {
@@ -44,21 +51,27 @@ final class SoundService {
     func stop() {
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observers = []
+        turn?.invalidate()
+        turn = nil
         player.stop()
     }
 
     /// The clock of the rules stands still in between, so the time begun before sleep lasts until the Mac is awake again.
-    func sleptOrWoke() { rules.settle(at: now()) }
+    func sleptOrWoke() { rules.sleptOrWoke(at: now()) }
 
     /// Something has changed.
     func look(_ occasions: Set<Occasion>, isOnCall: Bool) {
-        guard let action = rules.news(occasions, isOnCall: isOnCall, settings: settings, at: now()) else { return }
+        let action = rules.news(occasions, isOnCall: isOnCall, settings: settings, at: now())
+        turn?.invalidate()
+        turn = .once(at: rules.nextLook.map { Date().addingTimeInterval(max(0, $0 - now()) + 0.05) }) { [weak self] in self?.onTurn() }
+        guard let action else { return }
         player.play(settings.sounds.pick(action), level: settings.sounds.level)
     }
 
     /// The recording hears nothing of this app from the system, but the microphone hears the loudspeakers. So the sound is
     /// over before the microphone is on. Without a sound there is nothing to wait for.
     func beforeRecording() async {
+        onRecording()
         guard rules.recordingBegins(settings: settings, at: now()) else { return player.stop() }
         let player = player, pick = settings.sounds.pick(.recording), level = settings.sounds.level
         let isOver = await SystemTrack.wait(atMost: Self.longestWait) {
