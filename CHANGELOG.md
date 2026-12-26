@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Changed
+
+- The day in the panel is drawn as **Timeline** unless another look is chosen in the settings.
+
 ## [0.1.5]
 
 ### Changed

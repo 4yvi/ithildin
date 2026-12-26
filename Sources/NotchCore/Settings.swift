@@ -52,7 +52,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var lightsUpWhenDone = true
 
     // Calendar
-    public var calendarStyle = CalendarStyle.list
+    public var calendarStyle = CalendarStyle.tape
     public var showsWork = true
     public var showsPersonal = true
     /// 5, 15 or 30 minutes.

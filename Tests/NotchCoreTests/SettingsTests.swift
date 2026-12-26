@@ -11,12 +11,12 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     var keys = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     // They have a page and tests of their own.
     #expect(keys.removeValue(forKey: "sounds") is [String: Any])
-    // Unlike the mockup, "under", the shade, and "on_mirror", the sync, are off, and "open" is a click.
+    // Unlike the mockup, "under", the shade, and "on_mirror", the sync, are off, "open" is a click, and "cal" is the timeline.
     let expected: [String: Any] = [
         "lang": "en", "open": "click", "hint": "grow", "th": 1, "glow": 70, "zoom": 1, "fs": true, "login": true,
         "fx_all": "rays", "fx_states": [String: Any](),
         "reach": "e", "rnd": false, "speed": 100, "under": false, "on_claude": true, "on_meet": true, "on_cal": true,
-        "on_mirror": false, "on_flag": true, "askopen": true, "quiet": true, "donefx": true, "cal": "list", "job": true,
+        "on_mirror": false, "on_flag": true, "askopen": true, "quiet": true, "donefx": true, "cal": "tape", "job": true,
         "own": true, "warn": 15, "last": true, "offer": true, "askstop": true, "summ": true, "keep": 30, "folder": "",
         "pers": "", "corp": "", "p2c": true, "c2p": true, "allday": true, "free": true, "block": "Busy", "excl": "",
         "blockset": false, "pause": false, "fnote": true, "fcol": true
