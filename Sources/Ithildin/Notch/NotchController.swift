@@ -271,8 +271,8 @@ final class NotchController {
         settings.hidesInFullScreen && tracker.isFullScreen && presentation.mode == .shut && !presentation.isHovering
     }
 
-    /// What stays even there: nobody may be recorded without a sign of it.
-    private static let alwaysSeen: Set<StateID> = [.rec, .stop, .offer]
+    /// What stays even there: nobody may be recorded without a sign of it, and nobody wants to miss a beginning.
+    private static let alwaysSeen: Set<StateID> = [.rec, .stop, .offer, .last, .begun]
     /// What the closed notch shows, the main one first.
     var visibleInBar: [StateID] { isCovered ? visible.filter(isAlwaysSeen) : visible }
     /// The news of a recording that has ended by itself too.
@@ -371,7 +371,7 @@ final class NotchController {
     /// How often the notch has to look at the clock. Nil at rest.
     private var pace: Double? {
         if stage == nil || tracker.isAsleep { return nil }
-        if presentation.mode != .shut || machine.wantsSeconds || !Set(visible).isDisjoint(with: [.rec, .stop, .last]) { return 1 }
+        if presentation.mode != .shut || machine.wantsSeconds || !Set(visible).isDisjoint(with: [.rec, .stop, .last, .begun]) { return 1 }
         return Set(visible).isDisjoint(with: [.soon, .call]) ? nil : 60
     }
 
@@ -465,9 +465,9 @@ final class NotchController {
             stage.clock.isRunning = false
             return
         }
-        let isAlarm = main == .last && settings.keepsLastMinuteLit && !reduceMotion
+        let isAlarm = content(main).repeatsEffect && settings.keepsLastMinuteLit && !reduceMotion
         if isAlarm && queue.wantsAnother(nowMs: nowMs, speed: light.speed) {
-            queue.fire(count: 1, effect: settings.burst(for: .cal), colors: colors(of: .last), nowMs: nowMs)
+            queue.fire(count: 1, effect: settings.burst(for: .cal), colors: colors(of: main), nowMs: nowMs)
         }
         let frame = LightComposer.frame(scene, light, bursts: &queue, nowMs: nowMs, hoverSeed: hoverSeed)
         let target = stage.animator.target, isMoving = stage.animator.isRunning(nowMs: nowMs) || isFading || isAlarm

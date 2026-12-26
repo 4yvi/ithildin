@@ -4,8 +4,17 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- The light of the last minute goes on for three minutes after a meeting has begun. It goes out as soon as you join: with **Join** or the link, with a call or a recording, or with **Already in**. While another call goes on, the beginning is told without the repeating effect.
+- A **Join** button beside a meeting with a link to a call.
+- Links in the panel light up under the pointer.
+
 ### Changed
 
+- The last minute and the beginning of a meeting are seen over full-screen programs too.
+- Joining early ends the light of the last minute.
+- Of two meetings that begin together the notch shows the one with a link.
 - The answer to the pointer comes and goes softly: the light spreads from the middle of the notch and flows back.
 - The rainbow goes on along the edge of the screen.
 - Silk, three threads winding round each other, instead of the crabs on hover.

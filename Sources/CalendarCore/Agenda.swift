@@ -57,7 +57,11 @@ public struct Agenda: Equatable, Sendable {
     /// The one that is on. When there are several, the last to begin.
     public func meeting(at now: Date) -> Meeting? { meetings.last { $0.start <= now && now < $0.end } }
 
-    public func next(after now: Date) -> Meeting? { meetings.first { $0.start > now } }
+    /// When several begin together, the one that can be joined.
+    public func next(after now: Date) -> Meeting? {
+        let ahead = meetings.filter { $0.start > now }
+        return Self.preferred(ahead.filter { $0.start == ahead.first?.start })
+    }
 
     public func approach(now: Date, warnMinutes: Int, hasLastMinute: Bool) -> Approach? {
         guard let start = next(after: now)?.start else { return nil }
@@ -72,12 +76,13 @@ public struct Agenda: Equatable, Sendable {
         meetings.last { $0.id != id && $0.start > since && $0.start <= now && now.timeIntervalSince($0.start) < 60 }
     }
 
-    /// When something here will be different again: a warning, the last minute, a beginning, an end or another day.
+    /// When something here will be different again: a warning, the last minute, a beginning, the end of the news
+    /// about it, an end or another day.
     public func nextMoment(after now: Date, warnMinutes: Int, hasLastMinute: Bool, calendar: Calendar) -> Date? {
         var moments: [Date] = []
         for meeting in meetings {
             moments += [meeting.start.addingTimeInterval(-Double(warnMinutes * 60)), meeting.start, meeting.end]
-            if hasLastMinute { moments.append(meeting.start.addingTimeInterval(-60)) }
+            if hasLastMinute { moments += [meeting.start.addingTimeInterval(-60), meeting.start.addingTimeInterval(Self.newsTime)] }
         }
         if let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) {
             moments.append(calendar.startOfDay(for: tomorrow))

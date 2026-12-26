@@ -7,6 +7,8 @@ import RecorderCore
 @MainActor
 final class RecorderService: RecorderProviding {
     var onChange: () -> Void = {}
+    /// A call or a recording has begun or ended. Comes before `onChange`.
+    var onCall: () -> Void = {}
     /// The settings of the owner. They have to be passed on whenever they change.
     var settings: Settings { didSet { settingsChanged(from: oldValue) } }
     /// Without it a call goes by the name of its program.
@@ -45,6 +47,16 @@ final class RecorderService: RecorderProviding {
         var quietSince: Date?
         /// It has lasted. A voice message or a dictation says nothing about the call that comes after it.
         var isLong = false
+    }
+
+    /// A call from its real beginning on. Nobody leaves it by switching the microphone off.
+    private struct Attended {
+        var app: String
+        var since: Date
+        var meeting: String?
+        var quietSince: Date?
+        /// Nothing is played either. It is still the same call if it speaks again soon.
+        var hasLetGo = false
     }
 
     private static let appName = OtherPrograms.Program.meetingReporter.name
@@ -93,6 +105,7 @@ final class RecorderService: RecorderProviding {
     private var closing: Set<String> = []
     private var callSince: Date?
     private var callMeeting: CurrentMeeting?
+    private var attended: Attended?
     private var offeredAt: Date?
     private var asked: (at: Date, why: StopReason)? {
         // Temporary: goes with CallLog.
@@ -245,7 +258,7 @@ final class RecorderService: RecorderProviding {
         if listens { return world.signals.start() }
         world.signals.stop()
         watch = CallWatch()
-        (callSince, callMeeting, handled) = (nil, nil, nil)
+        (callSince, callMeeting, handled, attended) = (nil, nil, nil, nil)
         scheduleLook()
     }
 
@@ -312,6 +325,7 @@ final class RecorderService: RecorderProviding {
         let now = world.now()
         callSince = now
         callMeeting = meetings?.currentMeeting(at: now)
+        attend(app)
         // Whoever speaks again is not silent, and his call is not over.
         asked = nil
         if var open = recording {
@@ -339,9 +353,20 @@ final class RecorderService: RecorderProviding {
         offeredAt = now
     }
 
+    private func attend(_ app: String) {
+        let now = world.now()
+        if var same = attended, same.app == app, same.quietSince.map({ now.timeIntervalSince($0) < Self.longestPause }) ?? true {
+            (same.quietSince, same.hasLetGo) = (nil, false)
+            attended = same
+        } else {
+            attended = Attended(app: app, since: now, meeting: callMeeting?.id)
+        }
+    }
+
     /// Only a hint: the owner may have muted himself. So it is only a question.
     private func callFellSilent() {
         (callSince, callMeeting, offeredAt) = (nil, nil, nil)
+        attended?.quietSince = world.now()
         if watch.lasted >= Self.shortestCall { handled?.isLong = true }
         // One that still plays something is a call with the microphone switched off, however short it has been.
         let isMuted = watch.app.map { lastSnapshot?.plays($0) == true } ?? false
@@ -354,6 +379,7 @@ final class RecorderService: RecorderProviding {
 
     /// The program neither listens nor plays. Unlike silence this ends the recording, unless the owner says no.
     private func callLetGo(_ app: String) {
+        attended?.hasLetGo = true
         if handled?.isLong == false { handled = nil }
         guard let recording, recording.app == app, !recording.isEndSettled, asked == nil || asked?.why == .silence else { return }
         let now = world.now()
@@ -381,7 +407,7 @@ final class RecorderService: RecorderProviding {
 
     /// It has let go of the sound before, so the end of the recording is on its way or has been settled.
     private func programLeft(_ app: String) {
-        handled = nil
+        (handled, attended) = (nil, nil)
         if current?.caller == app { edit { $0.hasLeft = true } }
     }
 
@@ -532,7 +558,10 @@ final class RecorderService: RecorderProviding {
                 starting = open
                 stopsAtOnce = false
                 (offeredAt, cutOff, problem) = (nil, nil, nil)
-                if app != nil { (callSince, callMeeting) = (callSince ?? now, meeting) }
+                if let app {
+                    (callSince, callMeeting) = (callSince ?? now, meeting)
+                    attend(app)
+                }
                 settle()
             }
             Task { [weak self, open] in
@@ -833,7 +862,14 @@ final class RecorderService: RecorderProviding {
     }
 
     /// The recording that is on, for the calendar.
-    var running: (since: Date, eventID: String?)? { current.map { ($0.manifest.startedAt, $0.manifest.eventID) } }
+    var running: OngoingCall? { current.map { OngoingCall(since: $0.manifest.startedAt, eventID: $0.manifest.eventID) } }
+
+    /// The call that is on, for the calendar too. After a long silence nobody knows.
+    var call: OngoingCall? {
+        guard let attended, !attended.hasLetGo else { return nil }
+        if let quiet = attended.quietSince, world.now().timeIntervalSince(quiet) >= Self.longestPause { return nil }
+        return OngoingCall(since: attended.since, eventID: attended.meeting)
+    }
 
     var eventID: String? { current?.manifest.eventID ?? callMeeting?.id }
     var callName: String? { current?.manifest.appName ?? (watch.isOn ? watch.app.flatMap(CallApps.name) : nil) }
@@ -876,6 +912,7 @@ final class RecorderService: RecorderProviding {
 
     private var depth = 0
     private var lastShown: Shown?
+    private var lastCalls: [OngoingCall?] = [nil, nil]
 
     /// Tells the others once, when everything is in its place, and only if there is something to tell.
     private func change(_ edit: () -> Void) {
@@ -883,6 +920,11 @@ final class RecorderService: RecorderProviding {
         depth += 1
         edit()
         depth -= 1
+        let calls = [running, call]
+        if calls != lastCalls {
+            lastCalls = calls
+            onCall()
+        }
         let now = shown
         if now == lastShown { return }
         lastShown = now

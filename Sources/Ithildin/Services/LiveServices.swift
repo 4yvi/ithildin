@@ -56,6 +56,8 @@ final class LiveServices {
         (self.calendar, self.sync, self.country, self.programs, self.settings) = (calendar, sync, country, programs, settings)
         recorder.meetings = calendar
         calendar.recording = { [weak recorder] in recorder?.running }
+        calendar.call = { [weak recorder] in recorder?.call }
+        recorder.onCall = { [weak calendar] in calendar?.callsChanged() }
         calendar.onStoreChange = { [weak sync] in sync?.calendarsChanged() }
         programs.onChange = { [weak sync, weak country, weak recorder] in
             sync?.programsChanged()

@@ -303,6 +303,30 @@ struct RecorderTests {
 
     // MARK: - Calls
 
+    /// The calendar has to know since when he is in a call. The microphone alone says nothing about that.
+    @Test func aCallKeepsItsBeginning() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        var changes = 0
+        stage.recorder.onCall = { changes += 1 }
+        stage.call()
+        let since = try #require(stage.recorder.call?.since)
+        #expect(changes == 1)
+        // Muted for four minutes, and he speaks again.
+        stage.sound(zoom, seconds: 240)
+        #expect(stage.recorder.call?.since == since)
+        stage.call()
+        #expect(stage.recorder.call?.since == since && changes == 1)
+        try await stage.record()
+        #expect(changes == 2 && stage.recorder.call?.since == since)
+        // Nothing is heard: the call is over. After a minute the program is gone, and what comes is another call.
+        stage.sound(zoom, plays: false, seconds: 5)
+        #expect(stage.recorder.call == nil)
+        stage.sound(nil, seconds: 65)
+        stage.call()
+        #expect(try #require(stage.recorder.call?.since) > since)
+    }
+
     @Test func aCallIsOfferedRecordedAndWrittenDown() async throws {
         let stage = try Stage()
         defer { stage.end() }

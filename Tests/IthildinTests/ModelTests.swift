@@ -427,6 +427,9 @@ private struct Desk {
         #expect(controller.visibleInBar == (isFull ? [.rec] : [.rec, .trans, .work]))
         controller.set([.work, .soon], mode: .shut)
         #expect(controller.visibleInBar == (isFull ? [] : [.soon, .work]))
+        controller.set([.work, .begun, .last], mode: .shut)
+        #expect(controller.visibleInBar == (isFull ? [.last, .begun] : [.last, .begun, .work]))
+        controller.set([.work, .soon], mode: .shut)
         controller.settings.hidesInFullScreen = false
         #expect(controller.visibleInBar == [.soon, .work])
     }

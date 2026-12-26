@@ -12,8 +12,10 @@ private func fixture(_ name: String) throws -> Any {
 
 @Test func statesMatchTheMockup() throws {
     let states = try #require(try fixture("states") as? [String: [String: Any]])
-    #expect(states.count == StateID.allCases.count)
-    for id in StateID.allCases {
+    // The mock-up knows nothing of the first minutes of a meeting.
+    #expect(states.count == StateID.allCases.count - 1 && states["begun"] == nil)
+    #expect(StateID.begun.spec == StateSpec(.cal, 87, .cal, "now", .steady, StateID.last.spec.color, bursts: 1))
+    for id in StateID.allCases where id != .begun {
         let golden = try #require(states[id.rawValue]), spec = id.spec
         #expect(spec.part?.rawValue == golden["part"] as? String, "\(id)")
         #expect(spec.order == golden["order"] as? Int, "\(id)")

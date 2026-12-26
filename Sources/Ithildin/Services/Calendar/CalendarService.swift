@@ -10,8 +10,10 @@ final class CalendarService: CalendarProviding {
     var onChange: () -> Void = {}
     /// The calendars or the access to them have changed, for the sync.
     var onStoreChange: () -> Void = {}
-    /// The recording that is on: since when, and the event it belongs to. Another meeting that begins meanwhile is told about.
-    var recording: () -> (since: Date, eventID: String?)? = { nil }
+    /// The recording that is on. Another meeting that begins meanwhile is told about.
+    var recording: () -> OngoingCall? = { nil }
+    /// The call that is on, recorded or not.
+    var call: () -> OngoingCall? = { nil }
 
     private(set) var access: AccessState
     private(set) var calendars: [CalendarInfo] = []
@@ -36,6 +38,8 @@ final class CalendarService: CalendarProviding {
     private var settling: Timer?
     private var observers: [(center: NotificationCenter, token: any NSObjectProtocol)] = []
     private var toldAbout = Date.distantPast
+    /// The meetings the owner is in, with their beginnings.
+    private var joined: [String: Date] = [:]
     private var isStarted = false
 
     init(store: any CalendarStore, settings: Settings, clock: WallClock = .live) {
@@ -170,19 +174,61 @@ final class CalendarService: CalendarProviding {
         onChange()
     }
 
+    private var calls: [OngoingCall] { [recording(), call()].compactMap { $0 } }
+
+    /// The setting is for all the time around a beginning.
+    private var beginning: Beginning? {
+        settings.keepsLastMinuteLit ? agenda.beginning(now: clock.now(), joined: Set(joined.keys), calls: calls) : nil
+    }
+
+    /// Another meeting that has begun during the recording. With the light around a beginning that tells about it.
+    private var another: Meeting? {
+        guard !settings.keepsLastMinuteLit, let recording = recording() else { return nil }
+        let other = agenda.begun(after: recording.since, now: clock.now(), except: recording.eventID)
+        return other.flatMap { $0.start > toldAbout ? $0 : nil }
+    }
+
     var states: [StateID: Date] {
         let now = clock.now(), agenda = agenda
         var states: [StateID: Date] = [:]
-        switch agenda.approach(now: now, warnMinutes: settings.warnMinutes, hasLastMinute: settings.keepsLastMinuteLit) {
+        let hasLastMinute = settings.keepsLastMinuteLit && !agenda.isNextJoined(now: now, joined: Set(joined.keys), calls: calls)
+        switch agenda.approach(now: now, warnMinutes: settings.warnMinutes, hasLastMinute: hasLastMinute) {
         case .soon(let since): states[.soon] = since
         case .lastMinute(let since): states[.last] = since
         case nil: break
         }
-        if let recording = recording(), let other = agenda.begun(after: recording.since, now: now, except: recording.eventID),
-           other.start > toldAbout {
-            states[.also] = other.start
-        }
+        states[.begun] = beginning?.meeting.start
+        states[.also] = another?.start
         return states
+    }
+
+    // MARK: - Who is where
+
+    private func join(_ meetings: [Meeting]) {
+        let now = clock.now()
+        joined = joined.filter { now.timeIntervalSince($0.value) < Agenda.newsTime }
+        for meeting in meetings { joined[meeting.id] = meeting.start }
+        onChange()
+    }
+
+    /// A call or a recording has begun or ended.
+    func callsChanged() { join(agenda.joined(by: calls, now: clock.now())) }
+
+    func linkOpened(_ address: String) { join(agenda.joinable(at: address, now: clock.now())) }
+
+    func alreadyHere(_ id: String) { join(agenda.meetings.filter { $0.id == id }) }
+
+    func news(of state: StateID) -> CalendarNews? {
+        let beginning = state == .begun ? beginning : nil
+        let meeting: Meeting? = switch state {
+        case .soon, .last: agenda.next(after: clock.now())
+        case .begun: beginning?.meeting
+        case .also: another
+        default: nil
+        }
+        return meeting.flatMap { meeting in
+            Agenda([meeting]).events(on: meeting.start, calendar: clock.calendar()).first.map { CalendarNews(event: $0, isCalm: beginning?.isCalm ?? false) }
+        }
     }
 
     /// "Another one started" has been on the notch for long enough.

@@ -102,7 +102,7 @@ final class DemoWorld {
     private var midnight: Date { Date(timeIntervalSince1970: 1_798_156_800) }
 
     /// The moment the scene begins at.
-    private var opening: Date { midnight.addingTimeInterval(Double(scene.minute * 60)) }
+    private var opening: Date { midnight.addingTimeInterval(Double(scene.minute * 60 + (scene.states.contains(.begun) ? 24 : 0))) }
 
     var now: Date { opening.addingTimeInterval(scene.isFrozen ? 0 : Date().timeIntervalSince(begun)) }
 
@@ -177,13 +177,9 @@ final class DemoWorld {
 
 extension DemoWorld: StateProviding {
     func secondPassed() {
-        guard active.contains(.last), !scene.isFrozen else { return }
-        let time = DayTime(now, calendar: calendar)
-        // The meeting has begun.
-        guard let index = Self.today.firstIndex(where: { $0.start == time.minute }) else { return }
-        if active.contains(.rec) { return step(from: .last, to: .also) }
-        meeting = index
-        step(from: .last, to: Self.today[index].link == nil ? nil : .offer)
+        if scene.isFrozen { return }
+        if active.contains(.last), Self.today.contains(where: { $0.start == minute }) { step(from: .last, to: .begun) }
+        if active.contains(.begun), begunIndex == nil { step(from: .begun, to: nil) }
     }
 
     func open(_ link: URL) {}
@@ -253,6 +249,25 @@ extension DemoWorld: ClaudeProviding {
 }
 
 extension DemoWorld: CalendarProviding {
+    /// The meeting of the last three minutes.
+    private var begunIndex: Int? { Self.today.lastIndex { $0.start <= minute && minute < $0.start + 3 } }
+
+    func news(of state: StateID) -> CalendarNews? {
+        let events = events(dayOffset: 0)
+        guard state == .begun, let begunIndex, events.indices.contains(begunIndex) else { return nil }
+        return CalendarNews(event: events[begunIndex], isCalm: active.contains(.rec) || active.contains(.call))
+    }
+
+    /// Whoever joins is in a call, and that may be recorded.
+    func linkOpened(_ address: String) {
+        guard active.contains(.begun), let begunIndex, address.hasSuffix(Self.today[begunIndex].link ?? " ") else { return }
+        if active.contains(.rec) { return step(from: .begun, to: nil) }
+        meeting = begunIndex
+        step(from: .begun, to: .offer)
+    }
+
+    func alreadyHere(_ id: String) { step(from: .begun, to: nil) }
+
     func requestAccess() {
         access = .granted
         onChange()

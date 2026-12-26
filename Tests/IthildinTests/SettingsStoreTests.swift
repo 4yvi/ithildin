@@ -100,7 +100,7 @@ private func home(_ url: URL) -> HomeFolder {
 @MainActor
 @Test func theRealDayGoesOnBehindATrial() {
     var scene = DemoWorld.Scene()
-    // A minute before the end of the last minute the meeting is offered to be recorded.
+    // The last minute is over at once.
     (scene.states, scene.minute) = ([.last], 750)
     let world = DemoWorld(scene), model = IslandModel(services: world.services)
     model.servicesChanged()
@@ -109,7 +109,7 @@ private func home(_ url: URL) -> HomeFolder {
     model.invite(DemoWorld(DemoWorld.Scene()).services)
     #expect(shown == [.idle] && model.guest != nil)
     model.secondPassed()
-    #expect(world.active == [.offer] && shown == [.offer] && model.guest == nil)
+    #expect(world.active == [.begun] && shown == [.begun] && model.guest == nil)
 }
 
 @Test func readsArgumentsOfTheSettings() throws {

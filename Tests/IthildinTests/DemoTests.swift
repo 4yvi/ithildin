@@ -190,3 +190,24 @@ func calendarsScrollBothWays(style: CalendarStyle) {
     scene.hasHooks = false
     #expect(model(scene).0.builder.panel(presentation, visible: [], dayOffset: 0, selected: nil).hasSessions)
 }
+
+/// The meeting has begun: a blue way in, and a grey word that he is there.
+@MainActor
+@Test func aBeginningHasTwoWaysOut() {
+    func scene(_ states: [StateID], _ minute: Int) -> (IslandModel, DemoWorld) {
+        var scene = DemoWorld.Scene()
+        (scene.states, scene.minute, scene.isFrozen) = (states, minute, true)
+        return model(scene)
+    }
+    let (island, world) = scene([.begun], 750), content = island.builder.content(of: .begun)
+    #expect(content.text == "0:24" && content.repeatsEffect && content.link == "https://zoom.example/architecture")
+    #expect(content.buttons.map(\.action) == [.openLink("https://zoom.example/architecture"), .alreadyHere("1")])
+    island.perform(.openLink("https://zoom.example/architecture"))
+    #expect(world.active == [.offer])
+
+    // No link, and another meeting is being recorded.
+    let gym = scene([.begun, .rec], 1140), calm = gym.0.builder.content(of: .begun)
+    #expect(calm.buttons.map(\.action) == [.alreadyHere("4")] && !calm.repeatsEffect)
+    gym.0.perform(.alreadyHere("4"))
+    #expect(gym.1.active == [.rec])
+}

@@ -167,7 +167,9 @@ public struct NotchMachine: Sendable {
             }
         }
         if let news = active.first, !before.contains(news), let part = news.spec.part, settings.enabledParts.contains(part),
-           news.spec.bursts > 0, news != .done || settings.lightsUpWhenDone {
+           news.spec.bursts > 0, news != .done || settings.lightsUpWhenDone,
+           // He has joined in the last minute: that is no news.
+           news != .soon || !before.contains(.last) {
             effects.append(.fire(count: main == news ? news.spec.bursts : 1, news))
         }
         return effects
