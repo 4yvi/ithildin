@@ -4,6 +4,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.1.3]
+
 ### Added
 
 - Short sounds for ten actions: Claude asks or is done, an error, a meeting comes closer, a call can be recorded, a recording begins, a summary is ready, the country has changed. On by default, switched off all at once or one by one.
