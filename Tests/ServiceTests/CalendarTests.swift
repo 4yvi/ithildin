@@ -198,13 +198,16 @@ private func service(_ store: SpyStore, _ hands: Hands, _ settings: NotchCore.Se
     #expect(states.active == [.soon] && active(5.5) == [.idle])
     // The same address, but not the same meeting.
     #expect(active(30.5) == [.begun])
-    call = OngoingCall(since: hands.time.value, eventID: nil)
-    calendar.callsChanged()
-    #expect(states.active == [.idle])
-    // He has been there, though the call is over.
-    call = nil
-    calendar.callsChanged()
-    #expect(states.active == [.idle])
+    // A voice message, then a call. Only that one is remembered.
+    for (seconds, after) in [(12.0, StateID.begun), (30, .idle)] {
+        call = OngoingCall(since: hands.time.value, eventID: nil)
+        calendar.callsChanged()
+        #expect(states.active == [.idle])
+        hands.time.value += seconds
+        call = nil
+        calendar.callsChanged()
+        #expect(states.active == [after])
+    }
 
     let id = try #require({ _ = active(61); return calendar.news(of: .begun)?.event.id }())
     #expect(states.active == [.begun])

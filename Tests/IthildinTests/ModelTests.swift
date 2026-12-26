@@ -98,6 +98,16 @@ private final class Spy: StateProviding, ClaudeProviding, CalendarProviding {
     #expect(model.builder.content(of: .soon).buttons.map(\.action) == [.openLink(url.absoluteString)])
 }
 
+/// Without a word from the service about which meeting has begun nobody is put into another one.
+@MainActor
+@Test func aBeginningIsNotGuessed() throws {
+    let spy = Spy(), model = spy.model
+    try spy.setTime(10, 1, 0)
+    spy.days = [0: [DayEvent(id: "1", title: "Demo", start: 570, end: 640, source: .work)]]
+    let content = model.builder.content(of: .begun)
+    #expect(content.buttons.isEmpty && content.detail.isEmpty && content.text == nil && !content.repeatsEffect)
+}
+
 /// Another session is news, other words of the same one are not.
 @MainActor
 @Test func anotherQuestionIsNews() {

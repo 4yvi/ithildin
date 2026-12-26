@@ -48,7 +48,7 @@ extension Agenda {
         }
     }
 
-    /// Those a call has been begun in since they are on. That counts for good, even when the call ends.
+    /// Those that were on already when one of these has begun.
     public func joined(by calls: [OngoingCall], now: Date) -> [Meeting] {
         meetings.filter { meeting in Self.hasJustBegun(meeting, now: now) && calls.contains { $0.since >= meeting.start } }
     }

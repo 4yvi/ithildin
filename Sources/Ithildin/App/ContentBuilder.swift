@@ -153,7 +153,7 @@ struct ContentBuilder {
         var content = StateContent()
         // The service knows which one it has meant.
         let news = services.calendar.news(of: id)
-        let event = news.map { named($0.event) } ?? ([.also, .begun].contains(id) ? day.another ?? day.current ?? day.next : next(after: day))
+        let event = news.map { named($0.event) } ?? guess(id, day)
         switch id {
         case .soon:
             guard let event else {
@@ -169,7 +169,7 @@ struct ContentBuilder {
             (content.isBold, content.repeatsEffect) = (true, true)
             content.title = texts.meeting(in: seconds)
         case .begun:
-            content.text = texts.elapsed(event.map { -seconds(until: $0) } ?? 0)
+            content.text = event.map { texts.elapsed(-seconds(until: $0)) }
             (content.isBold, content.repeatsEffect) = (true, news?.isCalm == false)
             content.title = Phrase.meetingHasBegun(lang)
         default:
@@ -184,6 +184,15 @@ struct ContentBuilder {
         content.buttons = join(event)
         if id == .begun, let event { content.buttons.append(StateButton(Phrase.alreadyHere(lang), .alreadyHere(event.id))) }
         return content
+    }
+
+    /// What the day alone tells. Not for a beginning: the owner would say that he is in another meeting.
+    private func guess(_ id: StateID, _ day: DaySchedule) -> DayEvent? {
+        switch id {
+        case .begun: nil
+        case .also: day.another ?? day.current ?? day.next
+        default: next(after: day)
+        }
     }
 
     /// Whole ones, by the real moment when it is known.

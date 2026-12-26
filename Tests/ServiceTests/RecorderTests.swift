@@ -312,19 +312,30 @@ struct RecorderTests {
         stage.call()
         let since = try #require(stage.recorder.call?.since)
         #expect(changes == 1)
-        // Muted for four minutes, and he speaks again.
-        stage.sound(zoom, seconds: 240)
+        // Muted for ten minutes, but the others are heard, and he speaks again.
+        stage.sound(zoom, seconds: 600)
         #expect(stage.recorder.call?.since == since)
         stage.call()
         #expect(stage.recorder.call?.since == since && changes == 1)
         try await stage.record()
         #expect(changes == 2 && stage.recorder.call?.since == since)
-        // Nothing is heard: the call is over. After a minute the program is gone, and what comes is another call.
+        // Other headphones.
+        stage.sound(zoom, plays: false, seconds: 5)
+        stage.call()
+        #expect(stage.recorder.call?.since == since)
+        // Out of one meeting and into the next one.
+        stage.sound(zoom, plays: false, seconds: 20)
+        #expect(stage.recorder.call == nil)
+        stage.calendar.meeting = CurrentMeeting(id: "b", title: "B")
+        stage.call()
+        let next = try #require(stage.recorder.call)
+        #expect(next.since > since && next.eventID == "b")
+        // After a minute the program is gone, and what comes is another call.
         stage.sound(zoom, plays: false, seconds: 5)
         #expect(stage.recorder.call == nil)
         stage.sound(nil, seconds: 65)
         stage.call()
-        #expect(try #require(stage.recorder.call?.since) > since)
+        #expect(try #require(stage.recorder.call?.since) > next.since)
     }
 
     @Test func aCallIsOfferedRecordedAndWrittenDown() async throws {

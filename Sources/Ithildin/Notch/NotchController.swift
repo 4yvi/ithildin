@@ -447,6 +447,8 @@ final class NotchController {
     private func tick(nowMs: Double) {
         guard let stage else { return }
         let light = light, size = stage.animator.size(nowMs: nowMs), main = visibleInBar.first ?? machine.main, metrics = stage.metrics
+        // Asked once: this is done for every frame.
+        let content = content(main), colors = content.lightColors ?? [main.spec.color]
         var scene = LightScene(
             screenWidth: metrics.screenWidth, islandWidth: size.width, islandHeight: size.height, barHeight: metrics.barHeight
         )
@@ -454,8 +456,8 @@ final class NotchController {
         let isFading = fade(&scene, nowMs: nowMs)
         scene.pointer = pointer
         scene.motion = main.spec.motion
-        scene.progress = content(main).progress ?? 0.5
-        scene.colors = colors(of: main)
+        scene.progress = content.progress ?? 0.5
+        scene.colors = colors
         if main == .idle && scene.isHovering {
             scene.colors = scene.colors.map { $0.mixed(with: Palette.white, scene.hover / max(scene.hover, scene.outline)) }
         }
@@ -465,9 +467,9 @@ final class NotchController {
             stage.clock.isRunning = false
             return
         }
-        let isAlarm = content(main).repeatsEffect && settings.keepsLastMinuteLit && !reduceMotion
+        let isAlarm = content.repeatsEffect && settings.keepsLastMinuteLit && !reduceMotion
         if isAlarm && queue.wantsAnother(nowMs: nowMs, speed: light.speed) {
-            queue.fire(count: 1, effect: settings.burst(for: .cal), colors: colors(of: main), nowMs: nowMs)
+            queue.fire(count: 1, effect: settings.burst(for: .cal), colors: colors, nowMs: nowMs)
         }
         let frame = LightComposer.frame(scene, light, bursts: &queue, nowMs: nowMs, hoverSeed: hoverSeed)
         let target = stage.animator.target, isMoving = stage.animator.isRunning(nowMs: nowMs) || isFading || isAlarm

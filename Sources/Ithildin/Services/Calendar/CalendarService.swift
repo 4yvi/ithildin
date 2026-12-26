@@ -40,6 +40,10 @@ final class CalendarService: CalendarProviding {
     private var toldAbout = Date.distantPast
     /// The meetings the owner is in, with their beginnings.
     private var joined: [String: Date] = [:]
+    /// The call that was on when the recorder has told about one the last time.
+    private var lastCall: OngoingCall?
+    /// Whatever is shorter may have been a voice message.
+    static let shortestCall: TimeInterval = 30
     private var isStarted = false
 
     init(store: any CalendarStore, settings: Settings, clock: WallClock = .live) {
@@ -211,8 +215,13 @@ final class CalendarService: CalendarProviding {
         onChange()
     }
 
-    /// A call or a recording has begun or ended.
-    func callsChanged() { join(agenda.joined(by: calls, now: clock.now())) }
+    /// A call or a recording has begun or ended. While a call is on it speaks for itself, only a long one is remembered.
+    func callsChanged() {
+        let now = clock.now(), call = call()
+        let ended = lastCall.flatMap { $0 != call && now.timeIntervalSince($0.since) >= Self.shortestCall ? $0 : nil }
+        lastCall = call
+        join(agenda.joined(by: [recording(), ended].compactMap { $0 }, now: now))
+    }
 
     func linkOpened(_ address: String) { join(agenda.joinable(at: address, now: clock.now())) }
 

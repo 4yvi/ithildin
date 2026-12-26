@@ -55,8 +55,8 @@ final class RecorderService: RecorderProviding {
         var since: Date
         var meeting: String?
         var quietSince: Date?
-        /// Nothing is played either. It is still the same call if it speaks again soon.
-        var hasLetGo = false
+        /// Nothing is played either since then. It is still the same call if the sound comes back at once.
+        var letGoAt: Date?
     }
 
     private static let appName = OtherPrograms.Program.meetingReporter.name
@@ -73,6 +73,10 @@ final class RecorderService: RecorderProviding {
     private static let pause: TimeInterval = 2
     /// A pause in a call. After a longer one it is a new call.
     static let longestPause: TimeInterval = 300
+    /// Other headphones take less. After more the program has left one call and joined another.
+    static let longestChange: TimeInterval = 8
+    /// How often to look whether a call without a microphone still plays: the system may forget to tell.
+    private static let mutedLook: TimeInterval = 60
     private nonisolated static let rowLimit = 30
     /// An hour takes about 80 MB. The rest of the Mac needs some room too.
     static let spaceToBegin: Int64 = 500_000_000, spaceToGoOn: Int64 = 150_000_000
@@ -106,6 +110,8 @@ final class RecorderService: RecorderProviding {
     private var callSince: Date?
     private var callMeeting: CurrentMeeting?
     private var attended: Attended?
+    /// The sound system has answered the last time.
+    private var isSoundKnown = false
     private var offeredAt: Date?
     private var asked: (at: Date, why: StopReason)? {
         // Temporary: goes with CallLog.
@@ -283,6 +289,7 @@ final class RecorderService: RecorderProviding {
     private func received(_ snapshot: AudioSnapshot?) {
         guard isListening else { return }
         lastSnapshot = snapshot ?? lastSnapshot
+        isSoundKnown = snapshot != nil
         defer { if isChecking { check() } }
         change {
             guard let snapshot else { return }
@@ -309,6 +316,7 @@ final class RecorderService: RecorderProviding {
         var wait: TimeInterval? = watch.deadline.map { $0 > now ? $0.timeIntervalSince(now) + 0.05 : 5 }
         // Our own recording keeps the microphone running, so the device does not tell when the call lets go of it.
         if watch.candidate != nil || current != nil && watch.app != nil { wait = min(wait ?? Self.pause, Self.pause) }
+        if let attended, attended.quietSince != nil, attended.letGoAt == nil { wait = min(wait ?? Self.mutedLook, Self.mutedLook) }
         watchTimer = wait.map { wait in timer(in: wait) { $0.world.signals.look() } }
     }
 
@@ -354,13 +362,18 @@ final class RecorderService: RecorderProviding {
     }
 
     private func attend(_ app: String) {
-        let now = world.now()
-        if var same = attended, same.app == app, same.quietSince.map({ now.timeIntervalSince($0) < Self.longestPause }) ?? true {
-            (same.quietSince, same.hasLetGo) = (nil, false)
-            attended = same
+        soundIsBack()
+        if attended?.app == app {
+            attended?.quietSince = nil
         } else {
-            attended = Attended(app: app, since: now, meeting: callMeeting?.id)
+            attended = Attended(app: app, since: world.now(), meeting: callMeeting?.id)
         }
+    }
+
+    /// After a real pause it is not the call it was.
+    private func soundIsBack() {
+        guard let letGoAt = attended?.letGoAt else { return }
+        if world.now().timeIntervalSince(letGoAt) >= Self.longestChange { attended = nil } else { attended?.letGoAt = nil }
     }
 
     /// Only a hint: the owner may have muted himself. So it is only a question.
@@ -379,7 +392,7 @@ final class RecorderService: RecorderProviding {
 
     /// The program neither listens nor plays. Unlike silence this ends the recording, unless the owner says no.
     private func callLetGo(_ app: String) {
-        attended?.hasLetGo = true
+        attended?.letGoAt = world.now() - CallWatch.endDelay
         if handled?.isLong == false { handled = nil }
         guard let recording, recording.app == app, !recording.isEndSettled, asked == nil || asked?.why == .silence else { return }
         let now = world.now()
@@ -395,6 +408,7 @@ final class RecorderService: RecorderProviding {
 
     /// The headphones were changed, or something else plays in the browser.
     private func callIsBack(_ app: String) {
+        soundIsBack()
         guard let recording, recording.app == app else { return }
         self.recording?.endsSince = nil
         // It was only taken for the end he had answered about.
@@ -864,10 +878,10 @@ final class RecorderService: RecorderProviding {
     /// The recording that is on, for the calendar.
     var running: OngoingCall? { current.map { OngoingCall(since: $0.manifest.startedAt, eventID: $0.manifest.eventID) } }
 
-    /// The call that is on, for the calendar too. After a long silence nobody knows.
+    /// The call that is on, for the calendar too. As long as something is played it goes on, however long he says nothing.
     var call: OngoingCall? {
-        guard let attended, !attended.hasLetGo else { return nil }
-        if let quiet = attended.quietSince, world.now().timeIntervalSince(quiet) >= Self.longestPause { return nil }
+        guard let attended, attended.letGoAt == nil else { return nil }
+        if !isSoundKnown, let quiet = attended.quietSince, world.now().timeIntervalSince(quiet) >= Self.longestPause { return nil }
         return OngoingCall(since: attended.since, eventID: attended.meeting)
     }
 
