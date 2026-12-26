@@ -43,7 +43,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case recordingStopped, recordAgain, recordingCutOff, diskIsFull, diskIsFullStopped, microphoneIsLost, callIsLost
     case callIsOverTitle, stillRecordingTitle, stopsWithoutAnswer
     case nothingIsHeard, transcriptReady, writeSummaryAgain
-    case yesterday, todaySmall, transcribingNow, closeSettings, minimize
+    case yesterday, todaySmall, transcribingNow, closeWindow, minimize
     case zoomWindow, notchAtRest, edit, window, undo
     case redo, cut, copy, paste, selectAll, untitled
     case hooksUnreadable, hooksChanged, resetNote, calendarUnavailable
@@ -52,6 +52,10 @@ public enum Phrase: String, CaseIterable, Sendable {
     case marksLostNote, leaveThem, notShownNote, journalNotSaved, nothingRemoved, nothingToRemove, changedByYou, noOriginal
     case removeInCalendar, removeOne
     case summarizingNow, waitsForItsTurn, failedSmall
+    // The window with the texts of a recording.
+    case copyAll, find, findNext, findPrevious, copySummary, copyTranscript, copied, copyFailed, myVoice, openRecordingFolder, soundDeleted, noSound
+    case openingText, textUnreadable, noSummaryYet, noTranscriptYet, noSummaryThere, noTranscriptThere, transcriptionFailed
+    case recordingIsGone, onlyTheBeginning
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -365,7 +369,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     summarizingNow|writing the summary|пишу конспект
     waitsForItsTurn|waiting its turn|ждёт очереди
     failedSmall|error|ошибка
-    closeSettings|Close|Закрыть
+    closeWindow|Close|Закрыть
     minimize|Minimize|Свернуть в Dock
     zoomWindow|Zoom|Увеличить окно
     notchAtRest|Notch, nothing going on|Вырез, всё спокойно
@@ -399,5 +403,26 @@ public enum Phrase: String, CaseIterable, Sendable {
     removeInCalendar|has people or repeats, remove it in the calendar|есть участники или повтор, удали в календаре
     removeOne|Remove|Удалить
     removalStopped|The removal was interrupted, some copies are still there.|Удаление прервано, часть копий осталась.
+    copyAll|Copy the Whole Text|Скопировать весь текст
+    find|Find|Найти
+    findNext|Find Next|Найти дальше
+    findPrevious|Find Previous|Найти раньше
+    copySummary|Copy summary|Скопировать конспект
+    copyTranscript|Copy transcript|Скопировать расшифровку
+    copied|Copied|Скопировано
+    copyFailed|The file could not be read, nothing was copied|Файл не прочитался, ничего не скопировано
+    myVoice|My voice|Мой голос
+    openRecordingFolder|Open folder|Открыть папку
+    soundDeleted|The sound has been deleted|Звук удалён
+    noSound|There is no sound|Звука нет
+    openingText|Opening…|Открываю…
+    textUnreadable|The file cannot be read. It can be looked at in its folder.|Файл не читается. Его можно посмотреть в папке.
+    noSummaryYet|There is no summary yet|Конспекта ещё нет
+    noTranscriptYet|There is no transcript yet|Расшифровки ещё нет
+    noSummaryThere|This recording has no summary|У этой записи нет конспекта
+    noTranscriptThere|This recording has no transcript|У этой записи нет расшифровки
+    transcriptionFailed|The recording could not be transcribed|Не удалось расшифровать запись
+    recordingIsGone|This recording is no longer in the folder|Этой записи больше нет в папке
+    onlyTheBeginning|This is only the beginning: the file is too long to show. Copying takes all of it.|Показано только начало: файл слишком длинный. Копируется он целиком.
     """
 }

@@ -35,6 +35,8 @@ Each core module depends only on `IthildinKit`, except `NotchCore`, which also u
 - `LightWindow` spans the screen, never changes its size and lets every click through. It holds the shade, the glow, the black shape and the moving light.
 - `IslandWindow` holds the bar and the panel. It takes the keyboard only when the panel was opened by a click, so hovering never takes the focus away.
 
+- `GlassWindow` is the base of the settings (`SettingsWindow`) and of the window with the texts of a recording (`ReaderWindow`). Both may be open together.
+
 `ScreenTracker` finds the screen with a notch. Without one there are no windows.
 
 ## Light
@@ -82,6 +84,12 @@ The microphone and the sound of the Mac are recorded into two files. One of them
 
 Old sound is looked for 20 seconds after the start, a minute after the setting has changed or the work has been taken over, and once a day. It goes only when an earlier look, at least 20 hours before, has found it too old as well (`DueLog`), so that a clock that jumps deletes nothing. Only `me.m4a` and `others.m4a` named by our own manifest in a folder named by a date can go, only with a transcript next to them, and never through a link.
 
+### Reading
+
+`IslandModel.read` opens the one `ReaderWindow`, only after a click. `ReaderModel` asks `RecorderProviding` for facts and texts and knows no files. The recorder reads away from the main thread, only `summary.md` and `transcript.md` in a folder named by a date, and opens neither the folder nor the file through a link. It reads anew when the list of recordings says that there is another file, when the window comes to the front, and never on a clock.
+
+These are the words of other people. `ReadableText` takes out what cannot be seen or turns the direction of the text. `Markdown` knows only what the app writes itself and leaves everything else, links and HTML too, as plain text. The text view detects no links and puts only plain text on the pasteboard. Up to 8 MB are shown; the copy button reads the whole file again and copies the Markdown, not what is on the screen. Sound opens in QuickTime Player and not in the usual program, which is often Music and would add it to its library.
+
 ## Country
 
 A request to `ip-api.com` every 30 seconds and after a change of the network. News is a new country, not a new address. Without a network the last country is kept.
@@ -100,13 +108,13 @@ General shows the permissions as the system has them. Looking never asks, only t
 
 ## Settings and files
 
-Settings are one JSON value under `settings.v1` in the defaults of the app. Reading never fails: a broken value becomes the default one, and unknown keys are kept for the version that wrote them. `ITHILDIN_HOME=<folder>` moves settings, lock, socket, helper, the journal of the sync, models, recordings and the Claude Code settings into that folder, so a debug run stays away from the real ones. There the calendars come from `calendars.json` and the country from `country.json`, the sync makes dry runs only, no model is downloaded and nothing starts at login. The microphone is the real one.
+Settings are one JSON value under `settings.v1` in the defaults of the app. Reading never fails: a broken value becomes the default one, and unknown keys are kept for the version that wrote them. The place of the window with the texts is under `reader.frame`, only in the defaults. `ITHILDIN_HOME=<folder>` moves settings, lock, socket, helper, the journal of the sync, models, recordings and the Claude Code settings into that folder, so a debug run stays away from the real ones. There the calendars come from `calendars.json` and the country from `country.json`, the sync makes dry runs only, no model is downloaded and nothing starts at login. The microphone is the real one.
 
 ## Checking the look
 
 - `--demo` runs the app with an invented day, `--state`, `--mix`, `--mode` and others choose the moment. An unknown option prints the full list.
 - `--snapshot <file.png>` paints the same into a file with the code that paints the screen, without any permission.
-- `scripts/snapshots.sh` makes the whole set: 17 states, 22 combinations, 8 calendars and 8 pages of settings in both languages, 232 pictures in `dist/snapshots`, about 260 MB. `SCALE=1` makes it smaller. `--readme` renews `docs/screenshots`.
+- `scripts/snapshots.sh` makes the whole set: 17 states, 22 combinations, 8 calendars, 8 pages of settings and 5 of the window with the texts in both languages, 242 pictures in `dist/snapshots`, about 260 MB. `SCALE=1` makes it smaller. `--readme` renews `docs/screenshots`.
 - `--bench` and `--bench-work` measure processor time and late frames on the real screen; use a release build.
 
 ## Release

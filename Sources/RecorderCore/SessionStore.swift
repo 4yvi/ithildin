@@ -18,6 +18,13 @@ public struct SessionRow: Equatable, Sendable {
     }
 }
 
+/// What can be read about a recording.
+public enum RecordingText: String, CaseIterable, Sendable {
+    case summary, transcript
+
+    public var file: String { self == .summary ? SessionStore.summaryFile : SessionStore.transcriptFile }
+}
+
 /// The files of the recordings. A folder is one of ours when its name is a date, it is a real folder and it has our
 /// manifest. Links are never followed out of the folder of the recordings. Every function may be called on any thread.
 public enum SessionStore {
@@ -65,6 +72,28 @@ public enum SessionStore {
     }
 
     public static func hasText(_ file: String, in folder: URL) -> Bool { (size(of: file, in: folder) ?? 0) > 0 }
+
+    /// The text of a file, `isWhole` if nothing of it is missing after `limit` bytes. Nil when it cannot be read. Neither the
+    /// folder nor the file may be a link, also when somebody changes them at this very moment.
+    public static func text(_ file: String, in folder: URL, limit: Int) -> (text: String, isWhole: Bool)? {
+        let place = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard place >= 0 else { return nil }
+        defer { close(place) }
+        // A pipe would let us wait for ever.
+        let descriptor = openat(place, file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        guard var data = try? handle.read(upToCount: limit + 1) ?? Data() else { return nil }
+        let isWhole = data.count <= limit
+        if !isWhole {
+            // Up to the last whole line.
+            data = data.prefix(limit)
+            if let end = data.lastIndex(of: 0x0A) { data = data[...end] }
+        }
+        return (String(decoding: data, as: UTF8.self), isWhole)
+    }
 
     public static func info(for folder: URL) -> SessionInfo {
         let manifest = manifest(in: folder)

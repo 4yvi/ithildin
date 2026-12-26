@@ -1,4 +1,5 @@
 import AppKit
+import IthildinKit
 import NotchCore
 
 @MainActor
@@ -9,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: NotchController?
     private var model: IslandModel?
     private var settings: SettingsWindowController?
+    private var reader: ReaderWindowController?
     private var live: LiveServices?
     private var recordingItem: RecordingItem?
 
@@ -30,11 +32,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = NotchController(panel: panel, settings: model.settings)
         let preview = NotchPreview(model: model, panel: panel, controller: controller)
         let settings = SettingsWindowController(model: SettingsModel(island: model, preview: preview))
+        // Only the real window keeps its place between the starts.
+        let reader = ReaderWindowController(
+            model: ReaderModel(island: model), defaults: options.command == .run && !home.isOverridden ? .standard : nil
+        )
         settings.model.hasNotch = { NSScreen.screens.contains { NotchMetrics($0) != nil } }
         settings.model.tab = options.effectTab
         settings.model.search = options.search
-        (self.model, self.controller, self.settings, self.live) = (model, controller, settings, live)
+        (self.model, self.controller, self.settings, self.reader, self.live) = (model, controller, settings, reader, live)
         Self.connect(model, panel, controller)
+        model.onRead = { [weak reader] in reader?.show($0, of: $1) }
         controller.onSettings = { [weak settings] in settings?.show() }
 
         let store = options.keepsSettings(home: home) ? SettingsStore(home: home) : nil
@@ -52,8 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recordingItem = item
         let showItem = { [weak item, weak controller] in item?.update(hasNotch: controller?.hasNotch == true) ?? () }
         controller.onScreen = showItem
-        model.onChange = { [weak settings] in
+        model.onChange = { [weak settings, weak reader] in
             settings?.model.refresh()
+            reader?.refresh()
             showItem()
         }
         NSApp.mainMenu = MainMenu.make(model.settings.language, settings: settings)
@@ -72,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.servicesChanged()
             if let mode = options.mode { controller.send(.present(mode)) }
             if let section = options.section { settings.show(section) }
+            if let text = options.reader, let id = options.recordingID(model) { reader.show(text, of: id) }
         case .run:
             model.servicesChanged()
             live?.start()

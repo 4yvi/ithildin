@@ -4,8 +4,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- A window for the summary and the transcript of a recording, in the style of the settings: search, a button that copies the whole text as Markdown (⇧⌘C), both sides of the call in QuickTime Player, and the folder.
+
 ### Changed
 
+- **Summary**, **Transcript** and **Open** lead to this window instead of the Finder.
 - In the last minute before a meeting the outline shines evenly instead of blinking, only the effect repeats.
 
 ## [0.1.1]

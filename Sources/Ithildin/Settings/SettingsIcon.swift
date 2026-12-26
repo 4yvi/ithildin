@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The thin icons of the settings, drawn in a box of 18 by 18.
 enum SettingsIcon {
-    case gear, notch, spark, calendar, microphone, sync, globe, terminal, progress
+    case gear, notch, spark, calendar, microphone, sync, globe, terminal, progress, sound, folder, copy, tick
 
     fileprivate var path: Path {
         switch self {
@@ -15,6 +15,10 @@ enum SettingsIcon {
         case .globe: Self.globePath
         case .terminal: Self.terminalPath
         case .progress: Self.progressPath
+        case .sound: Self.soundPath
+        case .folder: Self.folderPath
+        case .copy: Self.copyPath
+        case .tick: Self.tickPath
         }
     }
 
@@ -86,6 +90,35 @@ enum SettingsIcon {
         path.addLines([CGPoint(x: 5, y: 7), CGPoint(x: 7.1, y: 9), CGPoint(x: 5, y: 11)])
         path.addLine(9.2, 11.2, 12.8, 11.2)
     }
+
+    private static let soundPath = Path { path in
+        path.addLines([
+            CGPoint(x: 2.4, y: 6.8), CGPoint(x: 5, y: 6.8), CGPoint(x: 8.8, y: 3.6), CGPoint(x: 8.8, y: 14.4), CGPoint(x: 5, y: 11.2),
+            CGPoint(x: 2.4, y: 11.2)
+        ])
+        path.closeSubpath()
+        for radius in [3.2, 6.2] {
+            path.addPath(Path { $0.addArc(center: CGPoint(x: 9.2, y: 9), radius: radius, startAngle: .degrees(-42), endAngle: .degrees(42), clockwise: false) })
+        }
+    }
+
+    private static let folderPath = Path { path in
+        path.move(to: CGPoint(x: 2, y: 5.4))
+        path.addArc(tangent1End: CGPoint(x: 2, y: 3.6), tangent2End: CGPoint(x: 6.6, y: 3.6), radius: 1.6)
+        path.addLine(to: CGPoint(x: 6.6, y: 3.6))
+        path.addLine(to: CGPoint(x: 8.4, y: 5.6))
+        path.addArc(tangent1End: CGPoint(x: 16, y: 5.6), tangent2End: CGPoint(x: 16, y: 14.6), radius: 1.6)
+        path.addArc(tangent1End: CGPoint(x: 16, y: 14.6), tangent2End: CGPoint(x: 2, y: 14.6), radius: 1.6)
+        path.addArc(tangent1End: CGPoint(x: 2, y: 14.6), tangent2End: CGPoint(x: 2, y: 5.4), radius: 1.6)
+        path.closeSubpath()
+    }
+
+    private static let copyPath = Path { path in
+        path.addBox(6.2, 6.2, 9.4, 9.4, radius: 2)
+        path.addLines([CGPoint(x: 3.6, y: 11.6), CGPoint(x: 2.6, y: 10.6), CGPoint(x: 2.6, y: 4.2), CGPoint(x: 4.2, y: 2.6), CGPoint(x: 10.6, y: 2.6), CGPoint(x: 11.6, y: 3.6)])
+    }
+
+    private static let tickPath = Path { $0.addLines([CGPoint(x: 3.4, y: 9.6), CGPoint(x: 7.2, y: 13.2), CGPoint(x: 14.6, y: 5)]) }
 
     private static let progressPath = Path { path in
         var circle = Path()

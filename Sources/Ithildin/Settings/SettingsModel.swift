@@ -340,8 +340,8 @@ final class SettingsModel {
     }
 
     func openFolder() { services.recorder.openFolder() }
-    func openSummary(_ id: String) { services.recorder.openSummary(id) }
-    func openTranscript(_ id: String) { services.recorder.openTranscript(id) }
+    func openSummary(_ id: String) { island.read(.summary, of: id, from: services.recorder) }
+    func openTranscript(_ id: String) { island.read(.transcript, of: id, from: services.recorder) }
 
     /// The real recorder works on the real notch.
     private func makeRoom() {

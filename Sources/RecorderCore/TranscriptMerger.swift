@@ -3,6 +3,9 @@ import Foundation
 public enum Speaker: String, Codable, Sendable {
     case me
     case others
+
+    /// The file with this side of a call.
+    public var track: String { self == .me ? SessionNaming.micTrack : SessionNaming.systemTrack }
 }
 
 public struct TranscriptSegment: Codable, Equatable, Sendable {

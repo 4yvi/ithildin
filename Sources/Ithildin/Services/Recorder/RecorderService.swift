@@ -722,16 +722,53 @@ final class RecorderService: RecorderProviding {
         transcriber.enqueue(folder.appendingPathComponent(id, isDirectory: true), isAsked: true)
     }
 
-    func openSummary(_ id: String) { reveal(id, [SessionStore.summaryFile, SessionStore.transcriptFile]) }
-    func openTranscript(_ id: String) { reveal(id, [SessionStore.transcriptFile, SessionStore.summaryFile]) }
+    func wasOpened(_ id: String) { if id == ready?.name { putSummaryOff() } }
 
-    /// Selects the first of the files that is there. Without any the folder opens: a click always leads somewhere.
-    private func reveal(_ id: String, _ files: [String]) {
-        if id == ready?.name { putSummaryOff() }
-        let session = folder.appendingPathComponent(id, isDirectory: true)
-        guard RetentionPolicy.isSessionFolderName(id), SessionStore.isFolder(session) else { return openFolder() }
-        if let file = files.first(where: { SessionStore.hasText($0, in: session) }) {
-            world.reveal(session.appendingPathComponent(file))
+    /// Nil when the name is none of ours, or a link stands in its place.
+    private nonisolated static func session(_ id: String, in root: URL) -> URL? {
+        let session = root.appendingPathComponent(id, isDirectory: true)
+        return RetentionPolicy.isSessionFolderName(id) && SessionStore.isFolder(session) ? session : nil
+    }
+
+    private nonisolated static func sides(in session: URL) -> Set<Speaker> {
+        Set([Speaker.me, .others].filter { (SessionStore.size(of: $0.track, in: session) ?? 0) >= SessionScanner.minTrackBytes })
+    }
+
+    func facts(of id: String) async -> RecordingFacts? {
+        let root = folder
+        return await Task.detached(priority: .userInitiated) {
+            guard let session = Self.session(id, in: root) else { return nil }
+            return SessionStore.manifest(in: session).map { manifest in
+                RecordingFacts(
+                    title: manifest.eventTitle ?? manifest.appName, startedAt: manifest.startedAt,
+                    minutes: Int(((manifest.duration ?? 0) / 60).rounded()), tracks: Self.sides(in: session),
+                    isSoundDeleted: manifest.audioDeletedAt != nil
+                )
+            }
+        }.value
+    }
+
+    func read(_ text: RecordingText, of id: String, limit: Int) async -> RecordingContent {
+        let root = folder
+        return await Task.detached(priority: .userInitiated) {
+            guard let session = Self.session(id, in: root), SessionStore.hasText(text.file, in: session) else { return .nothing }
+            guard let found = SessionStore.text(text.file, in: session, limit: limit) else { return .unreadable }
+            return .text(ReadableText.clean(found.text), isWhole: found.isWhole)
+        }.value
+    }
+
+    func play(_ side: Speaker, of id: String) -> Bool {
+        guard let session = Self.session(id, in: folder), Self.sides(in: session).contains(side) else { return false }
+        world.play(session.appendingPathComponent(side.track))
+        return true
+    }
+
+    /// Selects the file, or the other one. Without any the folder opens: a click always leads somewhere.
+    func showInFinder(_ id: String, _ text: RecordingText) {
+        guard let session = Self.session(id, in: folder) else { return openFolder() }
+        let files = [text] + RecordingText.allCases.filter { $0 != text }
+        if let there = files.first(where: { SessionStore.hasText($0.file, in: session) }) {
+            world.reveal(session.appendingPathComponent(there.file))
         } else {
             world.open(session)
         }

@@ -176,7 +176,7 @@ extension ContentBuilder {
         )
         switch row.stage {
         case .ready:
-            // Without any file it still leads to the folder.
+            // Without any file the window says so and leads to the folder.
             shown.buttons = (row.hasSummary ? [StateButton(Phrase.summary(lang), .openSummary(row.id))] : []) + [transcript]
         case .transcribing(let progress):
             shown.note = row.hasTranscript ? Phrase.summarizingNow(lang) : Phrase.transcribingNow(lang) + " \(Int((progress * 100).rounded()))%"

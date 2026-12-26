@@ -100,7 +100,9 @@ As the app is ad-hoc signed, macOS may ask again after an update.
 
 Each recording is a folder with `me.m4a` (your microphone), `others.m4a` (everyone else), `transcript.md` and `summary.md`, and two small files of its own, `manifest.json` and `transcription.json`. Sound is deleted 30 days after the meeting, but only once it has a transcript; choose another time or *Always* in Settings. A recording that has become too old loses its sound a day later. Texts stay.
 
-**Start recording** in the panel records a meeting that Ithildin has not noticed. Below it are the last three recordings; **Summary** and **Transcript** show the file in the Finder. The list is hidden during a call.
+**Start recording** in the panel records a meeting that Ithildin has not noticed. Below it are the last three recordings; **Summary** and **Transcript** open a window with both texts. There you can search, copy a whole text as Markdown, listen to either side of the call in QuickTime Player and open the folder. Links in the texts cannot be clicked, and nothing is loaded from the network. The list is hidden during a call.
+
+![The summary of a recording](docs/screenshots/reader.png)
 
 The first transcript needs about 3 GB of models, which are downloaded once: Whisper large-v3-turbo, the Silero voice detector and Qwen3-4B-Instruct. Every model is compared with a known checksum. Models that Meeting Reporter has downloaded are used where they are. The summary is written by a small model: check names, numbers and dates against the transcript.
 
