@@ -22,7 +22,8 @@ final class DockPresence {
     func opened(_ window: NSWindow) -> Bool {
         let isFirst = windows.isEmpty
         if isFirst {
-            setPolicy(.regular)
+            // An active program gets its place later, in `whenReady`.
+            if !NSApp.isActive { setPolicy(.regular) }
             watchOthers()
         }
         windows.removeAll { $0 === window }
@@ -31,15 +32,19 @@ final class DockPresence {
     }
 
     /// Calls when becoming active brings the menu bar along. A program that is active already, as after a start from the
-    /// Finder, would keep the menu of the one before: it has to stop being active first.
+    /// Finder, would keep the menu of the one before. It has to stop being active first, and that works only while it has
+    /// no place in the Dock.
     func whenReady(for window: NSWindow, _ show: @escaping () -> Void) {
-        let show = { [weak self] in if self?.windows.contains(where: { $0 === window }) == true { show() } }
-        guard NSApp.isActive else { return DispatchQueue.main.async { show() } }
-        NSApp.hide(nil)
+        let isOpen = { [weak self] in self?.windows.contains { $0 === window } == true }
+        guard NSApp.isActive else { return DispatchQueue.main.async { if isOpen() { show() } } }
+        giveKeyboardBack()
         Task {
             // A few hundredths of a second. Whatever happens, the window comes.
             for _ in 0..<30 where NSApp.isActive { try? await Task.sleep(for: .milliseconds(10)) }
-            show()
+            guard isOpen() else { return }
+            setPolicy(.regular)
+            try? await Task.sleep(for: .milliseconds(10))
+            if isOpen() { show() }
         }
     }
 
@@ -78,17 +83,19 @@ final class DockPresence {
         if let watch { NSWorkspace.shared.notificationCenter.removeObserver(watch) }
         watch = nil
         // First the keyboard, then the place: without windows the system would leave the keyboard with nobody.
-        if NSApp.isActive {
-            if let previous, !previous.isTerminated {
-                NSApp.yieldActivation(to: previous)
-                previous.activate(from: .current)
-            } else {
-                // The system chooses the next one. The notch cannot be hidden.
-                NSApp.hide(nil)
-            }
-        }
+        if NSApp.isActive { giveKeyboardBack() }
         previous = nil
         setPolicy(.accessory)
+    }
+
+    private func giveKeyboardBack() {
+        if let previous, !previous.isTerminated {
+            NSApp.yieldActivation(to: previous)
+            previous.activate(from: .current)
+        } else {
+            // The system chooses the next one. The notch cannot be hidden.
+            NSApp.hide(nil)
+        }
     }
 
     private func watchOthers() {
@@ -101,6 +108,8 @@ final class DockPresence {
     }
 
     private func rememberOther() {
-        if let front = NSWorkspace.shared.frontmostApplication, front != .current { previous = front }
+        // Without a place in the Dock this one may be in front, but the menu bar still belongs to the one before.
+        let others = [NSWorkspace.shared.frontmostApplication, NSWorkspace.shared.menuBarOwningApplication].compactMap(\.self)
+        if let other = others.first(where: { $0 != .current }) { previous = other }
     }
 }
