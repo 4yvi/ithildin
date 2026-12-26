@@ -73,7 +73,7 @@ private func service(_ store: SpyStore, _ hands: Hands, _ settings: NotchCore.Se
     var services = NoServices.make()
     (services.calendar, services.states) = (calendar, states)
     var seen: [String] = [], starts: [[Int]] = []
-    for _ in 0..<6 {
+    for _ in 0..<7 {
         let builder = ContentBuilder(services: services, settings: calendar.settings), state = states.active[0]
         seen.append("\(Int(hands.time.value.timeIntervalSince(evening) / 60)) \(state) \(state == .idle ? "" : builder.content(of: state).title)")
         if state == .idle { starts.append(calendar.events(dayOffset: 0).map(\.start)) }
@@ -82,7 +82,7 @@ private func service(_ store: SpyStore, _ hands: Hands, _ settings: NotchCore.Se
         // The new day is read again.
         try await Task.sleep(for: .milliseconds(30))
     }
-    #expect(seen == ["0 idle ", "20 soon In 15 min", "30 soon In 5 min", "34 last Meeting in 0:59", "35 idle ", "55 idle "])
+    #expect(seen == ["0 idle ", "20 soon In 15 min", "30 soon In 5 min", "34 last Meeting in 0:59", "35 begun The meeting has begun", "38 idle ", "55 idle "])
     #expect(starts == [[], [5], [5]])
 }
 
@@ -137,8 +137,10 @@ private func service(_ store: SpyStore, _ hands: Hands, _ settings: NotchCore.Se
     let own = try #require(calendar.meeting(at: morning))
     #expect(own.title == "own" && own.end == morning.addingTimeInterval(3600))
     hands.time.value = morning.addingTimeInterval(1800)
-    #expect(states.active == [.idle])
-    calendar.recording = { (morning.addingTimeInterval(-60), own.id) }
+    calendar.recording = { OngoingCall(since: morning.addingTimeInterval(-60), eventID: own.id) }
+    #expect(states.active == [.begun] && calendar.news(of: .begun)?.isCalm == true)
+    // Without the light around a beginning there is only a word about it.
+    calendar.settings.keepsLastMinuteLit = false
     #expect(states.active == [.also])
     calendar.forgetAnother()
     #expect(states.active == [.idle])
@@ -172,4 +174,43 @@ private func service(_ store: SpyStore, _ hands: Hands, _ settings: NotchCore.Se
     store.add("new", to: "work", in: 10)
     for _ in 0..<5 { store.inner.changed() }
     try await until { calendar.states.keys.contains(.soon) }
+}
+
+/// Through the whole beginning: a click before it, a call after it, a call that has ended.
+@MainActor
+@Test func theLightGoesOutWhenTheOwnerHasJoined() async throws {
+    let store = SpyStore(), hands = try Hands(morning)
+    for (id, start) in [("first", 5.0), ("second", 30), ("third", 60)] {
+        store.add(id, to: "work", in: start, from: morning) { $0.notes = "https://zoom.us/j/5" }
+    }
+    let (calendar, states) = service(store, hands)
+    var call: OngoingCall?
+    calendar.call = { call }
+    func active(_ minutes: Double) -> [StateID] {
+        hands.time.value = morning.addingTimeInterval(minutes * 60)
+        return states.active
+    }
+    calendar.reload()
+    try await until { !calendar.calendars.isEmpty }
+
+    #expect(active(4.5) == [.last])
+    calendar.linkOpened("https://zoom.us/j/5")
+    #expect(states.active == [.soon] && active(5.5) == [.idle])
+    // The same address, but not the same meeting.
+    #expect(active(30.5) == [.begun])
+    // A voice message, then a call. Only that one is remembered.
+    for (seconds, after) in [(12.0, StateID.begun), (30, .idle)] {
+        call = OngoingCall(since: hands.time.value, eventID: nil)
+        calendar.callsChanged()
+        #expect(states.active == [.idle])
+        hands.time.value += seconds
+        call = nil
+        calendar.callsChanged()
+        #expect(states.active == [after])
+    }
+
+    let id = try #require({ _ = active(61); return calendar.news(of: .begun)?.event.id }())
+    #expect(states.active == [.begun])
+    calendar.alreadyHere(id)
+    #expect(states.active == [.idle])
 }

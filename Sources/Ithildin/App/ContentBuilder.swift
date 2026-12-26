@@ -21,12 +21,14 @@ struct ContentBuilder {
     func schedule(dayOffset: Int) -> DaySchedule {
         let events = services.calendar.events(dayOffset: dayOffset)
             .filter { $0.source == .work ? settings.showsWork : settings.showsPersonal }
-            .map { event in
-                var event = event
-                if event.title.allSatisfy(\.isWhitespace) { event.title = Phrase.untitled(lang) }
-                return event
-            }
+            .map(named)
         return DaySchedule(events: events, now: dayOffset == 0 ? time.minute : nil, preferred: services.recorder.eventID)
+    }
+
+    private func named(_ event: DayEvent) -> DayEvent {
+        var event = event
+        if event.title.allSatisfy(\.isWhitespace) { event.title = Phrase.untitled(lang) }
+        return event
     }
 
     /// The next meeting. In the last hour of the day it may be one of tomorrow, then it begins after minute 1440.
@@ -149,7 +151,9 @@ struct ContentBuilder {
     private func calendar(_ id: StateID) -> StateContent {
         let day = schedule(dayOffset: 0), time = time
         var content = StateContent()
-        let event = id == .also ? day.another ?? day.current ?? day.next : next(after: day)
+        // The service knows which one it has meant.
+        let news = services.calendar.news(of: id)
+        let event = news.map { named($0.event) } ?? guess(id, day)
         switch id {
         case .soon:
             guard let event else {
@@ -160,10 +164,14 @@ struct ContentBuilder {
             content.text = left < 100 ? texts.minutes(left) : nil
             content.title = texts.startsTitle(in: left)
         case .last:
-            let seconds = event.map { time.seconds(until: $0.start) } ?? 0
+            let seconds = event.map(seconds) ?? 0
             content.text = texts.countdown(seconds)
-            content.isBold = true
+            (content.isBold, content.repeatsEffect) = (true, true)
             content.title = texts.meeting(in: seconds)
+        case .begun:
+            content.text = event.map { texts.elapsed(-seconds(until: $0)) }
+            (content.isBold, content.repeatsEffect) = (true, news?.isCalm == false)
+            content.title = Phrase.meetingHasBegun(lang)
         default:
             content.text = Phrase.inProgress(lang)
             content.title = texts.started(event?.title ?? "")
@@ -174,7 +182,22 @@ struct ContentBuilder {
         content.detail = event?.title ?? ""
         content.link = event?.link?.url.absoluteString
         content.buttons = join(event)
+        if id == .begun, let event { content.buttons.append(StateButton(Phrase.alreadyHere(lang), .alreadyHere(event.id))) }
         return content
+    }
+
+    /// What the day alone tells. Not for a beginning: the owner would say that he is in another meeting.
+    private func guess(_ id: StateID, _ day: DaySchedule) -> DayEvent? {
+        switch id {
+        case .begun: nil
+        case .also: day.another ?? day.current ?? day.next
+        default: next(after: day)
+        }
+    }
+
+    /// Whole ones, by the real moment when it is known.
+    private func seconds(until event: DayEvent) -> Int {
+        event.begins.map { Int($0.timeIntervalSince(services.states.now).rounded(.up)) } ?? time.seconds(until: event.start)
     }
 
     /// A call may be joined with a button, besides its address.

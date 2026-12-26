@@ -34,6 +34,7 @@ public struct DemoMix: Equatable, Sendable {
     /// The most telling moment for a set of states.
     public static func minute(for states: [StateID]) -> Int {
         if let mix = all.first(where: { $0.states == states }) { return mix.minute }
+        if states.contains(.begun) { return states.contains(.rec) || states.contains(.call) ? 795 : 750 }
         if states.contains(.stop) { return 810 }
         if states.contains(.also) { return 796 }
         if states.contains(.rec) || states.contains(.call) { return 767 }

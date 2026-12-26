@@ -14,6 +14,8 @@ public enum StateAction: Hashable, Sendable {
     case openSummary(String), openTranscript(String), transcribe(String), later
     /// An address from an event.
     case openLink(String)
+    /// The owner is in this meeting, however he has got there.
+    case alreadyHere(String)
     case askForCalendarAccess
 }
 
@@ -59,6 +61,8 @@ public struct StateContent: Equatable, Sendable {
     /// The colours of the light, when they are not those of the state.
     public var lightColors: [RGBA]?
     public var progress: Double?
+    /// The effect comes again as soon as it is over.
+    public var repeatsEffect = false
 
     // The panel.
     public var title = ""

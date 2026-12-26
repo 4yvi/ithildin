@@ -10,7 +10,7 @@ public enum Part: String, CaseIterable, Codable, Sendable {
 public enum StateID: String, CaseIterable, Codable, Sendable {
     case idle
     case work, ask, done, err
-    case soon, last
+    case soon, last, begun
     case offer, rec, call, also, stop, trans, ready
     case sync, synced
     case flag
@@ -26,6 +26,7 @@ public enum StateID: String, CaseIterable, Codable, Sendable {
         case .err: .error
         case .soon: .meetingSoon
         case .last: .meetingInAMinute
+        case .begun: .meetingHasBegun
         case .offer: .recordTheMeeting
         case .rec: .recording
         case .call: .meetingNotRecorded
@@ -107,6 +108,7 @@ public struct StateSpec: Equatable, Sendable {
         .err: StateSpec(.claude, 75, .crab, "err", .blink, Palette.red, iconColor: Palette.claude, bursts: 1),
         .soon: StateSpec(.cal, 60, .cal, "", .calm, Palette.blue, bursts: 1),
         .last: StateSpec(.cal, 88, .cal, "", .steady, Palette.blue, bursts: 1),
+        .begun: StateSpec(.cal, 87, .cal, "now", .steady, Palette.blue, bursts: 1),
         .offer: StateSpec(
             .meet, 95, .tel, "", .blink, Palette.red,
             bursts: 1, repeats: 5, opensCard: true, cardSeconds: 30, onTimeout: .call

@@ -26,11 +26,11 @@ public enum Phrase: String, CaseIterable, Sendable {
     case openWhenAsked, askOpenNote, stayQuiet, quietNote, lightUpWhenDone, tryIt, tryAskWhileRecording, tryDone
     case burstRays, burstLine, burstPx, burstLed, burstWave, burstPulse, burstDrops, burstEq, burstSnake, burstBolt
     case burstEcho, burstCrabs, burstAurora, burstSalute, burstMorse, burstCheck, burstComet, burstTide, workSpark
-    case workBreath, workDash, workWave, workDots, workFill, workMeter, workCrabs, workStill, meetingInAMinute
+    case workBreath, workDash, workWave, workDots, workFill, workMeter, workCrabs, workStill, meetingInAMinute, meetingHasBegun
     case hoverMagnet, hoverMeet, hoverDashes, hoverRainbow, hoverSilk
     case hoverSpring, hoverFollow, hoverRipple, hoverGlint, hoverStars, calendarRadio, calendarSound, calendarCity
     case calendarSpace, keepLastMinute, lastMinuteNote, now, inProgress, ended, endedShort, planned, free
-    case nothingPlanned, noMoreMeetings, overlaps, openSummary, dismiss, joinMeeting, syncPaused, syncRunning
+    case nothingPlanned, noMoreMeetings, overlaps, openSummary, dismiss, joinMeeting, alreadyHere, syncPaused, syncRunning
     case syncDone, tapeHint, wholeDay, claudeHasQuestion, claudeNotConnected, noCalendarAccess
     case allowAccess, chooseCalendars, syncStandby, syncBlocked, syncFailed, syncNoAccess, noConnection
     case checkingCountry, openNotch, closeNotch, quit
@@ -270,6 +270,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     workCrabs|Walking crabs|Крабы гуляют
     workStill|Still|Без движения
     meetingInAMinute|Meeting in a minute|Минута до встречи
+    meetingHasBegun|The meeting has begun|Встреча началась
     hoverSpring|Springs|Пружинит
     hoverFollow|Follows the pointer|Свет за мышью
     hoverRipple|Ripples|Круги
@@ -285,7 +286,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     calendarCity|City|Город
     calendarSpace|Space|Космос
     keepLastMinute|Keep the last minute lit|Последняя минута без остановки
-    lastMinuteNote|The light runs until the meeting starts|Анимация идёт, пока встреча не начнётся
+    lastMinuteNote|The light runs until you have joined, for three minutes after the start at most|Анимация идёт, пока ты не вошёл, самое большее три минуты после начала
     now|now|сейчас
     inProgress|now|идёт
     ended|ended|прошла
@@ -298,6 +299,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     openSummary|Open summary|Открыть конспект
     dismiss|Dismiss|Убрать
     joinMeeting|Join|Войти
+    alreadyHere|Already in|Я уже тут
     syncPaused|calendar sync paused|календари на паузе
     syncRunning|syncing calendars|сверяю календари
     syncDone|calendars in sync|календари совпали
