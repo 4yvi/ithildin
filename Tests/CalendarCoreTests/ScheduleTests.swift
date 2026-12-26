@@ -67,6 +67,11 @@ private let events = [event("b", 795, 825), event("a", 750, 810), event("c", 900
     #expect(find(url: "https://wiki.example/page", notes: "https://zoom.us/j/5")?.service == .zoom)
     #expect(find(url: "https://calls.example/room")?.service == .other)
     #expect(find(location: "Gym on Fifth", notes: "see https://wiki.example/page") == nil)
+    #expect(find(notes: "https://telemost.yandex.ru/j/123")?.service == .telemost)
+    #expect(find(location: "https://telemost.yandex.ru/")?.text == "telemost.yandex.ru/")
+    // A server of one's own, and a place that the calendar has cut short.
+    #expect(find(location: "https://meet.example/room/abc", notes: "https://wiki.example <https://meet.example/room/abcdef>")?.text
+        == "meet.example/room/abcdef")
     // Lookalikes and pages that are not calls.
     #expect(find(notes: "https://zoom.us.evil.example/j/1 https://notzoom.us/j/1 https://support.zoom.us/hc/en") == nil)
     #expect(find(url: "ftp://zoom.us/j/1") == nil)

@@ -3,7 +3,7 @@ import Foundation
 /// Where a meeting takes place online.
 public struct MeetingLink: Equatable, Hashable, Sendable {
     public enum Service: String, Sendable {
-        case zoom, meet, teams, other
+        case zoom, meet, teams, telemost, other
     }
 
     public var url: URL
@@ -20,15 +20,18 @@ public struct MeetingLink: Equatable, Hashable, Sendable {
         return text.range(of: "://").map { String(text[$0.upperBound...]) } ?? text
     }
 
-    /// Looks through the address, the place and the notes for a known service. An address of its own counts even when
-    /// the service is not known.
+    /// Looks through the address, the place and the notes for a known service. The address and the place count even when
+    /// the service is not known: every company may have its own. Notes are full of other links.
     public static func find(url: String?, location: String?, notes: String?) -> MeetingLink? {
         for text in [url, location, notes].compactMap({ $0 }) {
             for candidate in addresses(in: text) {
                 if let service = service(of: candidate) { return MeetingLink(url: candidate, service: service) }
             }
         }
-        return url.flatMap { addresses(in: $0).first }.map { MeetingLink(url: $0, service: .other) }
+        guard let found = [url, location].compactMap({ $0.flatMap { addresses(in: $0).first } }).first else { return nil }
+        // Calendars cut a long place short, and the notes often have the whole address.
+        let whole = notes.map(addresses)?.first { $0.absoluteString.hasPrefix(found.absoluteString) }
+        return MeetingLink(url: whole ?? found, service: .other)
     }
 
     private static func addresses(in text: String) -> [URL] {
@@ -48,6 +51,7 @@ public struct MeetingLink: Equatable, Hashable, Sendable {
         if host == "meet.google.com" { return path.count > 1 ? .meet : nil }
         if host == "teams.microsoft.com" { return path.hasPrefix("/l/meetup-join") || path.hasPrefix("/meet/") ? .teams : nil }
         if host == "teams.live.com" { return path.hasPrefix("/meet/") ? .teams : nil }
+        if host.hasPrefix("telemost.yandex.") || host == "telemost.360.yandex.ru" { return path.hasPrefix("/j/") ? .telemost : nil }
         return nil
     }
 }

@@ -145,11 +145,9 @@ struct OtherRow: View {
             StateIcon(item: item, size: 18)
             HStack(spacing: 0) {
                 Line(item.content.title + " ").layoutPriority(1)
-                if item.content.detail.isEmpty, let link = item.content.link {
-                    Button { actions.perform(.openLink(link)) } label: { Line(LinkLine.text(link)).foregroundStyle(Ink.dim) }
-                        .buttonStyle(.plain).accessibilityAddTraits(.isLink)
-                } else {
-                    Line(item.content.detail).foregroundStyle(Ink.dim)
+                Line(item.content.detail).foregroundStyle(Ink.dim)
+                if let link = item.content.link {
+                    LinkLine(link: link, isShort: true).fixedSize().padding(.leading, item.content.detail.isEmpty ? 0 : 8)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

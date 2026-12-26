@@ -63,13 +63,15 @@ extension View {
 struct LinkLine: View {
     var link: String
     var lineHeight = 18.85
+    /// Only where it leads to, for a row with other things in it.
+    var isShort = false
     @Environment(PanelActions.self) private var actions
 
     static func text(_ link: String) -> String { link.range(of: "://").map { String(link[$0.upperBound...]) } ?? link }
 
     var body: some View {
         Button { actions.perform(.openLink(link)) } label: {
-            Line(Self.text(link), lineHeight: lineHeight).underlined().foregroundStyle(Ink.link)
+            Line(isShort ? URL(string: link)?.host() ?? Self.text(link) : Self.text(link), lineHeight: lineHeight).underlined().foregroundStyle(Ink.link)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isLink)

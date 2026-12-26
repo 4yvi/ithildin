@@ -8,6 +8,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 - Five more answers to the pointer: needles, two lights that meet, running dashes, a rainbow and crabs.
 
+### Fixed
+
+- The link of a meeting is found for Yandex Telemost and for any service whose address is in the place of the event.
+- The link of a meeting is there also when something else comes first in the panel.
+
 ### Changed
 
 - In the last minute before a meeting the outline shines evenly instead of blinking, only the effect repeats.
