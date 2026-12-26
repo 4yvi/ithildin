@@ -135,6 +135,8 @@ final class SettingsModel {
     var tab = EffectTab.all
     var search = ""
     private(set) var notice: Notice?
+    /// How often the effects were put back.
+    private(set) var restores = 0
     /// The flag that is being tried, instead of the one of the real country.
     private(set) var triedCountry: String?
 
@@ -286,8 +288,20 @@ final class SettingsModel {
     /// Nil: as it is meant to be.
     func setBurst(_ burst: OwnBurst?, of state: StateID) {
         change { $0.effects[state].burst = burst }
+        tryBurst(of: state)
+    }
+
+    /// Nil: as it is meant to be. `tries`: whether the notch shows it.
+    func setBurstColor(_ color: RGBA?, of state: StateID, tries: Bool = true) {
+        change { $0.effects[state].burstColor = color }
+        if !tries { return }
+        // The outline of news has this colour too, also when they come without a flash.
+        if !state.lasts && settings.burstCount(of: state) == 0 { preview?.show(.light(state)) } else { tryBurst(of: state) }
+    }
+
+    private func tryBurst(of state: StateID) {
         guard settings.shows(state), let effect = settings.burst(of: state) else { preview?.end(); return }
-        preview?.show(.flash(effect, colors(of: state)))
+        preview?.show(.flash(effect, burstColors(of: state)))
     }
 
     /// Nil: as it is meant to be.
@@ -296,8 +310,17 @@ final class SettingsModel {
         preview?.show(.light(state))
     }
 
-    /// What the light of a state looks like.
-    func colors(of state: StateID) -> [RGBA] {
+    /// Nil: as it is meant to be.
+    func setLightColor(_ color: RGBA?, of state: StateID, tries: Bool = true) {
+        change { $0.effects[state].lightColor = color }
+        if tries { preview?.show(.light(state)) }
+    }
+
+    func burstColors(of state: StateID) -> [RGBA] { settings.effects[state].burstColor.map { [$0] } ?? usualColors(of: state) }
+    func lightColors(of state: StateID) -> [RGBA] { settings.effects[state].lightColor.map { [$0] } ?? usualColors(of: state) }
+
+    /// What the light of a state looks like until another colour is chosen.
+    func usualColors(of state: StateID) -> [RGBA] {
         state == .flag && settings.lightsInFlagColors ? Flags.lightColors(country ?? "NL") : [state.spec.color]
     }
 
@@ -308,8 +331,9 @@ final class SettingsModel {
         }
     }
 
-    /// Only what is on the page now.
+    /// Only what is on the page now, and what is still being typed there.
     func restoreEffects() {
+        restores += 1
         change {
             switch tab {
             case .all: ($0.burst, $0.picksRandomBurst) = (Settings().burst, false)

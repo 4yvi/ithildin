@@ -14,6 +14,26 @@ extension BurstEffect {
     func title(_ lang: Lang) -> String { Self.titles[self].map { $0(lang) } ?? rawValue }
 }
 
+extension LightColor {
+    func title(_ lang: Lang) -> String {
+        let phrase: Phrase = switch self {
+        case .red: .colorRed
+        case .coral: .colorCoral
+        case .orange: .colorOrange
+        case .yellow: .colorYellow
+        case .lime: .colorLime
+        case .green: .colorGreen
+        case .teal: .colorTeal
+        case .ice: .colorIce
+        case .blue: .colorBlue
+        case .violet: .colorViolet
+        case .pink: .colorPink
+        case .white: .colorWhite
+        }
+        return phrase(lang)
+    }
+}
+
 extension WorkEffect {
     func title(_ lang: Lang) -> String {
         let phrase: Phrase = switch self {

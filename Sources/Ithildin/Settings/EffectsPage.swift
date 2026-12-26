@@ -91,15 +91,26 @@ struct EffectsPage: View {
         if state.lasts {
             Heading(Phrase.whileItLasts(lang)).padding(.top, -12)
             if state == .begun { words(.calmLightNote).padding(.bottom, 10) }
+            ColorRow(
+                name: Phrase.whileItLasts(lang), color: model.settings.effects[state].lightColor, usual: model.usualColors(of: state), lang: lang,
+                restores: model.restores
+            ) { model.setLightColor($0, of: state, tries: $1) }
             Cards { lights(of: state) }
         }
         Heading(Phrase.whenItComes(lang)).padding(.top, state.lasts ? 0 : -12)
         if let note = Self.repeating(state) { words(note).padding(.bottom, 10) }
+        // Without a flash only news still need the colour, for their outline.
+        if !state.lasts || model.settings.burstCount(of: state) > 0 {
+            ColorRow(
+                name: Phrase.whenItComes(lang), color: model.settings.effects[state].burstColor, usual: model.usualColors(of: state), lang: lang,
+                restores: model.restores
+            ) { model.setBurstColor($0, of: state, tries: $1) }
+        }
         Cards { flashes(of: state) }
     }
 
     @ViewBuilder private func lights(of state: StateID) -> some View {
-        let chosen = model.settings.effects[state].light, colors = model.colors(of: state)
+        let chosen = model.settings.effects[state].light, colors = model.lightColors(of: state)
         // Only these know how far they have come.
         let hasProgress = state.spec.motion == .run
         PictureCard(title: Phrase.asDesigned(lang), isOn: chosen == nil) { model.setLight(nil, of: state) } picture: {
@@ -116,7 +127,7 @@ struct EffectsPage: View {
     }
 
     @ViewBuilder private func flashes(of state: StateID) -> some View {
-        let chosen = model.settings.effects[state].burst, colors = model.colors(of: state), isUsual = state.spec.bursts > 0
+        let chosen = model.settings.effects[state].burst, colors = model.burstColors(of: state), isUsual = state.spec.bursts > 0
         if isUsual {
             PictureCard(title: Phrase.sameAsAll(lang), isOn: chosen == nil) { model.setBurst(nil, of: state) } picture: {
                 EffectPreview(subject: .burst(model.settings.burst), index: 0, colors: colors)

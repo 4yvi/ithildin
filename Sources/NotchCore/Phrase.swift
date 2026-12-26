@@ -60,6 +60,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     case effectsNote, whenItComes, whileItLasts, asDesigned, noFlash, lightBlink, forAllEffects, effectChanged
     case repeatsUntilAnswered, repeatsUntilJoined, calmLightNote, offInClaudeCode, offInCalendar
     case effectDone, effectAlso, effectRecording, effectCall, effectTranscribing, effectSync, effectSyncing
+    case effectColor, colorByHex, wrongHex, darkColor, colorRed, colorCoral, colorOrange, colorYellow, colorLime, colorGreen
+    case colorTeal, colorIce, colorBlue, colorViolet, colorPink, colorWhite
     // The page of the sounds.
     case sounds, soundsNote, soundsOn, soundVolume, playAllSounds, shuffleSounds, restoreSounds, allSounds
     case allSoundsNote, justListening, listen, whichSound, whichTheme, sameAsTheme, soundLimits, soundLimitsNote
@@ -459,6 +461,22 @@ public enum Phrase: String, CaseIterable, Sendable {
     effectTranscribing|Transcribing|Расшифровка
     effectSync|Calendar sync|Синхронизация
     effectSyncing|Running|Идёт
+    effectColor|Color|Цвет
+    colorByHex|HEX color|Цвет в HEX
+    wrongHex|It should look like #7C5CFF|Нужно как #7C5CFF
+    darkColor|This color can hardly be seen on black.|На чёрном этот цвет почти не видно.
+    colorRed|Red|Красный
+    colorCoral|Coral|Коралловый
+    colorOrange|Orange|Оранжевый
+    colorYellow|Yellow|Жёлтый
+    colorLime|Lime|Лайм
+    colorGreen|Green|Зелёный
+    colorTeal|Teal|Бирюзовый
+    colorIce|Light blue|Голубой
+    colorBlue|Blue|Синий
+    colorViolet|Violet|Фиолетовый
+    colorPink|Pink|Розовый
+    colorWhite|White|Белый
     sounds|Sounds|Звуки
     soundsNote|24 sounds, and each can be played in eight ways. Choose a set, then another sound or another way for a single action if you like.|24 звука, и каждый звучит восемью способами. Выбери набор, потом, если хочется, отдельному действию другой звук или другое звучание.
     soundsOn|Sounds on|Звуки включены

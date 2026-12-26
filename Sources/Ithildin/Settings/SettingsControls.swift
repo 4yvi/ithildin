@@ -302,6 +302,11 @@ struct Field: View {
     var text: String
     var prompt = ""
     var width: Double?
+    var isSelected = false
+    /// Return, and when the owner goes elsewhere.
+    var onEnd: () -> Void = {}
+    /// Escape. Nil: it means nothing to this field.
+    var onCancel: (() -> Void)?
     var set: (String) -> Void
     @FocusState private var isFocused: Bool
 
@@ -310,6 +315,9 @@ struct Field: View {
             .textFieldStyle(.plain)
             .font(.system(size: 13)).foregroundStyle(Look.text)
             .focused($isFocused)
+            .onSubmit(onEnd)
+            .onExitCommand(perform: onCancel)
+            .onChange(of: isFocused) { if !isFocused { onEnd() } }
             // The system draws a prompt in a color of its own.
             .background(alignment: .leading) {
                 if text.isEmpty { Line(prompt).foregroundStyle(Color(hex: 0x757575)).accessibilityHidden(true) }
@@ -317,9 +325,10 @@ struct Field: View {
             .padding(.horizontal, 10)
             .frame(maxWidth: width ?? .infinity)
             .frame(height: 30)
-            .modifier(Bordered())
+            .modifier(Bordered(border: isSelected ? Look.text : Look.line))
             .overlay { if isFocused { FocusRing(radius: 8) } }
             .accessibilityLabel(name)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
