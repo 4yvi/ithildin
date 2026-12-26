@@ -79,7 +79,7 @@ public struct Journal: Codable, Equatable, Sendable {
         return Set(events.filter { event in
             // While the copy is there with its mark, an event that looks like it is the owner's.
             !event.isMirror && hashes.contains { hash, entry in
-                entry.ids.contains(event.id) || !marks.contains(hash) && entry.isCopy(event, without: Marker.make(direction, hash: hash))
+                (entry.ids.contains(event.id) || !marks.contains(hash)) && entry.isCopy(event, without: Marker.make(direction, hash: hash))
             }
         }.map(\.key))
     }
@@ -96,8 +96,9 @@ public struct Journal: Codable, Equatable, Sendable {
 extension Journal.Entry {
     /// The event is our copy, only that its mark is gone, and perhaps its name.
     func isCopy(_ event: CalendarEvent, without mark: String) -> Bool {
-        if ids.contains(event.id) { return true }
+        // At another time it is an event of its owner, whatever it was before.
         guard isAtStart(of: event) else { return false }
+        if ids.contains(event.id) { return true }
         if (event.notes ?? "").allSatisfy(\.isWhitespace), bare?.isKept(in: event) == true { return true }
         var marked = event
         marked.notes = (event.notes ?? "") + mark

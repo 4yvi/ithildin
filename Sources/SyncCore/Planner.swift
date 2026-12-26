@@ -153,7 +153,9 @@ struct Planner {
         let ours = copies.filter { isRight($0) || isUntouched($0, entry) }
         plan.left += copies.filter { !ours.contains($0) }.map { ($0, .changed) }
         if let entry, entry.isLetGo == true {
-            let unmarked = unmarked(item, entry, copies[0].hash, target)
+            // Only what we know: ours is not deleted for an event that merely has the same title.
+            let mark = Marker.make(direction, hash: copies[0].hash)
+            let unmarked = target.filter { !$0.isMirror && entry.isCopy($0, without: mark) }
             if !unmarked.isEmpty {
                 // It could not be read for a while, and another one was made. The one that was let go is enough.
                 plan.letGo.append((copies[0].hash, unmarked.map(\.id)))

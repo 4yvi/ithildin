@@ -201,6 +201,8 @@ final class SyncService: SyncProviding {
     private func pass() {
         let isForced = isForced
         var consent = consent
+        // What has been answered is not asked again while the next question waits. It is good for the same plan only.
+        if consent.plan == nil, let blocked { consent = SyncEngine.Consent(blocked.report.plan, to: blocked.agreed) }
         // Until the first pass has come to its end nothing is done that has not been shown.
         consent.isOnlyThis = !memory.has(.firstSyncIsDone)
         let agreed = consent

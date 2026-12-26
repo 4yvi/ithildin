@@ -205,6 +205,34 @@ func copiesWithoutMarksAreNotCopiedBack(isOn: Bool) throws {
     #expect(try desk.run() == SyncReport(removed: 1) && desk.run().isEmpty && desk.all("personal").map(\.title) == ["Mine"])
 }
 
+/// A copy that was let go and then carried to another time is an event of its owner, and work sees that the time is taken.
+@Test func whatWasLetGoMayBecomeAnOwnEvent() throws {
+    let desk = Desk()
+    desk.add("c1", to: "corp", hours: 5)
+    try desk.run()
+    desk.store.modify(id: "mirror-1") { $0.notes = nil }
+    try desk.agree()
+    desk.store.modify(id: "mirror-1") {
+        $0.title = "Dinner"
+        $0.move(hours: 24)
+    }
+    // The block for the dinner, and a new copy of the meeting.
+    #expect(try desk.run() == SyncReport(added: 2) && desk.all("corp").filter(\.isMirror).count == 1)
+}
+
+/// The copy that was let go is gone, there is a new one, and an own event with the same title beside it.
+@Test func anOwnEventDoesNotReplaceTheCopy() throws {
+    let desk = Desk()
+    desk.add("c1", to: "corp", hours: 5)
+    try desk.run()
+    desk.store.modify(id: "mirror-1") { $0.notes = nil }
+    try desk.agree()
+    desk.store.remove(id: "mirror-1")
+    try desk.run()
+    desk.add("own", hours: 5) { ($0.title, $0.notes) = ("Event c1", "Bring the plan") }
+    #expect(try desk.run() == SyncReport(added: 1) && desk.all("personal").filter(\.isMirror).count == 1)
+}
+
 /// Leaving the copies without marks is no answer to the loss of most of a calendar.
 @Test func everyQuestionIsAskedApart() throws {
     let desk = Desk()

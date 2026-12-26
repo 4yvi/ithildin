@@ -489,6 +489,31 @@ private func stray(_ id: String) throws -> SyncCopy {
     #expect(stage.copies.map(\.title) == ["Mine"])
 }
 
+/// Two questions, and a pass comes by itself before the second answer: the first one is not asked again.
+@MainActor
+@Test func anAnswerIsKeptUntilTheNextOne() async throws {
+    let stage = try Stage()
+    defer { stage.end() }
+    for index in 0..<9 { stage.store.add("c\(index)", to: "work", in: Double(index + 1) * 60) }
+    try await stage.start()
+    try await until { stage.sync.lastReport == SyncReport(added: 9) }
+    stage.store.inner.edit(in: "personal") { events in
+        for index in events.indices where events[index].title == "c8" { events[index].notes = nil }
+    }
+    stage.store.inner.edit(in: "work") { $0.removeAll { $0.title != "c8" } }
+    stage.sync.syncNow(dryRun: false)
+    let lost = SyncReport(removed: 8)
+    try await until { stage.sync.state == .blocked(lost, because: .marksLost(1)) }
+    stage.sync.allowBlocked()
+    try await until { stage.sync.state == .blocked(lost, because: .sourcesGone) }
+    stage.store.inner.changed()
+    stage.sync.syncNow(dryRun: false)
+    try await stage.wait()
+    #expect(stage.sync.state == .blocked(lost, because: .sourcesGone) && stage.copies.count == 8)
+    stage.sync.allowBlocked()
+    try await until { stage.sync.lastReport == lost }
+}
+
 /// Blocks at work keep their name when the language changes after the sync has been switched on.
 @MainActor
 @Test func theTakeoverKeepsTheNameOfTheBlocks() async throws {
