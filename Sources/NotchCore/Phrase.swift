@@ -52,7 +52,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case sourcesGoneNote, copiesGoneNote, leftAloneNote, removeLeft, removalStopped
     case marksLostNote, leaveThem, notShownNote, journalNotSaved, nothingRemoved, nothingToRemove, changedByYou, noOriginal
     case removeInCalendar, removeOne
-    case summarizingNow, waitsForItsTurn, failedSmall
+    case summarizingNow, waitsForItsTurn, failedSmall, showFewer
     // The window with the texts of a recording.
     case copyAll, find, findNext, findPrevious, copySummary, copyTranscript, copied, copyFailed, myVoice, openRecordingFolder, soundDeleted, noSound
     case openingText, textUnreadable, noSummaryYet, noTranscriptYet, noSummaryThere, noTranscriptThere, transcriptionFailed
@@ -197,6 +197,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     recordingsFolder|Recordings folder|Папка с записями
     choose|Choose|Выбрать
     recentMeetings|Recent meetings|Последние встречи
+    showFewer|Show fewer|Свернуть
     callWithoutAnEvent|Call without an event|Звонок без события
     summary|Summary|Конспект
     transcribe|Transcribe|Расшифровать

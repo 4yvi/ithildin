@@ -7,6 +7,8 @@ import SwiftUI
 struct PanelRoot: View {
     var state: PanelState
     var width: Double
+    /// How much of the list of the recordings is seen.
+    var listHeight: Double
 
     static let side = 18.0
 
@@ -15,7 +17,7 @@ struct PanelRoot: View {
             if state.mode == .card {
                 CardView(state: state)
             } else if state.mode == .full {
-                FullPanelView(state: state)
+                FullPanelView(state: state, listHeight: listHeight)
             }
         }
         .foregroundStyle(Ink.text)
@@ -163,6 +165,7 @@ struct OtherRow: View {
 /// The main thing, the day, the sessions, the latest recordings and the bottom line.
 struct FullPanelView: View {
     var state: PanelState
+    var listHeight: Double
 
     var body: some View {
         if !state.items.isEmpty {
@@ -178,9 +181,12 @@ struct FullPanelView: View {
         if let recorder = state.recorder {
             if state.hasSessions { Rule() }
             RecorderHeader(recorder: recorder)
-            RecordingsList(recordings: state.recordings)
+            if !state.recordings.isEmpty { RecordingsList(recordings: state.recordings, height: listHeight) }
+            if state.hiddenRecordings > 0 || state.recordings.count > ContentBuilder.recordingLimit {
+                MoreRule(hidden: state.hiddenRecordings, texts: state.texts).modifier(FollowsEdge())
+            }
         }
-        FooterView(state: state)
+        FooterView(state: state).modifier(FollowsEdge())
     }
 }
 
@@ -272,39 +278,6 @@ struct RecorderHeader: View {
         }
         .frame(height: 34)
         if let problem = recorder.problem { Line(problem, limit: 2).foregroundStyle(Ink.red).padding(.bottom, 6) }
-    }
-}
-
-/// The latest recordings with their texts.
-struct RecordingsList: View {
-    var recordings: [PanelState.Recording]
-    @Environment(PanelActions.self) private var actions
-
-    var body: some View {
-        ForEach(recordings) { recording in
-            HStack(spacing: 11) {
-                ZStack(alignment: .leading) {
-                    // As wide as the widest, so that the titles stand under each other.
-                    ForEach(recordings) { Line($0.when).hidden() }
-                    Line(recording.when).foregroundStyle(Ink.time)
-                }
-                .fixedSize()
-                Line(recording.title).frame(maxWidth: .infinity, alignment: .leading)
-                if let note = recording.note {
-                    Line(note).fixedSize().foregroundStyle(recording.hasFailed ? Ink.red : Ink.dim)
-                }
-                if !recording.buttons.isEmpty {
-                    HStack(spacing: 8) {
-                        ForEach(recording.buttons, id: \.action) { button in
-                            Button(button.title) { actions.perform(button.action) }
-                                .buttonStyle(PanelButtonStyle(isSmall: true))
-                                .accessibilityLabel(button.title + ", " + recording.title)
-                        }
-                    }
-                }
-            }
-            .frame(height: 34)
-        }
     }
 }
 

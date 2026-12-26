@@ -9,4 +9,6 @@ protocol IslandPanel: AnyObject {
     func update(_ presentation: Presentation, visible: [StateID])
     /// The height the content needs at a width, without the strip. What does not fit into `limit` is scrolled.
     func height(mode: NotchMode, width: Double, limit: Double) -> Double
+    /// The notch is on its way to that height, and this much of the panel is seen now.
+    func edgeMoved(to height: Double)
 }
