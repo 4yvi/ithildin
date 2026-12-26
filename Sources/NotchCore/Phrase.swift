@@ -264,7 +264,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     calendarCity|City|Город
     calendarSpace|Space|Космос
     keepLastMinute|Keep the last minute lit|Последняя минута без остановки
-    lastMinuteNote|The light runs until the meeting starts or you click the notch|Анимация идёт, пока встреча не начнётся или пока не нажмёшь на вырез
+    lastMinuteNote|The light runs until the meeting starts|Анимация идёт, пока встреча не начнётся
     now|now|сейчас
     inProgress|now|идёт
     ended|ended|прошла

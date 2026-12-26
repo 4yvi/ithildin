@@ -7,8 +7,6 @@ public struct Presentation: Equatable, Sendable {
     public var isHovering = false
     /// Closed by hand under the pointer: does not open again until the pointer leaves.
     public var isBlocked = false
-    /// The owner has clicked on the last minute: its light calms down.
-    public var isAcknowledged = false
     /// What is left of the time of the card. Zero when it has none.
     public var cardSecondsLeft = 0
 
@@ -115,7 +113,6 @@ public struct NotchMachine: Sendable {
     }
 
     private mutating func clickBar() -> [NotchEffect] {
-        presentation.isAcknowledged = true
         if presentation.mode == .shut || presentation.mode == .full && !presentation.isPinned {
             open(.full)
             presentation.isPinned = true
@@ -154,7 +151,6 @@ public struct NotchMachine: Sendable {
         let before = active, mainBefore = main
         active = Self.accepted(states, settings)
         visible = Ordering.visible(active, settings)
-        if active.contains(.last) && !before.contains(.last) { presentation.isAcknowledged = false }
 
         var effects: [NotchEffect] = []
         if main != mainBefore || byUser {

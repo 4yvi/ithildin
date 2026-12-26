@@ -418,3 +418,21 @@ private struct Desk {
         #expect(controller.visibleInBar == [.soon, .work])
     }
 }
+
+/// The last minute before a meeting: the light goes on until it begins, whatever is clicked.
+@MainActor
+@Test func aClickDoesNotPutOutTheLastMinute() throws {
+    let controller = makeController(IslandModel(services: NoServices.make()))
+    defer { controller.islandWindow?.orderOut(nil) }
+    controller.set([.last], mode: .shut)
+    controller.send(.barClicked)
+    // Far from any screen nothing ticks by itself.
+    let clock = try #require(controller.clock), begin = FrameClock.nowMs
+    for second in 1...60 {
+        clock.onTick(begin + Double(second) * 1000)
+        #expect(controller.isFlashing && clock.isRunning, "second \(second)")
+    }
+    controller.set([.idle], mode: .shut)
+    clock.onTick(begin + 70_000)
+    #expect(!controller.isFlashing)
+}

@@ -115,18 +115,6 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
     #expect(machine(.barClicked, .activity([.offer], byUser: false)).presentation.mode == .card)
 }
 
-@Test func aClickCalmsTheLastMinute() {
-    var last = machine(.activity([.last], byUser: false))
-    #expect(!last.presentation.isAcknowledged)
-    _ = last.handle(.barClicked, settings: Settings())
-    #expect(last.presentation.isAcknowledged)
-    _ = last.handle(.activity([.work, .last], byUser: false), settings: Settings())
-    #expect(last.presentation.isAcknowledged)
-    _ = last.handle(.activity([.work], byUser: false), settings: Settings())
-    _ = last.handle(.activity([.last, .work], byUser: false), settings: Settings())
-    #expect(!last.presentation.isAcknowledged)
-}
-
 @Test func settingsChangeTheStates() {
     var settings = Settings()
     settings.offersToRecord = false

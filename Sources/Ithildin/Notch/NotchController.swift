@@ -449,7 +449,7 @@ final class NotchController {
             stage.clock.isRunning = false
             return
         }
-        let isAlarm = main == .last && settings.keepsLastMinuteLit && !presentation.isAcknowledged && !reduceMotion
+        let isAlarm = main == .last && settings.keepsLastMinuteLit && !reduceMotion
         if isAlarm && queue.wantsAnother(nowMs: nowMs, speed: light.speed) {
             queue.fire(count: 1, effect: settings.burst(for: .cal), colors: colors(of: .last), nowMs: nowMs)
         }
