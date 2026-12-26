@@ -3,6 +3,7 @@ import Foundation
 import IthildinKit
 import LightCore
 import NotchCore
+import RecorderCore
 
 /// What the app was started for.
 struct LaunchOptions: Equatable {
@@ -30,6 +31,9 @@ struct LaunchOptions: Equatable {
     var effectTab = EffectTab.all
     /// What is typed into the search of flags.
     var search = ""
+    /// The text of a recording to open, or to paint, and which recording. Nil is the first one.
+    var reader: RecordingText?
+    var recording: String?
     /// Nothing is made up and nothing works, as in a build without services.
     var hasNoServices = false
     /// Which of the days above the calendar.
@@ -43,6 +47,8 @@ struct LaunchOptions: Equatable {
     // Pictures only.
     var screenWidth = 1440.0
     var height: Double?
+    /// Of the window with a text.
+    var width: Double?
     var cameraWidth = 190.0
     var barHeight = 33.0
     var scale = 2.0
@@ -65,13 +71,14 @@ struct LaunchOptions: Equatable {
       --settings \(SettingsSection.allCases.map(\.rawValue).joined(separator: "|"))
       --tab \(EffectTab.allCases.map(\.name).joined(separator: "|")), --find <country>
       --sessions \(DemoWorld.History.allCases.map(\.rawValue).joined(separator: "|"))
+      --reader summary|transcript, --recording <id>, --no-sound
       --no-hooks, --old-programs, --failed-recordings, --no-services
       --zoom 1|1.4
       --work, --hover, --burst <effect>, --reach c|n|e, --hovering
     Pictures:
       --screen <width> --height <points> --notch <width>x<height> --scale <n>
       --backdrop color|dark|light|black|none|<hex>|<picture>
-      --time <ms> --tick <n>
+      --time <ms> --tick <n>, with --reader also --width <points>
     """
 
     init() {}
@@ -88,6 +95,7 @@ struct LaunchOptions: Equatable {
             if try readCommand(name, &reader) { continue }
             if try readScene(name, &reader) { continue }
             if try readSettings(name, &reader) { continue }
+            if try readRecording(name, &reader) { continue }
             if try readPicture(name, &reader) { continue }
             throw Problem(message: "unknown option \(name)")
         }
@@ -100,7 +108,7 @@ struct LaunchOptions: Equatable {
 
     /// Before anything is painted. An unknown height depends on the panel, which is kept within the same limit.
     func checkPictureSize() throws {
-        let size = CGSize(width: screenWidth, height: height ?? 1)
+        let size = CGSize(width: max(screenWidth, width ?? 0), height: height ?? 1)
         if PixelSize(size, scale: scale) == nil { throw Self.pictureTooLarge }
         if PixelSize(CGSize(width: cameraWidth, height: barHeight), scale: scale) == nil { throw Self.pictureTooLarge }
     }
@@ -177,6 +185,16 @@ struct LaunchOptions: Equatable {
         return true
     }
 
+    private mutating func readRecording(_ name: String, _ arguments: inout ArgumentReader) throws -> Bool {
+        switch name {
+        case "--reader": reader = try arguments.choice(name)
+        case "--recording": recording = try arguments.value(name)
+        case "--no-sound": scene.hasNoSound = true
+        default: return false
+        }
+        return true
+    }
+
     /// What the app begins with. A demo keeps to itself unless it has a home of its own.
     static func startingSettings(_ arguments: [String], home: HomeFolder, store: SettingsStore) -> Settings {
         let isMadeUp = !Set(arguments).isDisjoint(with: ["--demo", "--snapshot", "--bench", "--bench-work"])
@@ -193,6 +211,7 @@ struct LaunchOptions: Equatable {
     private mutating func readPicture(_ name: String, _ reader: inout ArgumentReader) throws -> Bool {
         switch name {
         case "--screen": screenWidth = try reader.number(name, upTo: 8000)
+        case "--width": width = try reader.number(name, upTo: 8000)
         case "--height": height = try reader.number(name, upTo: 8000)
         case "--scale": scale = try reader.number(name, upTo: 4)
         case "--time": timeMs = try reader.number(name, orZero: true)
@@ -215,6 +234,9 @@ struct LaunchOptions: Equatable {
         let states = model.services.states, offsets = DayTabs.offsets(today: states.now, calendar: states.calendar)
         return offsets.indices.contains(dayIndex) ? offsets[dayIndex] : 0
     }
+
+    @MainActor
+    func recordingID(_ model: IslandModel) -> String? { recording ?? model.services.recorder.recent.first?.id }
 
     @MainActor
     func selectedEvent(_ model: IslandModel) -> String? {

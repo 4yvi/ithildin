@@ -40,6 +40,7 @@ if $README; then
     add summary --state ready --mode card $common
     add bar --mix 22 --mode shut $common
     add settings --settings fx --scale "$SCALE" --backdrop 4a4f9c --time 1200
+    add reader --reader summary --scale "$SCALE" --backdrop 4a4f9c
     for calendar in $CALENDARS; do
         add "calendar-$calendar" --state idle --mode full --calendar "$calendar" --event 2 --scale 1 --screen 640 --backdrop 4a4f9c
     done
@@ -57,6 +58,10 @@ else
             add "$lang/calendar-$calendar" --state idle --mode full --calendar "$calendar" --event 2 $common
         done
         for section in $SECTIONS; do add "$lang/settings-$section" --settings "$section" $common; done
+        for text in summary transcript; do add "$lang/reader-$text" --reader "$text" $common; done
+        add "$lang/reader-narrow" --reader transcript --width 480 --height 420 --no-sound $common
+        add "$lang/reader-failed" --reader summary --failed-recordings --recording release $common
+        add "$lang/reader-transcribing" --reader transcript --state trans $common
     done
 fi
 mkdir -p "$OUT"

@@ -279,19 +279,31 @@ struct TextButton: View {
     var title: String
     /// Better words for VoiceOver, when the title alone says too little.
     var name: String?
+    var icon: SettingsIcon?
+    /// Everything it may be called later: it is wide enough for all of that from the beginning.
+    var otherTitles: [String] = []
     var action: () -> Void
     @State private var isHovering = false
 
-    init(_ title: String, name: String? = nil, action: @escaping () -> Void) {
+    init(_ title: String, name: String? = nil, icon: SettingsIcon? = nil, otherTitles: [String] = [], action: @escaping () -> Void) {
         self.title = title
         self.name = name
+        self.icon = icon
+        self.otherTitles = otherTitles
         self.action = action
     }
 
     var body: some View {
         Press(name: name ?? title, action: action) {
-            Line(title).fixedSize().padding(.horizontal, 12).frame(height: 30).modifier(Bordered())
-                .brightness(isHovering ? 0.08 : 0)
+            HStack(spacing: 7) {
+                if let icon { SettingsIconView(icon: icon, size: 15) }
+                ZStack(alignment: .leading) {
+                    ForEach(otherTitles, id: \.self) { Line($0).fixedSize().hidden() }
+                    Line(title).fixedSize()
+                }
+            }
+            .padding(.horizontal, 12).frame(height: 30).modifier(Bordered())
+            .brightness(isHovering ? 0.08 : 0)
         }
         .onHover { isHovering = $0 }
     }

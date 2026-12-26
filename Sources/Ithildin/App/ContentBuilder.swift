@@ -237,8 +237,9 @@ struct ContentBuilder {
             content.mark = .tick
             content.title = (row?.summaryProblem == nil ? Phrase.summaryReady : .transcriptReady)(lang)
             content.detail = row?.title ?? Phrase.callWithoutAnEvent(lang)
+            let id = row?.id ?? "", hasOnlyTranscript = row.map { $0.hasTranscript && !$0.hasSummary } ?? false
             content.buttons = [
-                StateButton(Phrase.open(lang), .openSummary(row?.id ?? "")), StateButton(Phrase.later(lang), .later)
+                StateButton(Phrase.open(lang), hasOnlyTranscript ? .openTranscript(id) : .openSummary(id)), StateButton(Phrase.later(lang), .later)
             ]
         }
         return content

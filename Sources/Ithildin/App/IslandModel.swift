@@ -3,6 +3,7 @@ import CalendarCore
 import ClaudeCore
 import Foundation
 import NotchCore
+import RecorderCore
 
 /// Between the services and the notch: gathers the states, puts them into words and hands the buttons back.
 @MainActor
@@ -48,6 +49,8 @@ final class IslandModel {
 
     /// The owner has gone to another program, there is no need for the panel.
     var onLeave: () -> Void = {}
+    /// The owner wants to read a recording.
+    var onRead: (RecordingText, String) -> Void = { _, _ in }
     var clock: () -> Date = { Date() }
     /// Nobody reads a request faster. A press that comes sooner was meant for what had been there before.
     static let shortestLook = 0.5
@@ -176,19 +179,21 @@ final class IslandModel {
         case .dismissCutOff: recorder.dismissCutOff()
         case .stopRecording: recorder.stop()
         case .keepRecording: recorder.keepRecording()
-        case .openSummary(let id): leave { recorder.openSummary(id) }
-        case .openTranscript(let id): leave { recorder.openTranscript(id) }
+        case .openSummary(let id): read(.summary, of: id, from: recorder)
+        case .openTranscript(let id): read(.transcript, of: id, from: recorder)
         case .transcribe(let id): recorder.transcribe(id)
         case .later: recorder.putSummaryOff()
         default: break
         }
     }
 
-    /// The Finder comes to the front, and the panel must not cover it.
-    private func leave(_ open: () -> Void) {
-        open()
+    /// Opens the window with the texts, on this one. The panel must not cover it.
+    func read(_ text: RecordingText, of id: String, from recorder: any RecorderProviding) {
+        recorder.wasOpened(id)
         pressedAt = .distantPast
         onLeave()
+        // There is nothing to read about a trial.
+        if recorder === services.recorder { onRead(text, id) }
     }
 
     /// The card has not been answered in time.

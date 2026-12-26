@@ -3,6 +3,28 @@ import IthildinKit
 import NotchCore
 import SwiftUI
 
+/// What every window has around its panels.
+struct GlassFrame<Content: View>: View {
+    var title: String
+    /// After the title.
+    var detail = ""
+    var lang: Lang
+    var window: WindowActions
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HeaderBar(title: title, detail: detail, lang: lang, window: window)
+            content().padding(.horizontal, 10).padding(.bottom, 10)
+        }
+        .padding(1)
+        .overlay { RoundedRectangle(cornerRadius: Look.windowRadius, style: .circular).strokeBorder(Look.edge, lineWidth: 1).allowsHitTesting(false) }
+        .foregroundStyle(Look.text)
+        .environment(\.colorScheme, .dark)
+        .environment(\.locale, Locale(identifier: lang == .en ? "en_US" : "ru_RU"))
+    }
+}
+
 /// The whole window: black panels on smoked glass.
 struct SettingsView: View {
     var model: SettingsModel
@@ -10,19 +32,12 @@ struct SettingsView: View {
     var window = WindowActions()
 
     var body: some View {
-        VStack(spacing: 0) {
-            HeaderBar(title: Phrase.settings(model.lang), lang: model.lang, window: window)
+        GlassFrame(title: Phrase.settings(model.lang), lang: model.lang, window: window) {
             HStack(spacing: 10) {
                 SideBar(model: model)
                 PageView(model: model)
             }
-            .padding(.horizontal, 10).padding(.bottom, 10)
         }
-        .padding(1)
-        .overlay { RoundedRectangle(cornerRadius: Look.windowRadius, style: .circular).strokeBorder(Look.edge, lineWidth: 1).allowsHitTesting(false) }
-        .foregroundStyle(Look.text)
-        .environment(\.colorScheme, .dark)
-        .environment(\.locale, Locale(identifier: model.lang == .en ? "en_US" : "ru_RU"))
     }
 }
 
@@ -34,6 +49,7 @@ struct WindowActions {
 
 private struct HeaderBar: View {
     var title: String
+    var detail: String
     var lang: Lang
     var window: WindowActions
     @State private var isHovering = false
@@ -41,12 +57,13 @@ private struct HeaderBar: View {
     var body: some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
-                light(0xff5f57, "xmark", .closeSettings, window.close)
+                light(0xff5f57, "xmark", .closeWindow, window.close)
                 light(0xfebc2e, "minus", .minimize, window.minimize)
                 light(0x28c840, "plus", .zoomWindow, window.zoom)
             }
             .onHover { isHovering = $0 }
             Line(title, weight: .semibold).padding(.leading, 8).allowsHitTesting(false).accessibilityAddTraits(.isHeader)
+            if !detail.isEmpty { Line(detail).fixedSize().foregroundStyle(Look.dim).padding(.leading, 4).allowsHitTesting(false) }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)

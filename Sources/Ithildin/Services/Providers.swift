@@ -75,6 +75,24 @@ enum StopReason {
     case callIsOver, stillOn
 }
 
+/// What is known about a recording besides its texts.
+struct RecordingFacts: Equatable, Sendable {
+    /// Nil for a call that was not in the calendar.
+    var title: String?
+    var startedAt: Date
+    var minutes: Int
+    /// The sides of the call that can still be heard.
+    var tracks: Set<Speaker> = []
+    var isSoundDeleted = false
+}
+
+/// The answer to the wish to read one.
+enum RecordingContent: Equatable, Sendable {
+    /// `isWhole`: false when only the beginning has been read.
+    case text(String, isWhole: Bool)
+    case nothing, unreadable
+}
+
 @MainActor
 protocol RecorderProviding: Provider {
     var phase: RecorderPhase { get }
@@ -86,9 +104,16 @@ protocol RecorderProviding: Provider {
     func stop()
     func declineOffer()
     func keepRecording()
-    /// Both show the file in the Finder, or what there is instead of it.
-    func openSummary(_ id: String)
-    func openTranscript(_ id: String)
+    /// The owner looks at it: the notch need not tell about it any more.
+    func wasOpened(_ id: String)
+    /// Nil when there is no such recording.
+    func facts(of id: String) async -> RecordingFacts?
+    /// At most so many bytes of it, without anything invisible.
+    func read(_ text: RecordingText, of id: String, limit: Int) async -> RecordingContent
+    /// Opens the sound in a player. False when it is not there.
+    func play(_ side: Speaker, of id: String) -> Bool
+    /// Shows this text in the Finder, or what there is instead of it.
+    func showInFinder(_ id: String, _ text: RecordingText)
     /// Transcribes a recording that has no transcript yet.
     func transcribe(_ id: String)
     /// The summary is not wanted now.

@@ -58,8 +58,11 @@ extension NoServices: RecorderProviding {
     func stop() {}
     func declineOffer() {}
     func keepRecording() {}
-    func openSummary(_ id: String) {}
-    func openTranscript(_ id: String) {}
+    func wasOpened(_ id: String) {}
+    func facts(of id: String) async -> RecordingFacts? { nil }
+    func read(_ text: RecordingText, of id: String, limit: Int) async -> RecordingContent { .nothing }
+    func play(_ side: Speaker, of id: String) -> Bool { false }
+    func showInFinder(_ id: String, _ text: RecordingText) {}
     func transcribe(_ id: String) {}
     func putSummaryOff() {}
     var soundAccess: AccessState { .unknown }

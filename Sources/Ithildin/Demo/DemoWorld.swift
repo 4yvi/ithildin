@@ -31,6 +31,8 @@ final class DemoWorld {
         var history = History.some
         /// The recordings of the days before have long names and have failed.
         var hasFailedRecordings = false
+        /// The sound of all recordings has been deleted.
+        var hasNoSound = false
         /// Pictures stand still.
         var isFrozen = false
 
@@ -48,7 +50,7 @@ final class DemoWorld {
     private(set) var active: [StateID]
     private(set) var access: AccessState
     let calendar: Calendar
-    private let scene: Scene
+    let scene: Scene
     private let begun = Date()
     private var meeting: Int
     private var recordingSince: Date
@@ -313,9 +315,8 @@ extension DemoWorld: RecorderProviding {
     func stop() { step(from: first(of: .stop, .rec) ?? .rec, to: .trans) }
     func declineOffer() { step(from: .offer, to: .call) }
     func keepRecording() { step(from: .stop, to: .rec) }
-    func openSummary(_ id: String) { if active.contains(.ready) { step(from: .ready, to: nil) } }
+    func wasOpened(_ id: String) { if active.contains(.ready) { step(from: .ready, to: nil) } }
     func putSummaryOff() { step(from: .ready, to: nil) }
-    func openTranscript(_ id: String) {}
 
     func transcribe(_ id: String) {
         isRetrying = true

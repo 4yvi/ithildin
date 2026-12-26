@@ -194,7 +194,7 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
 @Test func theWindowComesBackToAScreen() {
     let main = CGRect(x: 0, y: 0, width: 1440, height: 870), second = CGRect(x: 1440, y: 0, width: 1920, height: 1080)
     func place(_ x: Double, _ y: Double, _ areas: [CGRect]) -> CGRect {
-        SettingsWindowController.reachable(CGRect(x: x, y: y, width: 840, height: 590), on: areas)
+        GlassWindow.reachable(CGRect(x: x, y: y, width: 840, height: 590), on: areas)
     }
     #expect(place(2000, 300, [main, second]).minX == 2000)
     // The second screen is gone.

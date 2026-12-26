@@ -89,7 +89,7 @@ private final class Stage {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent("ith-rec-\(UUID().uuidString.prefix(8))", isDirectory: true)
     let signals = FakeSignals(), sound = FakeSound(), engines = FakeEngines(), calendar = FakeCalendar()
     var now = Date(timeIntervalSince1970: 1_790_000_000)
-    var isOldRunning = false, access = AccessState.granted, asked = 0, opened: [URL] = [], revealed: [URL] = []
+    var isOldRunning = false, access = AccessState.granted, asked = 0, opened: [URL] = [], revealed: [URL] = [], played: [URL] = []
     var hasCallAudio = true
     var free: Int64? = 50_000_000_000, oldSettings = MeetingReporterImport.absent
     private(set) var recorder: RecorderService!
@@ -110,7 +110,7 @@ private final class Stage {
             hasPredecessor: { hasPredecessor }, isOldAppRunning: { [unowned self] in isOldRunning },
             oldSettings: { [unowned self] in oldSettings }, freeSpace: { [unowned self] _ in free }, dueLog: home.appendingPathComponent("due.json"),
             now: { [unowned self] in now }, open: { [unowned self] in opened.append($0) },
-            reveal: { [unowned self] in revealed.append($0) }
+            reveal: { [unowned self] in revealed.append($0) }, play: { [unowned self] in played.append($0) }
         )
         recorder = RecorderService(world: world, settings: Settings())
         recorder.meetings = calendar
@@ -328,8 +328,10 @@ struct RecorderTests {
 
         let content = stage.model.builder.content(of: .ready)
         #expect(content.detail == "Moon base")
+        var read: [String] = []
+        stage.model.onRead = { read = [$0.rawValue, $1] }
         stage.model.perform(try #require(content.buttons.first).action)
-        #expect(stage.opened.isEmpty && stage.revealed.map(\.lastPathComponent) == ["summary.md"] && !stage.states.active.contains(.ready))
+        #expect(read == ["summary", folder.lastPathComponent] && !stage.states.active.contains(.ready))
         // The call is still on, but it is not offered again.
         #expect(stage.states.active == [.call])
     }
@@ -775,29 +777,76 @@ struct RecorderTests {
         #expect(SessionStore.hasText("summary.md", in: folder))
     }
 
-    /// The Finder shows what was asked for, or what there is instead. No click goes without an answer.
-    @Test func textsAreShownInTheFinder() async throws {
+    /// The window reads, plays and shows only what lies in a folder of ours.
+    @Test func theFilesOfARecording() async throws {
         let stage = try Stage()
         defer { stage.end() }
-        var left = 0
-        stage.model.onLeave = { left += 1 }
         try await stage.record()
         stage.recorder.stop()
         try await wait { stage.states.active == [.ready] }
-        let folder = try #require(stage.sessions.first), name = folder.lastPathComponent, files = FileManager.default
-        stage.model.perform(.openTranscript(name))
-        try files.removeItem(at: folder.appendingPathComponent("summary.md"))
-        stage.model.perform(.openSummary(name))
-        #expect(stage.revealed.map(\.lastPathComponent) == ["transcript.md", "transcript.md"] && stage.opened.isEmpty)
-        try files.removeItem(at: folder.appendingPathComponent("transcript.md"))
-        stage.model.perform(.openSummary(name))
-        #expect(stage.opened.map(\.lastPathComponent) == [name])
-        // A link leads out of the recordings, and the others are none of ours.
-        let link = "2020-01-01_10-00-00"
+        let recorder = try #require(stage.recorder), folder = try #require(stage.sessions.first), name = folder.lastPathComponent, files = FileManager.default
+        guard case .text(let text, isWhole: true) = await recorder.read(.transcript, of: name, limit: 10_000) else { return #expect(Bool(false)) }
+        #expect(text.contains("Me: The moon base is ready"))
+        // The beginning ends with a line, and no byte breaks anything.
+        try (Data("one\ntwo\n".utf8) + Data([0xFF, 0xD0])).write(to: folder.appendingPathComponent("transcript.md"))
+        #expect(await recorder.read(.transcript, of: name, limit: 6) == .text("one\n", isWhole: false))
+        #expect(await recorder.read(.transcript, of: name, limit: 100) == .text("one\ntwo\n\u{FFFD}\u{FFFD}", isWhole: true))
+        #expect(recorder.play(.me, of: name) && stage.played.map(\.lastPathComponent) == ["me.m4a"])
+        recorder.showInFinder(name, .transcript)
+        #expect(stage.revealed.map(\.lastPathComponent) == ["transcript.md"])
+
+        // Links lead out of the recordings, and the others are none of ours.
+        let secret = stage.home.appendingPathComponent("secret"), link = "2020-01-01_10-00-00"
+        try Data(count: 5000).write(to: secret)
+        for file in ["summary.md", "others.m4a"] {
+            try files.removeItem(at: folder.appendingPathComponent(file))
+            try files.createSymbolicLink(at: folder.appendingPathComponent(file), withDestinationURL: secret)
+        }
+        #expect(await recorder.read(.summary, of: name, limit: 100) == .nothing && !recorder.play(.others, of: name))
+        #expect(SessionStore.text("summary.md", in: folder, limit: 100) == nil)
         try files.createSymbolicLink(at: stage.recordings.appendingPathComponent(link), withDestinationURL: folder)
-        for id in [link, "../" + name, "2020-01-02_10-00-00", ""] { stage.model.perform(.openTranscript(id)) }
-        #expect(stage.opened.dropFirst().map(\.lastPathComponent) == Array(repeating: "Recordings", count: 4))
-        #expect(stage.revealed.count == 2 && left == 7)
+        for id in [link, "../" + name, "2020-01-02_10-00-00", ""] {
+            #expect(await recorder.facts(of: id) == nil)
+            #expect(await recorder.read(.transcript, of: id, limit: 100) == .nothing && !recorder.play(.me, of: id))
+            recorder.showInFinder(id, .summary)
+        }
+        #expect(stage.opened.map(\.lastPathComponent) == Array(repeating: "Recordings", count: 4) && stage.played.count == 1)
+    }
+
+    /// The window is open while the recording is being written down, and stays open when its folder goes.
+    @Test func theSummaryAppearsByItself() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        let reader = ReaderModel(island: stage.model)
+        stage.model.onChange = { [weak reader] in reader?.refresh() }
+        func message() -> ReaderModel.Message? { if case .message(let message) = reader.content { message } else { nil } }
+        func page() -> String? { if case .page(let page) = reader.content { page.text.string } else { nil } }
+        stage.engines.waits = true
+        try await stage.record()
+        stage.recorder.stop()
+        try await wait { if case .transcribing(let progress) = stage.recorder.recent.first?.stage { progress > 0 } else { false } }
+        let folder = try #require(stage.sessions.first)
+        reader.open(.summary, of: folder.lastPathComponent)
+        try await wait { !reader.isLoading }
+        #expect(message() == ReaderModel.Message(title: "There is no summary yet", detail: "Transcribing 40%"))
+        #expect(!reader.canCopy && reader.silence(.me) == nil)
+        (stage.engines.waits, stage.engines.summaryWaits) = (false, true)
+        try await wait { message()?.detail == "Writing the summary" }
+        stage.engines.summaryWaits = false
+        try await wait { page()?.contains("The moon base is ready") == true }
+
+        // The sound goes first.
+        var manifest = try #require(SessionStore.manifest(in: folder))
+        manifest.audioDeletedAt = Date()
+        try SessionStore.write(manifest, in: folder)
+        for file in RetentionPolicy.audioFiles { try FileManager.default.removeItem(at: folder.appendingPathComponent(file)) }
+        reader.play(.me)
+        try await wait { reader.silence(.me) == "The sound has been deleted" }
+        #expect(stage.played.isEmpty && page() != nil)
+        try FileManager.default.removeItem(at: folder)
+        reader.reload()
+        try await wait { reader.isGone && !reader.isLoading }
+        #expect(message()?.title == "This recording is no longer in the folder" && !reader.canCopy)
     }
 
     /// The transcript can be read while the summary is still being written.

@@ -41,6 +41,17 @@ struct RecorderWorld {
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
     /// Opens the folder of a file in the Finder with the file selected.
     var reveal: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
+    /// Opens a sound in QuickTime Player. The program of the owner for sound is often Music, which would add the recording
+    /// to its library.
+    var play: (URL) -> Void = { file in
+        let workspace = NSWorkspace.shared
+        guard let player = workspace.urlForApplication(withBundleIdentifier: "com.apple.QuickTimePlayerX") else {
+            return workspace.activateFileViewerSelecting([file])
+        }
+        workspace.open([file], withApplicationAt: player, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if error != nil { DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting([file]) } }
+        }
+    }
 
     static func live(home: HomeFolder, programs: OtherPrograms) -> RecorderWorld {
         let files = FileManager.default, support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

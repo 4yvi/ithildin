@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 @MainActor
 enum SnapshotCommand {
     static func run(_ options: LaunchOptions, path: String) throws {
+        if options.reader != nil { return try paintReader(options, path: path) }
         if options.section != nil { return try paintSettings(options, path: path) }
         try options.checkPictureSize()
         let zoom = options.settings.zoom
@@ -85,26 +86,42 @@ enum SnapshotCommand {
         try write(context, to: path)
     }
 
-    /// The window of the settings over a wallpaper. The real one lies on Liquid Glass, which only the screen can show:
-    /// here the wallpaper is blurred and tinted instead.
     private static func paintSettings(_ options: LaunchOptions, path: String) throws {
-        let margin = 40.0, width = SettingsWindowController.size.width, height = options.height ?? SettingsWindowController.size.height
-        let canvas = CGSize(width: width + 2 * margin, height: height + 2 * margin)
+        let model = SettingsModel(island: island(options))
+        if let section = options.section { model.open(section) }
+        model.tab = options.effectTab
+        model.search = options.search
+        var size = SettingsWindowController.size
+        size.height = options.height ?? size.height
+        try paintWindow(SettingsView(model: model).environment(\.frozenMs, options.timeMs), size: size, options, path: path)
+    }
+
+    private static func paintReader(_ options: LaunchOptions, path: String) throws {
+        let island = island(options), model = ReaderModel(island: island)
+        if let text = options.reader { model.open(text, of: options.recordingID(island) ?? "") }
+        // The text comes from another thread.
+        while model.isLoading { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+        let usual = ReaderWindowController.size, size = CGSize(width: options.width ?? usual.width, height: options.height ?? usual.height)
+        try paintWindow(ReaderView(model: model), size: size, options, path: path)
+    }
+
+    private static func island(_ options: LaunchOptions) -> IslandModel {
         var scenery = options.scene
         scenery.isFrozen = true
         let world = DemoWorld(scenery)
         world.isRussian = options.settings.language == .ru
-        let services = options.hasNoServices ? NoServices.make() : world.services
-        let model = SettingsModel(island: IslandModel(services: services, settings: options.settings))
-        if let section = options.section { model.open(section) }
-        model.tab = options.effectTab
-        model.search = options.search
+        return IslandModel(services: options.hasNoServices ? NoServices.make() : world.services, settings: options.settings)
+    }
 
+    /// A window over a wallpaper. The real one lies on Liquid Glass, which only the screen can show: here the wallpaper is
+    /// blurred and tinted instead.
+    private static func paintWindow(_ content: some View, size: CGSize, _ options: LaunchOptions, path: String) throws {
+        let margin = 40.0, canvas = CGSize(width: size.width + 2 * margin, height: size.height + 2 * margin)
         let context = try makeContext(canvas, scale: options.scale), behind = try makeContext(canvas, scale: options.scale)
         guard Backdrop.draw(options.backdrop, in: context, size: canvas), Backdrop.draw(options.backdrop, in: behind, size: canvas) else {
             throw LaunchOptions.Problem(message: "cannot read \(options.backdrop)")
         }
-        let frame = CGRect(x: margin, y: margin, width: width, height: height)
+        let frame = CGRect(origin: CGPoint(x: margin, y: margin), size: size)
         let shape = CGPath(roundedRect: frame, cornerWidth: Look.windowRadius, cornerHeight: Look.windowRadius, transform: nil)
         context.saveGState()
         context.setShadow(offset: CGSize(width: 0, height: -26 * options.scale), blur: 70 * options.scale, color: CGColor(gray: 0, alpha: 0.53))
@@ -125,7 +142,7 @@ enum SnapshotCommand {
         context.setFillColor(red: Look.tint.r, green: Look.tint.g, blue: Look.tint.b, alpha: Look.tint.a)
         context.fill(frame)
         context.translateBy(x: margin, y: margin)
-        let view = NSHostingView(rootView: SettingsView(model: model).environment(\.frozenMs, options.timeMs))
+        let view = NSHostingView(rootView: content)
         view.sizingOptions = []
         draw(view, size: frame.size, in: context)
         context.restoreGState()
