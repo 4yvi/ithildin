@@ -31,6 +31,11 @@ struct ContentBuilder {
 
     /// The next meeting. In the last hour of the day it may be one of tomorrow, then it begins after minute 1440.
     private func next(after day: DaySchedule) -> DayEvent? {
+        // The real moments first: on the night the clocks change the minutes of the day do not tell what comes next.
+        let now = services.states.now
+        if let next = day.events.filter({ $0.begins.map { $0 > now } ?? false }).min(by: { ($0.begins ?? now) < ($1.begins ?? now) }) {
+            return next
+        }
         if let next = day.next { return next }
         guard time.minute >= 1380 else { return nil }
         // What runs over midnight is there tomorrow too, from its first minute.
@@ -95,12 +100,12 @@ struct ContentBuilder {
                 content.buttons = open
                 return content
             }
-            let text = request.question.text, saysMore = request.rules != "Bash(\(text))"
+            let rules = request.rules.map { Self.always($0.place)(lang) + " " + $0.names }.joined(separator: "\n")
             content.title = Phrase.claudeNeedsPermission(lang)
             content.detail = session.project
-            content.quote = Quote(text, hidden: request.question.hidden, rules: saysMore ? request.rules : nil)
+            content.quote = Quote(request.question.text, hidden: request.question.hidden, rules: rules.isEmpty ? nil : rules)
             content.buttons = [StateButton(Phrase.allow(lang), .allow(request.id))]
-                + (request.rules != nil ? [StateButton(Phrase.always(lang), .always(request.id))] : [])
+                + (!rules.isEmpty ? [StateButton(Phrase.always(lang), .always(request.id))] : [])
                 + [StateButton(Phrase.deny(lang), .deny(request.id))]
         case .done:
             content.title = Phrase.claudeIsDone(lang)
@@ -112,6 +117,15 @@ struct ContentBuilder {
             content.buttons = open
         }
         return content
+    }
+
+    private static func always(_ place: ClaudeSession.Rule.Place) -> Phrase {
+        switch place {
+        case .session: .alwaysInSession
+        case .localSettings: .alwaysInProject
+        case .projectSettings: .alwaysForProject
+        case .userSettings: .alwaysEverywhere
+        }
     }
 
     // MARK: - Calendar
@@ -126,7 +140,7 @@ struct ContentBuilder {
                 content.title = Phrase.noMoreMeetings(lang)
                 return content
             }
-            let left = event.start - time.minute
+            let left = event.begins.map { Int(($0.timeIntervalSince(services.states.now) / 60).rounded(.up)) } ?? event.start - time.minute
             content.text = left < 100 ? texts.minutes(left) : nil
             content.title = texts.startsTitle(in: left)
         case .last:
@@ -156,7 +170,10 @@ struct ContentBuilder {
     }
 
     private func meeting(_ id: StateID) -> StateContent {
-        let day = schedule(dayOffset: 0), event = day.event(services.recorder.eventID)
+        let day = schedule(dayOffset: 0)
+        var event = day.event(services.recorder.eventID)
+        // The offer is about the call that has just begun, the call without a recording is the one before it.
+        if id == .call && services.states.active.contains(.offer) { event = day.events.first { day.isNow($0) && $0.id != event?.id } ?? event }
         let title = event?.title ?? services.recorder.callName ?? Phrase.callWithoutAnEvent(lang)
         let left = event.flatMap { day.isNow($0) ? ", " + texts.left($0.end - time.minute) : nil } ?? ""
         var content = StateContent()
@@ -173,7 +190,7 @@ struct ContentBuilder {
             content.detail = title + left
             content.buttons = [StateButton(Phrase.stopRecording(lang), .stopRecording)]
         case .call:
-            content.text = day.current.map { texts.minutes($0.end - time.minute) }
+            content.text = (event.flatMap { day.isNow($0) ? $0 : nil } ?? day.current).map { texts.minutes($0.end - time.minute) }
             content.title = Phrase.callTitle(lang)
             // Record has been pressed, and here is why nothing has come of it.
             content.detail = services.recorder.recorderNote?(lang) ?? title + left

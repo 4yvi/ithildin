@@ -5,6 +5,7 @@ import LightCore
 import NotchCore
 import RecorderCore
 import SwiftUI
+import SyncCore
 
 struct GeneralPage: View {
     var model: SettingsModel
@@ -292,8 +293,14 @@ struct TakeoverRow: View {
     var body: some View {
         let texts = Formatters(lang)
         Rows {
-            Row(texts.stillDoneBy(takeover.app), note: takeover.isRunning ? texts.quitFirst(takeover.app) : Phrase.takeOverReady(lang)) {
-                TextButton((isSure ? Phrase.takeOverConfirm : .takeOver)(lang), action: action).disabled(takeover.isRunning)
+            if takeover.isReplacement {
+                Row(texts.stillDoneBy(takeover.app), note: takeover.isRunning ? texts.quitFirst(takeover.app) : Phrase.takeOverReady(lang)) {
+                    TextButton((isSure ? Phrase.takeOverConfirm : .takeOver)(lang), action: action).disabled(takeover.isRunning)
+                }
+            } else {
+                Row(Phrase.syncIsOff(lang), note: Phrase.syncIsOffNote(lang)) {
+                    TextButton((isSure ? Phrase.turnOnConfirm : .turnOn)(lang), action: action)
+                }
             }
         }
     }
@@ -308,8 +315,14 @@ struct SyncPage: View {
         PageTitle(title: .calendarSync, note: .syncNote, lang: lang)
         if let takeover = facts.syncTakeover {
             VStack(alignment: .leading, spacing: 0) {
-                TakeoverRow(takeover: takeover, lang: lang, isSure: model.notice == .askTakeover) { model.takeOverSync() }
+                TakeoverRow(takeover: takeover, lang: lang, isSure: model.isSureOfTakeover) { model.takeOverSync() }
                 if model.notice == .askTakeover { NoticeLine(text: model.noticeText) }
+            }
+            .padding(.bottom, 14)
+        }
+        if case .blocked(let plan) = facts.syncState {
+            Rows {
+                Row(texts(plan), note: Phrase.largePassNote(lang)) { TextButton(Phrase.allowOnce(lang)) { model.allowBlockedSync() } }
             }
             .padding(.bottom, 14)
         }
@@ -335,8 +348,10 @@ struct SyncPage: View {
             TextButton((model.notice == .askRemoval ? Phrase.confirmRemove : .removeMirrored)(lang)) { model.removeMirrored() }.disabled(!isAble)
         }
         .padding(.top, 14)
-        NoticeLine(text: facts.hasSync ? model.notice == .askTakeover ? nil : model.noticeText : Phrase.partNotReady(lang))
+        NoticeLine(text: facts.hasSync ? model.notice == .askTakeover ? nil : model.syncNoticeText : Phrase.partNotReady(lang))
     }
+
+    private func texts(_ plan: SyncReport) -> String { model.texts.largePass(added: plan.added, changed: plan.changed, removed: plan.removed) }
 
     private var rules: some View {
         let lang = model.lang, settings = model.settings
@@ -385,6 +400,7 @@ struct CountryPage: View {
                 model.change { $0.lightsInFlagColors = isOn }
             }
         }
+        if let other = model.facts.otherCountryProgram { NoticeLine(text: model.texts.alsoShown(by: other)) }
         if !model.facts.hasCountry { NoticeLine(text: Phrase.partNotReady(lang)) }
         Heading(Phrase.allFlags(lang))
         Field(name: Phrase.searchCountries(lang), text: model.search, prompt: Phrase.searchCountries(lang)) { model.search = $0 }

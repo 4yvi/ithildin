@@ -13,6 +13,8 @@ public struct DayEvent: Equatable, Hashable, Sendable, Identifiable {
     public var attendees: Int?
     public var place: String?
     public var link: MeetingLink?
+    /// The real moment, also when it was the day before. Nil for a made-up event.
+    public var begins: Date?
 
     public init(
         id: String, title: String, start: Int, end: Int, source: Source, attendees: Int? = nil, place: String? = nil,

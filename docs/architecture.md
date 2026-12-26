@@ -1,0 +1,96 @@
+# Architecture
+
+One process, `Ithildin.app`, without a Dock icon, and one small helper, `ithildin-hook`, which Claude Code runs. Logic is in modules without UI; the app target holds the windows and everything that touches the system.
+
+## Modules
+
+| Module | What is in it |
+| --- | --- |
+| `IthildinKit` | shared value types: colours, languages, motion, the home folder |
+| `LightCore` | the light around the notch: geometry, 18 bursts, 9 work effects, 7 hover effects |
+| `PixelCore` | pixel icons, marks and flags |
+| `NotchCore` | states and their order, opening and closing, sizes, settings, texts in two languages |
+| `CalendarCore` | a day of meetings, overlaps, links, the numbers behind the eight views |
+| `ClaudeCore` | hook events, sessions, permission replies, changes to `settings.json` |
+| `RecorderCore` | noticing calls, the files of a recording, transcripts, summaries, retention |
+| `SyncCore` | what to add, change and remove to keep two calendars in step |
+| `CountryCore` | reading the answer about the IP address, noticing a new country |
+| `Ithildin` | windows, panel, settings, services, demo, pictures and measurements |
+| `ithildin-hook` | hands one hook event to the app; no Foundation, so that it starts quickly |
+
+Each core module depends only on `IthildinKit`, except `NotchCore`, which also uses `LightCore` and `PixelCore`.
+
+## From an event to the screen
+
+1. A service (`Services/`) changes and calls `onChange`. The services answer to the protocols in `Providers.swift`; `DemoWorld` answers to the same ones with an invented day, and `NoServices` stands in for a part that is missing.
+2. `LiveStates` gathers what is on, the newest first, and lets good news go after its time (`Lifetimes`): done 30 s, summary 60 s, "another one started" 10 s, country 8 s, calendars in sync 4 s.
+3. `IslandModel` puts the states into words with `ContentBuilder`.
+4. `NotchMachine` decides what is open. It is a pure state machine: an input goes in, effects come out.
+5. `NotchController` carries the effects out: it moves the windows, starts the light and the clock.
+
+`StateSpec` in `StateID.swift` lists for each of the 17 states its importance, colour, icon, motion and whether it opens the card by itself. The place of a part in the bar never changes.
+
+## Windows
+
+- `LightWindow` spans the screen, never changes its size and lets every click through. It holds the shade, the glow, the black shape and the moving light.
+- `IslandWindow` holds the bar and the panel. It takes the keyboard only when the panel was opened by a click, so hovering never takes the focus away.
+
+`ScreenTracker` finds the screen with a notch. Without one there are no windows.
+
+## Light
+
+Effects are pure functions from geometry, time and seeds to a list of `Primitive`s. `LightRenderer` paints the list with Core Graphics. The outline is painted again only when it changes; blinking and breathing are layer opacity, animated by the system. While the notch is idle there is no display link and no timer.
+
+The list of primitives, the pixel frames and the calendar numbers are compared in the tests with values exported from the mock-up, see [Tools/golden](../Tools/golden).
+
+## Claude Code
+
+`HooksInstaller` edits `~/.claude/settings.json` only on Connect and Disconnect: it copies the file, writes a new one beside it, checks that nobody else has changed the original meanwhile, and renames. Links and access rights stay. Our entries are recognised by `ithildin-hook` in the command.
+
+The helper connects to `hook.sock` in `~/Library/Application Support/Ithildin`. The folder is open to its owner only, and both sides check that the other belongs to the same user. The talk is made of lines:
+
+```
+helper → app   {"v":1,"pid":…,"hostBundleID":…,"event":{…}}
+app → helper   +              the request is taken (permissions only)
+app → helper   <text>         what the helper prints for Claude Code
+```
+
+- Every event but a permission is sent and forgotten, within 300 ms at most.
+- A request is held only while it can be seen in the notch. Otherwise the connection is closed at once.
+- A closed connection means no answer. The helper then prints nothing and exits with 0, and Claude Code asks in the terminal. It never exits with 2, which would block the tool.
+- An answer is sent only from a click. When the session moves on or Claude Code quits, the request is dropped without a decision.
+
+## Calendar and sync
+
+One service reads events through EventKit and sets a single timer for the next moment that matters. Mirrored events carry a marker at the end of their notes, in the form CalMirror used: `[calmirror:…]`. The marker tells a mirror from a real event, links it to its source, and only events with it are ever changed or deleted. A pass that would add and change, or delete, more than 25 events waits for a click.
+
+## Recorder
+
+Core Audio says which processes use a microphone, without a permission and without polling: `CallSignals` listens for changes, `CallWatch` makes calls of them. A silent microphone may only be muted, so it leads to a question at most. A program that has quit or has had nothing to do with sound for a minute is gone, then a recording begun in its call stops by itself.
+
+The microphone and the sound of the Mac are recorded into two files. They are written in fragments: a crash costs the last seconds, and the next start gives the recording its end. After the call `whisper.cpp`, linked into the app, writes the transcript, and `llama-server` from llama.cpp, a separate program inside the app that listens on 127.0.0.1 only, writes the summary. It ends with the app even after a crash, because it waits on a pipe from it. They are apart because both contain their own copy of ggml. `scripts/build-native.sh` builds them into `Vendor/`. Without that folder the package builds too, but does not transcribe; after adding it run `swift package clean`.
+
+Old sound is deleted 20 seconds after the start, a minute after the setting has changed, and once a day. Only `me.m4a` and `others.m4a` named by our own manifest in a folder named by a date can go, only with a transcript next to them, and never through a link.
+
+## Country
+
+A request to `ip-api.com` every 30 seconds and after a change of the network. News is a new country, not a new address. Without a network the last country is kept.
+
+## Taking over from older apps
+
+While CalMirror or Meeting Reporter still does the work of a part, that part is on standby: sync allows only a dry run, the recorder neither listens for calls nor touches recordings; only a recording that already runs goes on. "Take over" ends that and works only after the other program has quit.
+
+## Settings and files
+
+Settings are one JSON value under `settings.v1` in the defaults of the app. Reading never fails: a broken value becomes the default one, and unknown keys are kept for the version that wrote them. `ITHILDIN_HOME=<folder>` moves settings, socket, helper and the Claude Code settings into that folder, so a debug run stays away from the real ones.
+
+## Checking the look
+
+- `--demo` runs the app with an invented day, `--state`, `--mix`, `--mode` and others choose the moment. An unknown option prints the full list.
+- `--snapshot <file.png>` paints the same into a file with the code that paints the screen, without any permission.
+- `scripts/snapshots.sh` makes the whole set: 17 states, 22 combinations, 8 calendars and 8 pages of settings in both languages, 232 pictures in `dist/snapshots`, about 260 MB. `SCALE=1` makes it smaller. `--readme` renews `docs/screenshots`.
+- `--bench` and `--bench-work` measure processor time and late frames on the real screen; use a release build.
+
+## Release
+
+Pushing a tag `v1.2.3` starts `.github/workflows/release.yml`: engines, tests, `scripts/package.sh 1.2.3`, then a `.dmg` and a `.zip` in a GitHub release. `SIGN_IDENTITY` picks a certificate for `package.sh`; without it the signature is ad hoc and macOS forgets the permissions with every build.

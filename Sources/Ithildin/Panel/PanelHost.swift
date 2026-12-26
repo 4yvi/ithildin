@@ -32,6 +32,24 @@ final class PanelHost: IslandPanel {
     private(set) var dayOffset: Int
     private(set) var selected: String?
     private var shownWidth = 0.0
+    private var layout = Layout() {
+        didSet { if layout != oldValue { model.buttonsMoved() } }
+    }
+
+    /// Everything that decides where the buttons are and what they do, but not the seconds that go by.
+    private struct Layout: Equatable {
+        struct Item: Equatable {
+            var id: StateID
+            var buttons: [StateButton]
+            var quote: Quote?
+            /// Whose words they are.
+            var source: String?
+        }
+
+        var mode = NotchMode.shut
+        var items: [Item] = []
+        var width = 0.0, height = 0.0
+    }
 
     init(model: IslandModel, dayOffset: Int = 0, selected: String? = nil) {
         self.model = model
@@ -41,6 +59,7 @@ final class PanelHost: IslandPanel {
         let container = PanelContainer(hosting: hosting, strip: strip, scroll: scroll)
         view = container
         actions.perform = { [weak model] in model?.perform($0) }
+        scroll.onMove = { [weak model] in model?.buttonsMoved() }
         actions.selectDay = { [weak self] day in
             self?.dayOffset = day
             self?.selected = nil
@@ -67,6 +86,7 @@ final class PanelHost: IslandPanel {
             strip.forget()
             scroll.offset = 0
             state.mode = .shut
+            layout = Layout()
             return
         }
         if presentation.mode == .shut { return }
@@ -74,6 +94,11 @@ final class PanelHost: IslandPanel {
         if new == state { return }
         let isNewChoice = new.day?.selected != state.day?.selected
         state = new
+        layout.mode = new.mode
+        layout.items = new.items.map { item in
+            let content = item.content
+            return Layout.Item(id: item.id, buttons: content.buttons, quote: content.quote, source: content.quote.map { _ in content.detail })
+        }
         // The first time the width comes a moment later.
         if let day = new.day, shownWidth > 0 {
             strip.prepare(day, viewport: shownWidth, reveals: isNewChoice, isAnimated: view.window != nil)
@@ -87,10 +112,11 @@ final class PanelHost: IslandPanel {
             if let day = state.day { strip.prepare(day, viewport: width, reveals: day.selected != nil, isAnimated: false) }
             render()
         }
-        let content = hosting.fittingSize.height.rounded(.up)
+        let content = hosting.fittingSize.height
         hosting.contentHeight = content
         scroll.limit = max(0, content - limit)
         scroll.offset = min(scroll.offset, scroll.limit)
+        (layout.width, layout.height) = (width, content)
         return min(content, limit)
     }
 
@@ -106,7 +132,10 @@ final class PanelHost: IslandPanel {
 /// How far the panel is scrolled when it does not fit on the screen.
 @MainActor @Observable
 final class PanelScroll {
-    var offset = 0.0
+    var offset = 0.0 {
+        didSet { if offset != oldValue { onMove() } }
+    }
+    @ObservationIgnored var onMove: () -> Void = {}
     @ObservationIgnored var limit = 0.0
 }
 
@@ -114,7 +143,20 @@ private struct ScrolledPanel: View {
     var content: PanelRoot
     @Environment(PanelScroll.self) private var scroll
 
-    var body: some View { content.offset(y: -scroll.offset) }
+    var body: some View { WholePoints { content }.offset(y: -scroll.offset) }
+}
+
+/// Makes its content as high as the nearest whole point, as browsers do, and keeps it at the top. Otherwise the window
+/// would round it up and put the content in the middle, half a point lower.
+private struct WholePoints: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(proposal) ?? .zero
+        return CGSize(width: size.width, height: size.height.rounded())
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: proposal)
+    }
 }
 
 final class PanelHostingView: NSHostingView<AnyView> {

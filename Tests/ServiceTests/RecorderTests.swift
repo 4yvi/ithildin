@@ -78,36 +78,29 @@ private final class Stage {
     let signals = FakeSignals(), sound = FakeSound(), engines = FakeEngines(), calendar = FakeCalendar()
     var now = Date(timeIntervalSince1970: 1_790_000_000)
     var isOldRunning = false, access = AccessState.granted, asked = 0, opened: [URL] = []
-    private var changed: () -> Void = {}
     private(set) var recorder: RecorderService!
     private(set) var model: IslandModel!
     var states: LiveStates!
 
-    init(takeOver: Bool = true, old: MeetingReporterImport = .absent, hasPredecessor: Bool = true, settings: Settings = Settings()) throws {
+    init(takeOver: Bool = true, hasPredecessor: Bool = true) throws {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         let access = SoundAccess(state: { [unowned self] in self.access }, ask: { [unowned self] done in
             asked += 1
             done()
         })
         let world = RecorderWorld(
-            memory: home.appendingPathComponent("recorder.json"), usualFolder: home.appendingPathComponent("Recordings"), onlyInside: home,
-            signals: signals, makeSound: { [sound] in sound }, access: access, engines: engines, readOldSettings: { old },
+            memory: ServiceMemory(home: HomeFolder(environment: ["ITHILDIN_HOME": home.path], applicationSupport: home)), usualFolder: home.appendingPathComponent("Recordings"), onlyInside: home,
+            signals: signals, makeSound: { [sound] in sound }, access: access, engines: engines,
             hasPredecessor: { hasPredecessor }, isOldAppRunning: { [unowned self] in isOldRunning },
-            watchPrograms: { [unowned self] in
-                changed = $0
-                return nil
-            },
             now: { [unowned self] in now }, open: { [unowned self] in opened.append($0) }
         )
-        recorder = RecorderService(world: world)
+        recorder = RecorderService(world: world, settings: Settings())
         recorder.meetings = calendar
         states = LiveStates(sources: [LiveStates.Source(states: { [unowned self] in recorder.states }, expire: { [unowned self] in if $0 == .ready { recorder.putSummaryOff() } })])
         var services = NoServices.make()
         (services.states, services.recorder) = (states, recorder)
-        model = IslandModel(services: services, settings: settings)
-        recorder.settings = { [unowned self] in model.settings }
-        recorder.changeSettings = { [unowned self] edit in edit(&model.settings) }
-        model.onSettings = { [unowned self] _ in recorder.settingsChanged() }
+        model = IslandModel(services: services)
+        model.onSettings = { [unowned self] in recorder.settings = $0 }
         recorder.begin()
         if takeOver { recorder.takeOverRecording() }
     }
@@ -142,7 +135,7 @@ private final class Stage {
 
     func oldApp(isRunning: Bool) {
         isOldRunning = isRunning
-        changed()
+        recorder.programsChanged()
     }
 }
 
@@ -178,20 +171,36 @@ struct RecorderTests {
     }
 
     @Test func theOldSettingsComeAlongOnce() throws {
-        let folder = URL(fileURLWithPath: "/x/meetings")
-        let old = RecorderSettings(recordingsFolder: folder, suggestOnCall: false, retentionDays: 90, summarize: false)
-        let stage = try Stage(takeOver: false, old: .found(old))
-        defer { stage.end() }
-        let settings = stage.model.settings
-        #expect(!settings.offersToRecord && !settings.writesSummary && settings.keepAudioDays == 90 && settings.recordingsFolder == folder.path)
-        // A debug run does not leave its home all the same.
-        #expect(stage.recorder.folder == stage.recordings)
+        let name = "ithildin-test-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name)), domain = name + ".old"
+        defer { [name, domain].forEach(defaults.removePersistentDomain) }
+        let usual = HomeFolder(environment: [:], applicationSupport: URL(fileURLWithPath: "/nowhere")), memory = ServiceMemory(home: usual, defaults: defaults)
+        let old = RecorderSettings(recordingsFolder: URL(fileURLWithPath: "/x/meetings"), suggestOnCall: false, retentionDays: 90, summarize: false)
+        defaults.setPersistentDomain(["settings.v1": try JSONEncoder().encode(old)], forName: domain)
+        let new = try #require(memory.migratedRecorder(Settings(), domain: domain))
+        #expect(!new.offersToRecord && !new.writesSummary && new.keepAudioDays == 90 && new.recordingsFolder == "/x/meetings")
+        #expect(memory.migratedRecorder(Settings(), domain: domain) == nil && !memory.has(.meetingReporterWasUnreadable))
+    }
 
-        let broken = try Stage(old: .unreadable)
-        defer { broken.end() }
-        #expect(broken.model.settings.keepAudioDays == 0 && broken.recorder.recorderNote == .oldSettingsUnreadable)
-        broken.model.settings.keepAudioDays = 30
-        #expect(broken.recorder.recorderNote == nil)
+    @Test func unreadableSettingsDeleteNothing() throws {
+        let name = "ithildin-test-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name)), domain = name + ".old"
+        defer { [name, domain].forEach(defaults.removePersistentDomain) }
+        let memory = ServiceMemory(home: HomeFolder(environment: [:], applicationSupport: URL(fileURLWithPath: "/nowhere")), defaults: defaults)
+        defaults.setPersistentDomain(["settings.v1": "?"], forName: domain)
+        #expect(memory.migratedRecorder(Settings(), domain: domain)?.keepAudioDays == 0 && memory.has(.meetingReporterWasUnreadable))
+        // A home of its own never looks.
+        let debug = ServiceMemory(home: HomeFolder(environment: ["ITHILDIN_HOME": "/nowhere/x"], applicationSupport: URL(fileURLWithPath: "/nowhere")), defaults: defaults)
+        #expect(debug.migratedRecorder(Settings(), domain: domain) == nil)
+    }
+
+    @Test func aDebugRunStaysInItsHome() throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.model.settings.recordingsFolder = "/x/meetings"
+        #expect(stage.recorder.folder == stage.recordings)
+        stage.model.settings.recordingsFolder = stage.home.path + "/../elsewhere"
+        #expect(stage.recorder.folder == stage.recordings)
+        stage.model.settings.recordingsFolder = stage.home.path + "/Other"
+        #expect(stage.recorder.folder.lastPathComponent == "Other")
     }
 
     // MARK: - Calls

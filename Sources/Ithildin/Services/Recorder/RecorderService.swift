@@ -7,14 +7,8 @@ import RecorderCore
 @MainActor
 final class RecorderService: RecorderProviding {
     var onChange: () -> Void = {}
-    /// Until somebody gives the real ones, nothing is ever deleted.
-    var settings: () -> Settings = {
-        var settings = Settings()
-        settings.keepAudioDays = 0
-        return settings
-    }
-    /// For the settings that come from Meeting Reporter.
-    var changeSettings: ((inout Settings) -> Void) -> Void = { _ in }
+    /// The settings of the owner. They have to be passed on whenever they change.
+    var settings: Settings { didSet { settingsChanged(from: oldValue) } }
     /// Without it a call goes by the name of its program.
     weak var meetings: (any MeetingLookup)?
 
@@ -35,7 +29,7 @@ final class RecorderService: RecorderProviding {
         var quietSince: Date?
     }
 
-    private static let appName = "Meeting Reporter"
+    private static let appName = OtherPrograms.Program.meetingReporter.name
     /// The first look at the recordings must not make the start of the app slower.
     static let firstLook: TimeInterval = 20
     /// A setting that deletes something may have been a slip.
@@ -47,10 +41,10 @@ final class RecorderService: RecorderProviding {
 
     private let world: RecorderWorld
     private let transcriber: Transcriber
-    private var memory = RecorderMemory()
-    private var known = Settings()
+    /// The owner has let this app do the work of Meeting Reporter.
+    private var isOurs: Bool
+    private let hasUnreadSettings: Bool
     private var watch = CallWatch()
-    private var programs: AnyObject?
     private var isStarted = false, isAllowed = false, isListening = false
 
     private var recording: Recording?
@@ -73,12 +67,13 @@ final class RecorderService: RecorderProviding {
     private var watchTimer: Timer?
     private var upkeepTimer: Timer?
 
-    init(world: RecorderWorld) {
+    init(world: RecorderWorld, settings: Settings) {
         self.world = world
+        self.settings = settings
+        (isOurs, hasUnreadSettings) = (world.memory.has(.recorderIsOurs), world.memory.has(.meetingReporterWasUnreadable))
         transcriber = Transcriber(engines: world.engines)
-        if let data = try? Data(contentsOf: world.memory), let kept = try? JSONDecoder().decode(RecorderMemory.self, from: data) { memory = kept }
-        transcriber.language = { [weak self] in self?.settings().language ?? .en }
-        transcriber.writesSummary = { [weak self] in self?.settings().writesSummary ?? false }
+        transcriber.language = { [weak self] in self?.settings.language ?? .en }
+        transcriber.writesSummary = { [weak self] in self?.settings.writesSummary ?? false }
         transcriber.onChange = { [weak self] in self?.transcriberChanged() }
         transcriber.onFinished = { [weak self] name in
             guard let self, self.isAllowed else { return }
@@ -90,18 +85,14 @@ final class RecorderService: RecorderProviding {
     /// The app has started.
     func begin() {
         isStarted = true
-        if !memory.hasImported { bringSettings() }
         // Nobody has recorded here before: there is nothing to take over.
-        if !memory.hasTakenOver && !world.hasPredecessor() { remember { $0.hasTakenOver = true } }
-        known = settings()
-        programs = world.watchPrograms { [weak self] in self?.programsChanged() }
+        if !isOurs && !world.hasPredecessor() { takeOver() }
         change { updateActivity() }
     }
 
     /// The app quits: what is being recorded is kept, what is being written down begins anew next time.
     func end() {
         isStarted = false
-        programs = nil
         world.signals.stop()
         [watchTimer, upkeepTimer].forEach { $0?.invalidate() }
         for var open in [recording, starting].compactMap({ $0 }) {
@@ -115,60 +106,32 @@ final class RecorderService: RecorderProviding {
 
     // MARK: - Who may do the work
 
-    private func bringSettings() {
-        switch world.readOldSettings() {
-        case .absent: break
-        case .unreadable:
-            changeSettings { $0.keepAudioDays = 0 }
-            memory.importHasFailed = true
-        case .found(let old):
-            changeSettings { new in
-                (new.offersToRecord, new.writesSummary, new.keepAudioDays) = (old.suggestOnCall, old.summarize, old.retentionDays)
-                new.recordingsFolder = old.recordingsFolder?.path ?? ""
-            }
-        }
-        remember { $0.hasImported = true }
-    }
-
-    @discardableResult
-    private func remember(_ edit: (inout RecorderMemory) -> Void) -> Bool {
-        var new = memory
-        edit(&new)
-        do {
-            try FileManager.default.createDirectory(at: world.memory.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(new).write(to: world.memory, options: .atomic)
-            memory = new
-            return true
-        } catch {
-            NSLog("Ithildin cannot write %@: %@", world.memory.lastPathComponent, error.localizedDescription)
-            return false
-        }
+    private func takeOver() {
+        world.memory.set(.recorderIsOurs)
+        isOurs = world.memory.has(.recorderIsOurs)
     }
 
     var recorderTakeover: Takeover? {
         let isRunning = world.isOldAppRunning()
-        return memory.hasTakenOver && !isRunning ? nil : Takeover(app: Self.appName, isRunning: isRunning)
+        return isOurs && !isRunning ? nil : Takeover(app: Self.appName, isRunning: isRunning)
     }
 
     func takeOverRecording() {
-        if memory.hasTakenOver || world.isOldAppRunning() { return onChange() }
+        if isOurs || world.isOldAppRunning() { return onChange() }
         change {
-            remember { $0.hasTakenOver = true }
+            takeOver()
             updateActivity()
         }
     }
 
-    private func programsChanged() {
-        change { updateActivity() }
-        // The program of the call may have quit.
-        if isListening { world.signals.look() }
-    }
+    /// Meeting Reporter has started or has quit.
+    func programsChanged() { change { updateActivity() } }
 
     /// Two programs must not write down the same recordings, and what is switched off does nothing. A recording that runs
     /// goes on beside Meeting Reporter, but not when the part is switched off: it could not be seen any more.
     private func updateActivity() {
-        let isOn = known.enabledParts.contains(.meet)
-        let isAllowed = isStarted && isOn && memory.hasTakenOver && !world.isOldAppRunning()
+        let isOn = settings.enabledParts.contains(.meet)
+        let isAllowed = isStarted && isOn && isOurs && !world.isOldAppRunning()
         if isAllowed != self.isAllowed {
             self.isAllowed = isAllowed
             if isAllowed {
@@ -193,10 +156,9 @@ final class RecorderService: RecorderProviding {
         scheduleLook()
     }
 
-    func settingsChanged() {
-        let new = settings(), old = known
-        if new == old { return }
-        known = new
+    private func settingsChanged(from old: Settings) {
+        let new = settings
+        if new == old || !isStarted { return }
         change {
             if !new.asksWhenCallEnds { askedAt = nil }
             if !new.offersToRecord { offeredAt = nil }
@@ -259,7 +221,7 @@ final class RecorderService: RecorderProviding {
             recording = open
             return
         }
-        if starting != nil || !isAllowed || !known.offersToRecord { return }
+        if starting != nil || !isAllowed || !settings.offersToRecord { return }
         if let handled, handled.app == app, handled.meeting == callMeeting?.id,
            handled.quietSince.map({ now.timeIntervalSince($0) < Self.longestPause }) ?? true {
             self.handled?.quietSince = nil
@@ -272,7 +234,7 @@ final class RecorderService: RecorderProviding {
     private func callFellSilent() {
         (callSince, callMeeting, offeredAt) = (nil, nil, nil)
         handled?.quietSince = world.now()
-        if let recording, !recording.goesOn, known.asksWhenCallEnds { askedAt = world.now() }
+        if let recording, !recording.goesOn, settings.asksWhenCallEnds { askedAt = world.now() }
     }
 
     /// A fact. A question that nobody has answered is answered by it.
@@ -309,7 +271,7 @@ final class RecorderService: RecorderProviding {
     func start() {
         if recording != nil || starting != nil { return }
         guard isAllowed else {
-            return change { problem = known.enabledParts.contains(.meet) ? nil : .switchRecorderOn }
+            return change { problem = settings.enabledParts.contains(.meet) ? nil : .switchRecorderOn }
         }
         if soundAccess == .granted { return beginRecording() }
         change {
@@ -405,7 +367,7 @@ final class RecorderService: RecorderProviding {
     var usualFolder: String { world.usualFolder.path }
 
     var folder: URL {
-        let chosen = settings().recordingsFolder
+        let chosen = settings.recordingsFolder
         guard !chosen.isEmpty else { return world.usualFolder }
         let url = URL(fileURLWithPath: chosen, isDirectory: true)
         if let inside = world.onlyInside, !(url.standardizedFileURL.path + "/").hasPrefix(inside.standardizedFileURL.path + "/") {
@@ -444,7 +406,7 @@ final class RecorderService: RecorderProviding {
         upkeepTimer = nil
         guard isAllowed else { return }
         upkeep(in: Self.day)
-        let root = folder, days = settings().keepAudioDays, now = world.now(), runID = transcriber.runID
+        let root = folder, days = settings.keepAudioDays, now = world.now(), runID = transcriber.runID
         let busy = Set([recording, starting].compactMap { $0?.folder.lastPathComponent }).union(closing)
         Task { [weak self] in
             let (pending, rows) = await Task.detached(priority: .utility) {
@@ -532,11 +494,14 @@ final class RecorderService: RecorderProviding {
         return states
     }
 
+    /// The recording that is on, for the calendar.
+    var running: (since: Date, eventID: String?)? { recording.map { ($0.manifest.startedAt, $0.manifest.eventID) } }
+
     var eventID: String? { recording?.manifest.eventID ?? callMeeting?.id }
     var callName: String? { recording?.manifest.appName ?? (watch.isOn ? watch.app.flatMap(CallApps.name) : nil) }
 
     var recorderNote: Phrase? {
-        problem ?? (memory.importHasFailed && settings().keepAudioDays == 0 ? .oldSettingsUnreadable : nil)
+        problem ?? (hasUnreadSettings && settings.keepAudioDays == 0 ? .oldSettingsUnreadable : nil)
     }
 
     var soundAccess: AccessState { world.access.state() }

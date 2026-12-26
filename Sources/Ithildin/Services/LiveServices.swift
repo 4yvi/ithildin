@@ -1,3 +1,4 @@
+import Foundation
 import IthildinKit
 import NotchCore
 
@@ -6,28 +7,73 @@ import NotchCore
 final class LiveServices {
     let claude: ClaudeService
     let recorder: RecorderService
+    let calendar: CalendarService
+    let sync: SyncService
+    let country: CountryService
+    let programs: OtherPrograms
     let states: LiveStates
     let services: Services
 
-    init(home: HomeFolder) {
-        let claude = ClaudeService(places: .current(home: home)), recorder = RecorderService(world: .live(home: home))
+    /// The settings of the owner. They have to be passed on whenever they change.
+    var settings: Settings {
+        didSet {
+            (calendar.settings, sync.settings, country.settings) = (settings, settings, settings)
+            recorder.settings = settings
+        }
+    }
+
+    init(home: HomeFolder, settings: Settings = Settings(), programs: OtherPrograms = .live()) {
+        let claude = ClaudeService(places: .current(home: home))
+        let calendar = CalendarService(store: CalendarStores.current(home: home), settings: settings)
+        // With a home of its own the sync makes dry runs only.
+        let sync = SyncService(
+            calendar: calendar, programs: programs, memory: ServiceMemory(home: home), settings: settings, mayWrite: !home.isOverridden
+        )
+        let recorder = RecorderService(world: .live(home: home, programs: programs), settings: settings)
+        let country = CountryService(lookup: .current(home: home), programs: programs, settings: settings)
         states = LiveStates(sources: [
             LiveStates.Source(states: { [weak claude] in claude?.states ?? [:] }, expire: { [weak claude] in if $0 == .done { claude?.forgetDone() } }),
-            LiveStates.Source(states: { [weak recorder] in recorder?.states ?? [:] }, expire: { [weak recorder] in if $0 == .ready { recorder?.putSummaryOff() } })
+            LiveStates.Source(
+                states: { [weak calendar] in calendar?.states ?? [:] }, expire: { [weak calendar] in if $0 == .also { calendar?.forgetAnother() } }
+            ),
+            LiveStates.Source(states: { [weak sync] in sync?.states ?? [:] }, expire: { [weak sync] in if $0 == .synced { sync?.forgetSynced() } }),
+            LiveStates.Source(
+                states: { [weak recorder] in recorder?.states ?? [:] }, expire: { [weak recorder] in if $0 == .ready { recorder?.putSummaryOff() } }
+            ),
+            LiveStates.Source(states: { [weak country] in country?.states ?? [:] }, expire: { [weak country] in if $0 == .flag { country?.forgetNews() } })
         ])
         var services = NoServices.make()
         (services.states, services.claude) = (states, claude)
+        (services.calendar, services.sync, services.country) = (calendar, sync, country)
         services.recorder = recorder
-        (self.claude, self.recorder, self.services) = (claude, recorder, services)
+        self.recorder = recorder
+        (self.claude, self.services) = (claude, services)
+        (self.calendar, self.sync, self.country, self.programs, self.settings) = (calendar, sync, country, programs, settings)
+        recorder.meetings = calendar
+        calendar.recording = { [weak recorder] in recorder?.running }
+        calendar.onStoreChange = { [weak sync] in sync?.calendarsChanged() }
+        programs.onChange = { [weak sync, weak country, weak recorder] in
+            sync?.programsChanged()
+            recorder?.programsChanged()
+            country?.onChange()
+        }
     }
 
     func start() {
         claude.start()
+        programs.start()
+        calendar.start()
+        sync.start()
+        country.start()
         recorder.begin()
     }
 
     func stop() {
         claude.stop()
         recorder.end()
+        country.stop()
+        sync.stop()
+        calendar.stop()
+        programs.stop()
     }
 }

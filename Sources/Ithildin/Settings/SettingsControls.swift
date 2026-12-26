@@ -389,7 +389,6 @@ struct PageTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Line(Text(title(lang)).tracking(-0.17), size: 17, weight: .semibold, lineHeight: 21.25)
-                .padding(.top, 1)
                 .accessibilityAddTraits(.isHeader)
             Line(Self.lines(note(lang)), limit: nil).foregroundStyle(Look.dim)
                 .accessibilityLabel(note(lang))

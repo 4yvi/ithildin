@@ -44,6 +44,8 @@ let package = Package(
         .testTarget(name: "CalendarCoreTests", dependencies: ["CalendarCore"]),
         .testTarget(name: "ClaudeCoreTests", dependencies: ["ClaudeCore"]),
         .testTarget(name: "RecorderCoreTests", dependencies: ["RecorderCore"]),
+        .testTarget(name: "SyncCoreTests", dependencies: ["SyncCore"]),
+        .testTarget(name: "CountryCoreTests", dependencies: ["CountryCore"]),
         .testTarget(name: "IthildinTests", dependencies: ["Ithildin"]),
         // The services with their sockets and helpers. In a process of their own: the tests of the windows keep the main
         // thread busy for longer than a hook waits.

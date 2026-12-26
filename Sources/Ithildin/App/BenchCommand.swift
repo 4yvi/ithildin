@@ -99,6 +99,24 @@ enum BenchCommand {
         #endif
     }
 
+    /// The usual rest: every service is on and nothing happens. Longer than the time between two looks at the country.
+    static func rest(_ controller: NotchController) async -> Bool {
+        guard controller.clock != nil else {
+            print("No screen with a notch, nothing to measure.")
+            return false
+        }
+        controller.ignoresPointer = true
+        try? await Task.sleep(for: .seconds(4))
+        controller.clock?.resetCounters()
+        controller.film?.resetCounters()
+        let cpu = cpuSeconds(), start = CACurrentMediaTime()
+        try? await Task.sleep(for: .seconds(45))
+        let share = (cpuSeconds() - cpu) / (CACurrentMediaTime() - start) * 100
+        let ticks = (controller.clock?.ticks ?? 0) + (controller.film?.frames ?? 0), isGood = ticks == 0 && share < 0.5
+        print(String(format: "live, at rest %6.3f %% of a core, %d ticks, state %@  %@", share, ticks, controller.main.rawValue, isGood ? "ok" : "too much"))
+        return isGood
+    }
+
     /// The previews of the settings move while the window is open. A closed window costs nothing.
     private static func measure(_ settings: SettingsWindowController, _ controller: NotchController) async -> Bool {
         var isGood = true

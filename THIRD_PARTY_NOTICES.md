@@ -9,6 +9,14 @@
 
 Changed here: the crab and the marks are redrawn as pixel frames on one shared clock and recoloured; the flags are reduced to 16x12 pixels.
 
-The speech and language models are not part of this repository or the app. They are downloaded on first use from their authors and keep their own licenses.
+The speech and language models are not part of this repository or the app. They are downloaded from huggingface.co on first use and keep their own licenses:
+
+| Model | Used for | License |
+| --- | --- | --- |
+| [Whisper large-v3-turbo](https://huggingface.co/ggerganov/whisper.cpp), OpenAI, converted for whisper.cpp | speech to text | MIT |
+| [Silero VAD 5.1.2](https://huggingface.co/ggml-org/whisper-vad), Silero Team, converted for whisper.cpp | finding speech | MIT |
+| [Qwen3-4B-Instruct-2507](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF), Qwen, quantized by Unsloth | summaries | Apache-2.0 |
+
+The country of an IP address is looked up at [ip-api.com](https://ip-api.com); the free service is for non-commercial use.
 
 Claude and Claude Code are names and marks of Anthropic. Ithildin is not affiliated with or endorsed by Anthropic.

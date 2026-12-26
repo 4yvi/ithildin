@@ -159,11 +159,11 @@ private final class Spy: StateProviding, ClaudeProviding, CalendarProviding {
 
 /// The whole notch far away from any screen, whatever this Mac has and is set to.
 @MainActor
-private func makeController(_ model: IslandModel, stillness: Bool = false) -> NotchController {
+private func makeController(_ model: IslandModel, panel: PanelHost? = nil, stillness: Bool = false) -> NotchController {
     var metrics = NotchMetrics(screenWidth: 1440, cameraWidth: 200, barHeight: 32, scale: 2)
     metrics.screenFrame.origin = CGPoint(x: -30_000, y: -30_000)
     _ = NSApplication.shared
-    let controller = NotchController(panel: PanelHost(model: model), tracker: ScreenTracker(fixed: metrics), stillness: stillness)
+    let controller = NotchController(panel: panel ?? PanelHost(model: model), tracker: ScreenTracker(fixed: metrics), stillness: stillness)
     controller.content = { model.builder.content(of: $0) }
     return controller
 }
@@ -229,6 +229,150 @@ private func makeController(_ model: IslandModel, stillness: Bool = false) -> No
     spy.sessions.append(session("b"))
     spy.onChange()
     #expect(model.guest == nil && repeated == [.ask])
+}
+
+/// A real request behind an offer to record, in a notch that is wired like in the app.
+@MainActor
+private struct Desk {
+    let spy = Spy(), model: IslandModel, controller: NotchController
+    private let time = Time()
+
+    private final class Time { var now = Date() }
+
+    init(_ active: [StateID]) {
+        model = spy.model
+        let panel = PanelHost(model: model)
+        controller = makeController(model, panel: panel, stillness: true)
+        AppDelegate.connect(model, panel, controller)
+        model.clock = { [time] in time.now }
+        spy.sessions = [ClaudeSession(
+            id: "a", project: "moon-base", status: .waiting, request: .init(id: "1", question: ShownText("ls")), updatedAt: time.now
+        )]
+        come(active)
+    }
+
+    func come(_ active: [StateID]) {
+        spy.active = active
+        spy.onChange()
+    }
+
+    func wait(_ seconds: Double = 0.6) { time.now += seconds }
+
+    /// Whether the press has given the permission.
+    func allows() -> Bool {
+        spy.answered = []
+        model.perform(.allow("1"))
+        // The next change is not an answer to this press, so the card stays open.
+        model.perform(.allow("0"))
+        return !spy.answered.isEmpty
+    }
+}
+
+/// The click was on its way to "Record".
+@MainActor
+@Test func aButtonThatHasJustMovedDoesNotAllow() {
+    let desk = Desk([.offer, .ask])
+    defer { desk.controller.islandWindow?.orderOut(nil) }
+    desk.controller.send(.present(.card))
+    #expect(!desk.allows())
+    desk.wait()
+    #expect(desk.allows())
+    // The offer has run out, the request is the main thing now.
+    desk.come([.ask])
+    #expect(desk.controller.presentation.mode == .card && !desk.allows())
+    desk.wait(0.4)
+    #expect(!desk.allows())
+    desk.wait(0.2)
+    #expect(desk.allows())
+    // Something else has come before it, or under it.
+    for active in [[StateID.stop, .ask], [.ask, .rec]] {
+        desk.come(active)
+        #expect(!desk.allows())
+        desk.wait()
+        #expect(desk.allows())
+    }
+    desk.controller.send(.present(.card))
+    desk.wait()
+    // A second that goes by moves nothing.
+    desk.controller.contentChanged()
+    #expect(desk.allows())
+    // Other words, a larger panel, a panel that has been closed in between.
+    desk.spy.sessions[0].request?.question = ShownText("ls\nrm -r moon")
+    desk.spy.onChange()
+    #expect(desk.controller.presentation.mode == .card && !desk.allows())
+    desk.wait()
+    for mode in [NotchMode.full, .shut, .card] {
+        desk.controller.send(.present(mode))
+        if mode != .shut { #expect(!desk.allows()) }
+        desk.wait()
+    }
+    #expect(desk.allows())
+}
+
+/// The button or the key went down before the request came, and up long after that.
+@MainActor
+@Test func aPressBelongsToWhatWasUnderIt() async throws {
+    let desk = Desk([.offer, .ask]), window = try #require(desk.controller.islandWindow)
+    defer { window.orderOut(nil) }
+    desk.controller.send(.present(.card))
+    desk.wait()
+    func key(_ type: NSEvent.EventType, isRepeat: Bool = false) throws {
+        window.sendEvent(try #require(NSEvent.keyEvent(
+            with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: isRepeat, keyCode: 49
+        )))
+    }
+    try key(.keyDown)
+    desk.come([.ask])
+    desk.wait()
+    #expect(!desk.allows())
+    try key(.keyDown, isRepeat: true)
+    #expect(!desk.allows())
+    try key(.keyUp)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(desk.allows())
+    // It has been held since another window had the keyboard.
+    try key(.keyDown, isRepeat: true)
+    #expect(!desk.allows())
+    try key(.keyDown)
+    #expect(desk.allows())
+}
+
+/// A real click, through the window and SwiftUI.
+@MainActor
+@Test func aHeldMouseButtonDoesNotAllow() async throws {
+    let desk = Desk([.ask]), window = try #require(desk.controller.islandWindow)
+    defer { window.orderOut(nil) }
+    desk.controller.send(.present(.card))
+    try await Task.sleep(for: .milliseconds(300))
+    func mouse(_ type: NSEvent.EventType, _ place: CGPoint) throws {
+        window.sendEvent(try #require(NSEvent.mouseEvent(
+            with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+        )))
+    }
+    func click(_ place: CGPoint, between: () -> Void = {}) async throws -> Bool {
+        desk.spy.answered = []
+        try mouse(.leftMouseDown, place)
+        between()
+        try mouse(.leftMouseUp, place)
+        try await Task.sleep(for: .milliseconds(30))
+        return !desk.spy.answered.isEmpty
+    }
+    // Down the panel until the button is found.
+    desk.wait()
+    var button: CGPoint?
+    for y in stride(from: 10.0, to: window.frame.height - 32, by: 10) where button == nil {
+        let place = CGPoint(x: 100, y: y)
+        if try await click(place) { button = place }
+    }
+    let place = try #require(button)
+    #expect(try await click(place))
+    #expect(try await !click(place) {
+        desk.model.buttonsMoved()
+        desk.wait()
+    })
+    #expect(try await click(place))
 }
 
 /// On a wide strip the panel is wider than usual. A new second must not scroll the day back.

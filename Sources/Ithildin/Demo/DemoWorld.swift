@@ -46,7 +46,7 @@ final class DemoWorld {
     private(set) var hookStatus: HookStatus
     private(set) var soundAccess: AccessState
     private(set) var dryRunReport: SyncReport?
-    private(set) var mirroredCount = 14
+    private(set) var mirroredCount: Int? = 14
     private(set) var recorderTakeover, syncTakeover: Takeover?
     /// What goes on by itself after "Sync now".
     private var pass: Task<Void, Never>?
@@ -189,7 +189,7 @@ extension DemoWorld: ClaudeProviding {
         let states = Ordering.visible(active, Settings()).filter { $0.spec.part == .claude }
         let known: [StateID: SessionStatus] = [.work: .working, .ask: .waiting, .done: .done, .err: .failed]
         return (states.isEmpty ? [.idle] : states).enumerated().map { index, state in
-            let request = ClaudeSession.Request(id: "0", question: ShownText("npm run build"), rules: "Bash(npm run build)")
+            let request = ClaudeSession.Request(id: "0", question: ShownText("npm run build"), rules: [.init("Bash(npm run build)", .localSettings)])
             let error = isRussian ? "сервер не отвечает" : "the server does not answer"
             return ClaudeSession(
                 id: "\(index)", project: index == 0 ? "moon-base" : "star-map", host: "example.narsil", status: known[state] ?? .idle,
@@ -311,6 +311,10 @@ extension DemoWorld: SyncProviding {
         }
     }
 
+    var problem: String? { nil }
+    func countMirrored() {}
+    func allowBlocked() {}
+
     func removeAllMirrors() {
         mirroredCount = 0
         onChange()
@@ -327,6 +331,7 @@ extension DemoWorld: SyncProviding {
 final class DemoCountry: CountryProviding {
     var onChange: () -> Void = {}
     let state: CountryState
+    let otherProgram: String? = nil
 
     init(code: String) {
         state = .known(code: code, ip: "203.0.113.42", previous: code == "DE" ? "NL" : "DE", changedAt: nil)

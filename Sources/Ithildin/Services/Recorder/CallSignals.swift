@@ -18,6 +18,8 @@ protocol CallSignalling: AnyObject {
 final class CallSignals: CallSignalling {
     var onSnapshot: (AudioSnapshot?) -> Void = { _ in }
     private var listeners: AudioListeners?
+    /// FaceTime and Safari leave their sound to the system, which goes on when they quit.
+    private var quits: (any NSObjectProtocol)?
 
     func start() {
         if listeners != nil { return }
@@ -25,10 +27,15 @@ final class CallSignals: CallSignalling {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.received(processes) } }
         }
         listeners?.start()
+        quits = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
     }
 
     func stop() {
         listeners?.stop()
+        quits.map(NSWorkspace.shared.notificationCenter.removeObserver)
+        quits = nil
         listeners = nil
     }
 

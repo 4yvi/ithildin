@@ -72,59 +72,69 @@ public struct NotchMachine: Sendable {
 
     public mutating func handle(_ input: NotchInput, settings: Settings) -> [NotchEffect] {
         switch input {
-        case .pointerEntered:
-            isPointerInside = true
-            if presentation.isBlocked || presentation.mode != .shut { return [.cancel(.leave)] }
-            presentation.isHovering = true
-            return [.cancel(.leave)] + (settings.opensOn == .hover ? [.schedule(.hover)] : [])
-        case .pointerExited:
-            isPointerInside = false
-            presentation.isBlocked = false
-            presentation.isHovering = false
-            let closes = presentation.mode == .full && !presentation.isPinned
-            return [.cancel(.hover)] + (closes ? [.schedule(.leave)] : [])
-        case .hoverDelayElapsed:
-            if presentation.isHovering && presentation.mode == .shut { open(.full) }
-            return []
-        case .leaveDelayElapsed:
-            if presentation.mode == .full && !presentation.isPinned && !isPointerInside { close() }
-            return []
-        case .barClicked:
-            presentation.isAcknowledged = true
-            if presentation.mode == .shut || presentation.mode == .full && !presentation.isPinned {
-                open(.full)
-                presentation.isPinned = true
-            } else {
-                closeByHand()
-            }
-            return [.cancel(.hover), .cancel(.leave)]
+        case .pointerEntered, .pointerExited: return movePointer(isInside: input == .pointerEntered, opensOn: settings.opensOn)
+        case .hoverDelayElapsed, .leaveDelayElapsed: return waited(for: input == .hoverDelayElapsed ? .hover : .leave)
+        case .barClicked: return clickBar()
         case .panelInteraction:
             if presentation.mode != .shut { presentation.isPinned = true }
             return [.cancel(.leave)]
-        case .outsideClicked:
-            if presentation.mode == .full { close() }
-            return []
-        case .focusLost:
-            if presentation.isPinned { close() }
+        case .outsideClicked, .focusLost:
+            if input == .outsideClicked ? presentation.mode == .full : presentation.isPinned { close() }
             return []
         case .escape, .dismiss:
             if presentation.mode != .shut { closeByHand() }
             return [.cancel(.hover), .cancel(.leave)]
-        case .present(let mode):
+        case .present, .showHint: return obey(input)
+        case .activity(let states, let byUser): return show(states, byUser: byUser, settings: settings)
+        case .repeated(let state): return welcome(again: state, settings: settings)
+        case .second: return passSecond()
+        }
+    }
+
+    // MARK: - The pointer
+
+    private mutating func movePointer(isInside: Bool, opensOn: OpenMode) -> [NotchEffect] {
+        isPointerInside = isInside
+        if isInside {
+            if presentation.isBlocked || presentation.mode != .shut { return [.cancel(.leave)] }
+            presentation.isHovering = true
+            return [.cancel(.leave)] + (opensOn == .hover ? [.schedule(.hover)] : [])
+        }
+        presentation.isBlocked = false
+        presentation.isHovering = false
+        let closes = presentation.mode == .full && !presentation.isPinned
+        return [.cancel(.hover)] + (closes ? [.schedule(.leave)] : [])
+    }
+
+    private mutating func waited(for timer: NotchTimer) -> [NotchEffect] {
+        switch timer {
+        case .hover: if presentation.isHovering && presentation.mode == .shut { open(.full) }
+        case .leave: if presentation.mode == .full && !presentation.isPinned && !isPointerInside { close() }
+        }
+        return []
+    }
+
+    private mutating func clickBar() -> [NotchEffect] {
+        presentation.isAcknowledged = true
+        if presentation.mode == .shut || presentation.mode == .full && !presentation.isPinned {
+            open(.full)
+            presentation.isPinned = true
+        } else {
+            closeByHand()
+        }
+        return [.cancel(.hover), .cancel(.leave)]
+    }
+
+    /// The demo and the settings move the notch without a pointer.
+    private mutating func obey(_ input: NotchInput) -> [NotchEffect] {
+        if case .present(let mode) = input {
             if mode == .shut { close() } else { open(mode) }
             if mode == .card { presentation.cardSecondsLeft = main.spec.cardSeconds ?? 0 }
-            return [.cancel(.hover), .cancel(.leave)]
-        case .showHint(let isOn):
+        } else if case .showHint(let isOn) = input {
             if isOn && presentation.mode != .shut { close() }
             if !isPointerInside { presentation.isHovering = isOn }
-            return [.cancel(.hover), .cancel(.leave)]
-        case .activity(let states, let byUser):
-            return show(states, byUser: byUser, settings: settings)
-        case .repeated(let state):
-            return welcome(again: state, settings: settings)
-        case .second:
-            return passSecond()
         }
+        return [.cancel(.hover), .cancel(.leave)]
     }
 
     // MARK: - States

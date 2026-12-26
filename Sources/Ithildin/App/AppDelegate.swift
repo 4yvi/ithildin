@@ -16,9 +16,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         world.isRussian = options.settings.language == .ru
         let home = SettingsStore.home
         // The demo, the pictures and the measurements touch nothing real.
-        let live = options.command == .run && !options.hasNoServices ? LiveServices(home: home) : nil
+        let isLive = options.command == .run && !options.hasNoServices || options.command == .benchLive
+        let memory = ServiceMemory(home: home), synced = isLive ? memory.migrated(options.settings) : nil
+        let migrated = (isLive ? memory.migratedRecorder(synced ?? options.settings) : nil) ?? synced
+        let start = migrated ?? options.settings
+        let live = isLive ? LiveServices(home: home, settings: start) : nil
         let services = live?.services ?? (options.hasNoServices ? NoServices.make() : world.services)
-        let model = IslandModel(services: services, settings: options.settings)
+        let model = IslandModel(services: services, settings: start)
         let panel = PanelHost(model: model, dayOffset: options.dayOffset(model), selected: options.selectedEvent(model))
         let controller = NotchController(panel: panel, settings: model.settings)
         let preview = NotchPreview(model: model, panel: panel, controller: controller)
@@ -30,13 +34,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onSettings = { [weak settings] in settings?.show() }
 
         let store = options.keepsSettings(home: home) ? SettingsStore(home: home) : nil
+        if let migrated { store?.save(migrated) }
         model.onSettings = { [weak controller, weak settings, weak world, weak preview, weak live] new in
             store?.save(new)
+            live?.settings = new
             world?.isRussian = new.language == .ru
             preview?.languageChanged(new.language)
             controller?.settings = new
             settings?.languageChanged(new.language)
-            live?.recorder.settingsChanged()
         }
         if let live { Self.connect(live, model, controller) }
         model.onChange = { [weak settings] in settings?.model.refresh() }
@@ -48,6 +53,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let isGood = await BenchCommand.run(controller, world: world, settings: settings, isAboutWork: isAboutWork)
                 exit(isGood ? 0 : 1)
             }
+        case .benchLive:
+            model.servicesChanged()
+            live?.start()
+            Task { exit(await BenchCommand.rest(controller) ? 0 : 1) }
         case .demo:
             model.servicesChanged()
             if let mode = options.mode { controller.send(.present(mode)) }
@@ -71,16 +80,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Whether anything can be seen decides whether Claude waits for an answer from here.
-    private static func connect(_ live: LiveServices, _ model: IslandModel, _ controller: NotchController) {
-        live.recorder.settings = { [weak model] in
-            // Without the real ones nothing may be deleted.
-            var settings = model?.settings ?? Settings()
-            if model == nil { settings.keepAudioDays = 0 }
-            return settings
-        }
-        live.recorder.changeSettings = { [weak model] edit in if let model { edit(&model.settings) } }
+    static func connect(_ live: LiveServices, _ model: IslandModel, _ controller: NotchController) {
         live.claude.canShow = { [weak model, weak controller] in
             controller?.isSeen == true && model?.settings.enabledParts.contains(.claude) == true
+        }
+        let onSettings = model.onSettings
+        model.onSettings = { [weak live] in
+            onSettings($0)
+            // Claude may have been switched off: nobody waits for an answer that cannot be given.
+            live?.claude.visibilityChanged()
         }
         controller.onPresentation = { [weak live] presentation in
             live?.states.presentationChanged(presentation)
@@ -90,13 +98,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// States and words go down to the notch, clicks go back up.
-    private static func connect(_ model: IslandModel, _ panel: PanelHost, _ controller: NotchController) {
+    static func connect(_ model: IslandModel, _ panel: PanelHost, _ controller: NotchController) {
         model.onStates = { [weak controller] in controller?.show($0, byUser: $1) }
         model.onRepeated = { [weak controller] in controller?.repeated($0) }
         model.onLeave = { [weak controller] in controller?.send(.dismiss) }
         model.onContent = { [weak controller] in controller?.contentChanged() }
         controller.content = { [weak model] in model?.builder.content(of: $0) ?? StateContent() }
         controller.onSecond = { [weak model] in model?.secondPassed() }
+        controller.onPress = { [weak model] in if let ago = $0 { model?.pressBegan(ago: ago) } else { model?.pressEnded() } }
         controller.onTimeout = { [weak model] in model?.timedOut($0) }
         panel.onInteraction = { [weak controller] in controller?.panelInteraction() }
         panel.actions.dismiss = { [weak controller] in controller?.send(.dismiss) }

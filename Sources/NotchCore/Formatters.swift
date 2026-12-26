@@ -60,8 +60,13 @@ public struct Formatters: Equatable, Sendable {
         )
     }
 
-    /// What a click on "Always" would allow from now on.
-    public func alwaysAllows(_ rules: String) -> String { pick("Always allows: ", "Всегда разрешит: ") + rules }
+    /// Somebody else's words from left to right, whatever letters are in them. Otherwise a few Hebrew letters would show the
+    /// parts of a command in another order than they run in. Only for the screen.
+    public static func leftToRight(_ text: String) -> String {
+        if text.utf8.allSatisfy({ $0 < 0x80 }) { return text }
+        return text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { "\u{2066}\u{202D}\($0)\u{202C}\u{2069}" }.joined(separator: "\n")
+    }
 
     public func recording(_ seconds: Int) -> String { pick("Recording ", "Идёт запись ") + clock(seconds) }
 
@@ -112,6 +117,19 @@ public struct Formatters: Equatable, Sendable {
         if removed > 0 { parts.append(pick("\(removed) to remove", "удалить \(removed)")) }
         if parts.isEmpty { return pick("Dry run: the calendars agree already.", "Пробный прогон: календари уже совпадают.") }
         return pick("Dry run: ", "Пробный прогон: ") + parts.joined(separator: ", ") + pick(". Nothing was changed.", ". Ничего не изменено.")
+    }
+
+    /// A pass that is larger than usual waits for an answer.
+    public func largePass(added: Int, changed: Int, removed: Int) -> String {
+        var parts: [String] = []
+        if added > 0 { parts.append(pick("add \(added)", "добавить \(added)")) }
+        if changed > 0 { parts.append(pick("change \(changed)", "изменить \(changed)")) }
+        if removed > 0 { parts.append(pick("remove \(removed)", "удалить \(removed)")) }
+        return pick("The sync wants to ", "Синхронизация хочет ") + parts.joined(separator: ", ")
+    }
+
+    public func alsoShown(by app: String) -> String {
+        pick("\(app) is running and shows the country too. It does no harm, you can quit it.", "\(app) запущен и тоже показывает страну. Это не мешает, его можно закрыть.")
     }
 
     public func removal(of count: Int) -> String {

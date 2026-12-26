@@ -1,9 +1,167 @@
+<img src="docs/icon.png" width="128" alt="">
+
 # Ithildin
 
-Your Mac's notch, lit when something needs you: Claude Code, the next meeting, a recording, calendar sync and the country of your IP address.
+[![CI](https://github.com/4yvi/ithildin/actions/workflows/ci.yml/badge.svg)](https://github.com/4yvi/ithildin/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> Early development, nothing to install yet.
+A macOS app that lives in the notch and lights up when something needs you: Claude Code, the next meeting, a recording, calendar sync and the country of your IP address. Written in Swift; the interface uses no third-party packages. English | [Русский](README.ru.md)
 
-Built with Swift for macOS 26 or later on Apple silicon: `swift build`, `swift test`, `scripts/package.sh`.
+> Early development. Version 0.1.0 works only on a MacBook with a notch, on its built-in screen.
 
-License: [MIT](LICENSE)
+![Claude Code asks for permission in the notch](docs/screenshots/claude.png)
+
+## Features
+
+- **Claude Code**: see whether it works, waits, is done or has stopped, and answer permission requests with Allow, Always or Deny. Several sessions are listed one under another.
+- **Calendar**: minutes to the next meeting, its link, and the days ahead in one of eight views.
+- **Meeting recorder**: notices a call, offers to record it, then writes a transcript and a summary on your Mac.
+- **Calendar sync**: personal events become "Busy" blocks in the work calendar, work events are copied to the personal one.
+- **Country**: the flag of the country your IP address belongs to, and a signal when it changes.
+- **Light**: 18 effects for events, 9 for work in progress and 7 answers to the pointer. *Reduce motion* in macOS is respected.
+- Every part can be switched off. English and Russian.
+
+The closed notch shows icons on the left and their values on the right. Hover over it, or click, to open the panel; a click keeps it open, Esc or a click elsewhere closes it. Right-click it for Settings and Quit: there is no Dock or menu bar icon.
+
+![Five things at once in the closed notch](docs/screenshots/bar.png)
+
+| The day | A recording |
+| --- | --- |
+| ![The open panel](docs/screenshots/day.png) | ![A recording with the Road calendar](docs/screenshots/recording.png) |
+
+| Agenda | Road | Board | Timeline |
+| --- | --- | --- | --- |
+| ![Agenda](docs/screenshots/calendar-list.png) | ![Road](docs/screenshots/calendar-road.png) | ![Board](docs/screenshots/calendar-board.png) | ![Timeline](docs/screenshots/calendar-tape.png) |
+| **Radio** | **Waveform** | **City** | **Space** |
+| ![Radio](docs/screenshots/calendar-radio.png) | ![Waveform](docs/screenshots/calendar-sound.png) | ![City](docs/screenshots/calendar-city.png) | ![Space](docs/screenshots/calendar-space.png) |
+
+![Settings](docs/screenshots/settings.png)
+
+The pictures show invented data and are made by `scripts/snapshots.sh --readme`.
+
+## Install
+
+Requires a MacBook with a notch, Apple silicon and macOS 26 or later. Download the `.dmg` from [Releases](https://github.com/4yvi/ithildin/releases/latest) and drag Ithildin to Applications, or [build it](#build).
+
+The app is ad-hoc signed (no paid Apple Developer ID). If macOS blocks a downloaded build, run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Ithildin.app
+```
+
+## First start
+
+1. Open Ithildin, hover over the notch and press **Settings**.
+2. **General**: allow the calendars and, if you want to record, the microphone and call audio. Ithildin starts at login unless you switch it off here.
+3. **Claude Code**: press **Connect**, see below.
+4. **Calendar Sync**: choose the personal and the work calendar, press **Dry run** to see what would change, then **Sync now**.
+5. If you use Meeting Reporter, CalMirror or FlagSentry, read [Moving from the older apps](#moving-from-the-older-apps) first.
+
+## Claude Code
+
+Nothing is written before you press **Connect**. Then Ithildin
+
+- copies `~/.claude/settings.json` to `settings.json.before-ithildin-<date>-<time>` next to it and shows where the copy is;
+- puts a small helper into `~/Library/Application Support/Ithildin/bin/ithildin-hook`;
+- adds one hook to each of `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `Stop` and `StopFailure`:
+
+```json
+{
+  "matcher": "*",
+  "hooks": [
+    {
+      "type": "command",
+      "command": "h=\"$HOME/Library/Application Support/Ithildin/bin/ithildin-hook\"; [ -x \"$h\" ] && exec \"$h\" || cat > /dev/null",
+      "timeout": 5
+    }
+  ]
+}
+```
+
+For `PermissionRequest` the timeout is 86400 seconds, so that you can take your time. Your other settings and hooks stay. If the file is not valid JSON, it is left alone.
+
+The helper passes each event to the app through a socket on your Mac. If Ithildin is closed or does not answer, the helper leaves without a word and Claude Code asks in the terminal as usual. **Always** appears only when Claude Code itself suggests a rule, and keeps that rule. Questions with several choices and plans are answered in the terminal, the notch only opens it.
+
+To undo it, press **Disconnect**: only Ithildin's hooks are taken out. The copies of the settings file stay, delete them when you no longer need them.
+
+## Permissions
+
+macOS asks for each one when it is first needed. Without a permission only its own part does not work.
+
+| Permission | What for |
+| --- | --- |
+| Calendars, full access | shows meetings; calendar sync also writes |
+| Microphone | your side of a recorded meeting |
+| Screen & System Audio Recording | the other side of the call. macOS hands over the sound together with the screen; no picture is kept |
+
+As the app is ad-hoc signed, macOS may ask again after an update.
+
+## Meetings
+
+Each recording is a folder with `me.m4a` (your microphone), `others.m4a` (everyone else), `transcript.md` and `summary.md`. Sound is deleted 30 days after the meeting, but only once it has a transcript; choose another time or *Always* in Settings. Texts stay.
+
+The first transcript needs about 3 GB of models, which are downloaded once: Whisper large-v3-turbo, the Silero voice detector and Qwen3-4B-Instruct. Models that Meeting Reporter has downloaded are used where they are. The summary is written by a small model: check names, numbers and dates against the transcript.
+
+> **Recording consent.** Many countries and companies require everyone on the call to agree to being recorded. Tell people you are recording. You are responsible for complying with the law.
+
+## Privacy
+
+No accounts, no analytics, no server of ours. Ithildin goes online for two things only:
+
+- **Country**: a request to [ip-api.com](https://ip-api.com) every 30 seconds and when the network changes. The service sees your IP address, as any site does. Its free plan has no HTTPS, so the network you are on can see the request and forge the answer, and it is for non-commercial use. Switch off *Show country* and no requests are made.
+- **Models**: downloaded from huggingface.co before the first transcript.
+
+Recordings, transcripts, summaries, calendar events and what Claude Code does are handled on this Mac. Calendar sync writes through the macOS calendar, which passes the changes on to your calendar accounts as usual: the work calendar gets blocks without titles, places or people, the personal one gets full copies of work events. The recordings folder is yours to choose; a folder in a cloud drive goes to that cloud.
+
+Files are kept in `~/Library/Application Support/Ithildin`, recordings in `~/Movies/MeetingReporter` unless you choose another folder.
+
+## Moving from the older apps
+
+Ithildin replaces [Meeting Reporter](https://github.com/4yvi/MeetingReporter), CalMirror and FlagSentry. At the first start it copies the settings of the first two and only reads them. Two programs must not write to the same calendars or process the same recordings, so sync and recording wait until you press **Take over**.
+
+1. **CalMirror.** In Settings > Calendar Sync press **Dry run**. The events CalMirror has made are recognised, so little or nothing should be left to add or remove. Quit CalMirror and switch off its start at login. Press **Take over**, look at the dry run it shows, and confirm.
+2. **Meeting Reporter.** Let it finish recording and transcribing, quit it and switch off its start at login. Press **Take over** in Settings > Meeting Recorder. The old recordings stay where they are and appear in the list. Old sound is cleaned up only from then on, by the time you have set.
+3. **FlagSentry.** Quit it and switch off its start at login. There is nothing to move.
+
+**Going back:** quit Ithildin, switch off its start at login and open the older apps again. They keep their own settings, and events and recordings are kept in the same form.
+
+## Uninstall
+
+1. Press **Disconnect** in Settings > Claude Code.
+2. If you do not want to keep the mirrored events, press **Remove all mirrored events** in Settings > Calendar Sync.
+3. Quit Ithildin and delete it from Applications.
+4. Delete `~/Library/Application Support/Ithildin` and run `defaults delete io.github.4yvi.Ithildin`. Recordings stay.
+
+## Limits of 0.1.0
+
+- Only a Mac with a notch. On an external screen, or with the lid closed, nothing is shown.
+- Another app that draws in the notch lies over Ithildin or under it. Use one at a time.
+- Everyone else on a call is one speaker in the transcript.
+- Calendar sync works only while Ithildin runs.
+- When a call ends, Ithildin may have to ask whether to stop the recording: silence alone does not stop it.
+
+## Build
+
+Requires Xcode 26 or later, and CMake (`brew install cmake`) for the speech and language engines.
+
+```sh
+git clone https://github.com/4yvi/ithildin.git
+cd ithildin
+scripts/build-native.sh        # whisper.cpp and llama.cpp into Vendor/, once
+swift test
+scripts/package.sh --install   # /Applications/Ithildin.app
+```
+
+Look around without touching anything real:
+
+```sh
+swift run Ithildin --demo --mix 22
+```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md) and [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Claude and Claude Code are marks of Anthropic; Ithildin is not affiliated with it.

@@ -38,7 +38,7 @@ private struct Story {
     #expect(story.first?.status == .working && story.first?.updatedAt == at(2))
     let outcome = story.tell(try event("PermissionRequest", build + rule), request: "7")
     #expect(outcome == SessionTracker.Outcome(isHeld: true) && story.first?.status == .waiting)
-    #expect(story.first?.request == ClaudeSession.Request(id: "7", question: ShownText("npm run build"), rules: "Bash(npm run:*)"))
+    #expect(story.first?.request == ClaudeSession.Request(id: "7", question: ShownText("npm run build"), rules: [.init("Bash(npm run:*)", .localSettings)]))
     #expect(story.tracker.answer(.allow, request: "8", now: at(5)) == nil)
     let text = story.tracker.answer(.allow, request: "7", now: at(5))
     #expect(text == #"{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}"#)
@@ -70,14 +70,35 @@ private struct Story {
 /// Without a rule that allows, or with one too long to be read, there is no "Always".
 @Test(arguments: [
     "[]", #"[{"type":"setMode","mode":"acceptEdits"}]"#, #"[{"type":"addRules","rules":[{"toolName":"Bash"}],"behavior":"deny"}]"#,
-    #"[{"type":"addRules","rules":[],"behavior":"allow"}]"#, #"[{"type":"addRules","rules":[{"x":1},{"toolName":"Bash"}],"behavior":"allow"}]"#,
-    #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"\#(String(repeating: "x", count: 300))"}],"behavior":"allow"}]"#
+    #"[{"type":"addRules","rules":[],"behavior":"allow","destination":"session"}]"#, #"[{"type":"addRules","rules":[{"x":1},{"toolName":"Bash"}],"behavior":"allow","destination":"session"}]"#,
+    #"[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"\#(String(repeating: "x", count: 300))"}],"behavior":"allow","destination":"session"}]"#,
+    // Nobody knows where these would be written.
+    #"[{"type":"addRules","rules":[{"toolName":"Bash"}],"behavior":"allow"}]"#,
+    #"[{"type":"addRules","rules":[{"toolName":"Bash"}],"behavior":"allow","destination":"moon"}]"#,
+    #"[{"type":"addRules","rules":[{"toolName":"Bash"}],"behavior":"allow","destination":"session"},{"type":"addRules","rules":[{"toolName":"Edit"}],"behavior":"allow","destination":"cliArg"}]"#
 ])
 func noAlwaysWithoutARule(suggestions: String) throws {
     var story = Story()
     story.tell(try event("PermissionRequest", build + #","permission_suggestions":\#(suggestions)"#), request: "1")
-    #expect(story.first?.request != nil && story.first?.request?.rules == nil)
+    #expect(story.first?.request != nil && story.first?.request?.rules == [])
     #expect(story.tracker.answer(.always, request: "1", now: at(9)) == nil && story.first?.status == .waiting)
+}
+
+@Test func alwaysSaysWhere() throws {
+    func rule(_ tool: String, _ place: String) -> String {
+        #"{"type":"addRules","rules":[{"toolName":"\#(tool)"}],"behavior":"allow","destination":"\#(place)"}"#
+    }
+    let all = "[" + [rule("A", "session"), rule("B", "userSettings"), rule("C", "session"), rule("D", "projectSettings")].joined(separator: ",") + "]"
+    let suggestions = try event("PermissionRequest", build + #","permission_suggestions":\#(all)"#).event.suggestions
+    #expect(PermissionReply.rules(suggestions) == [.init("A, C", .session), .init("B", .userSettings), .init("D", .projectSettings)])
+}
+
+@Test func aLostAnswerLeavesTheQuestionInTheTerminal() throws {
+    var story = Story()
+    story.tell(try event("PermissionRequest", build), request: "1")
+    #expect(story.tracker.answer(.allow, request: "1", now: at(5)) != nil && story.first?.status == .working)
+    story.tracker.answerLost(session: "a", now: at(6))
+    #expect(story.first?.status == .question)
 }
 
 @Test(arguments: ["AskUserQuestion", "ExitPlanMode"])

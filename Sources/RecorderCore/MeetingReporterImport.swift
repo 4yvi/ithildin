@@ -8,7 +8,6 @@ public enum MeetingReporterImport: Equatable, Sendable {
     case unreadable
     case found(RecorderSettings)
 
-    public static let bundleID = "io.github.meetingreporter.MeetingReporter"
     static let key = "settings.v1"
 
     /// `domain` is everything it keeps in its defaults.

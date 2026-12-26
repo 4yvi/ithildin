@@ -8,6 +8,7 @@ do {
     options = try LaunchOptions(
         arguments: arguments, settings: LaunchOptions.startingSettings(arguments, home: home, store: SettingsStore(home: home))
     )
+    if options.command == .benchLive && !home.isOverridden { throw LaunchOptions.Problem(message: "--bench-live needs ITHILDIN_HOME") }
     if case .snapshot(let path) = options.command {
         try SnapshotCommand.run(options, path: path)
         exit(0)

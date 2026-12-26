@@ -11,7 +11,7 @@ public enum HooksInstaller {
         case system(String)
     }
 
-    /// By this our entries are known.
+    /// The name of the helper.
     public static let marker = "ithildin-hook"
     public static let events = [
         "SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest",
@@ -29,7 +29,31 @@ public enum HooksInstaller {
 
     // MARK: - The text
 
-    private static func isOurs(_ hook: JSON) -> Bool { hook["command"]?.text?.contains(marker) == true }
+    /// The exact line, whatever home the app had when it wrote it, or just the path of the helper in the home of an Ithildin.
+    /// Another program with a similar name is not ours.
+    static func isOurs(_ command: String, current: String) -> Bool {
+        if command == current { return true }
+        let frame = Self.command(helper: "\n").split(separator: "\n")
+        if command.hasPrefix(frame[0]), command.hasSuffix(frame[1]), command.count > frame[0].count + frame[1].count {
+            return isHelper(command.dropFirst(frame[0].count).dropLast(frame[1].count), in: "/bin/")
+        }
+        return isHelper(command[...], in: "/Ithildin/bin/")
+    }
+
+    /// One path, in quotes or without.
+    private static func isHelper(_ word: Substring, in folder: String) -> Bool {
+        var path = word
+        if let quote = word.first, quote == "'" || quote == "\"" {
+            guard word.count > 2, word.last == quote else { return false }
+            path = word.dropFirst().dropLast()
+            if path.replacing("'\\''", with: "").contains(quote) { return false }
+        } else if word.replacing("\\ ", with: "").contains(where: { " \t\n;&|<>()`'\"".contains($0) }) {
+            return false
+        }
+        return path.hasSuffix(folder + marker) && ["/", "~", "$"].contains(path.prefix(1))
+    }
+
+    private static func isOurs(_ hook: JSON, _ command: String) -> Bool { hook["command"]?.text.map { isOurs($0, current: command) } == true }
 
     /// A person may think about a request for as long as it takes. Everything else is a matter of milliseconds.
     private static func hook(_ event: String, _ command: String) -> JSON {
@@ -42,63 +66,75 @@ public enum HooksInstaller {
     public static func status(_ settings: Data?, command: String) -> HookStatus {
         guard let settings, let hooks = (try? JSON(settings))?["hooks"] else { return .notInstalled }
         let groups: [JSON] = (hooks.members ?? []).flatMap { $0.value.items ?? [] }
-        guard groups.contains(where: { $0["hooks"]?.items?.contains(where: isOurs) == true }) else { return .notInstalled }
+        guard groups.contains(where: { $0["hooks"]?.items?.contains { isOurs($0, command) } == true }) else { return .notInstalled }
         let isWhole = events.allSatisfy { event in
             (hooks[event]?.items ?? []).contains { $0["hooks"]?.items?.contains(hook(event, command)) == true }
         }
         return isWhole ? .installed : .partial
     }
 
-    /// The new text, or the same one when there is nothing to do.
+    /// The new text, or the same one when there is nothing to do. Only our entries come and go, every other byte stays.
     public static func transform(_ settings: Data?, command: String, remove: Bool) throws -> Data {
         // An empty file is as good as none.
         let isEmpty = settings?.allSatisfy { [0x20, 0x0A, 0x0D, 0x09].contains($0) } ?? true
-        let old: Data? = isEmpty ? nil : settings
-        var root = JSON.object([])
-        if let old {
-            guard let json = try? JSON(old), json.members != nil else { throw Problem.unreadable }
-            root = json
-        }
-        var hooks = root["hooks"] ?? .object([])
-        guard let members = hooks.members else { throw Problem.unreadable }
-        if status(old, command: command) == (remove ? .notInstalled : .installed) { return settings ?? Data() }
+        let old = isEmpty ? Data("{}\n".utf8) : settings ?? Data()
+        guard let json = try? JSON(old), json.members != nil, let hooks = (json["hooks"] ?? .object([])).members,
+              hooks.allSatisfy({ !events.contains($0.key) || $0.value.items != nil }) else { throw Problem.unreadable }
+        let goal = remove ? HookStatus.notInstalled : .installed
+        if status(old, command: command) == goal { return settings ?? Data() }
 
-        let others = members.map(\.key).filter { !events.contains($0) }
-        for name in events + others {
-            guard let groups = (hooks[name] ?? .array([])).items else {
-                // Something we do not know. It matters only where we want to write.
-                if events.contains(name) { throw Problem.unreadable }
-                continue
-            }
-            var kept: [JSON] = groups.compactMap(withoutOurs)
-            if !remove && events.contains(name) {
-                kept.append(.object([JSON.Member("matcher", .string("*")), JSON.Member("hooks", .array([hook(name, command)]))]))
-            }
-            if kept != groups { hooks.set(name, to: kept.isEmpty ? nil : .array(kept)) }
-        }
-        root.set("hooks", to: hooks.members?.isEmpty == true ? nil : hooks)
-
-        let text = old.map { String(bytes: $0, encoding: .utf8) ?? "" } ?? "\n"
-        return Data((root.pretty(indent: indent(of: text)) + (text.hasSuffix("\n") ? "\n" : "")).utf8)
+        var text = SettingsText(Array(old))
+        // Also those of an earlier version.
+        while removeOne(from: &text, command) {}
+        if !remove { add(to: &text, command) }
+        let new = Data(text.bytes)
+        // Nothing may be written that is not exactly what was wanted.
+        guard status(new, command: command) == goal else { throw Problem.unreadable }
+        return new
     }
 
-    /// Nil when nothing else was in the group.
-    private static func withoutOurs(_ group: JSON) -> JSON? {
-        guard let all = group["hooks"]?.items, all.contains(where: isOurs) else { return group }
-        let others = all.filter { !isOurs($0) }
-        if others.isEmpty { return nil }
-        var group = group
-        group.set("hooks", to: .array(others))
-        return group
+    /// The matcher remembers what was there before, as all three mean "everything" to Claude Code and survive when the file
+    /// is written anew: "*" when the list of the event is ours too, "" when there was an empty list, none when there was
+    /// an empty object of hooks.
+    private static func add(to text: inout SettingsText, _ command: String) {
+        func find() -> SettingsText.Child? { text.children(of: text.root).last { $0.key == "hooks" } }
+        let hadNoEvents = find().map { text.children(of: $0.value).isEmpty } ?? false
+        if find() == nil { text.append(.object([]), key: "hooks", to: text.root) }
+        for name in events {
+            guard let hooks = find()?.value else { return }
+            let list = text.children(of: hooks).last { $0.key == name }?.value
+            let wasEmpty = list.map { text.children(of: $0).isEmpty } ?? false
+            let matcher = hadNoEvents ? [] : [JSON.Member("matcher", .string(wasEmpty ? "" : "*"))]
+            let group = JSON.object(matcher + [JSON.Member("hooks", .array([hook(name, command)]))])
+            if let list { text.append(group, to: list) } else { text.append(.array([group]), key: name, to: hooks) }
+        }
     }
 
-    /// The step of the first line that has one.
-    private static func indent(of text: String) -> String {
-        for line in text.utf8.split(separator: 0x0A).dropFirst() {
-            let space = line.prefix { $0 == 0x20 || $0 == 0x09 }
-            if !space.isEmpty && space.count < line.count { return String(bytes: space, encoding: .utf8) ?? "  " }
+    /// False when none is left.
+    private static func removeOne(from text: inout SettingsText, _ command: String) -> Bool {
+        let root = text.root, parts = text.children(of: root)
+        guard let place = parts.lastIndex(where: { $0.key == "hooks" }) else { return false }
+        let hooks = parts[place].value, lists = text.children(of: hooks)
+        for (event, list) in lists.enumerated() where text.json(list.value)?.items != nil {
+            let groups = text.children(of: list.value)
+            for (index, group) in groups.enumerated() {
+                guard let entries = text.children(of: group.value).last(where: { $0.key == "hooks" })?.value else { continue }
+                let all = text.children(of: entries).map { text.json($0.value).map { isOurs($0, command) } ?? false }
+                guard let ours = all.firstIndex(of: true) else { continue }
+                let matcher = text.json(group.value)?["matcher"]?.text
+                if all.contains(false) {
+                    text.remove(ours, from: entries)
+                } else if groups.count > 1 || matcher?.isEmpty == true {
+                    text.remove(index, from: list.value)
+                } else if lists.count > 1 || matcher == nil {
+                    text.remove(event, from: hooks)
+                } else {
+                    text.remove(place, from: root)
+                }
+                return true
+            }
         }
-        return "  "
+        return false
     }
 
     // MARK: - The file

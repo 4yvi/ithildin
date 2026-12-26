@@ -13,23 +13,14 @@ struct CurrentMeeting: Equatable, Sendable {
 /// Whoever knows the calendar. The recorder only wants to know what a call is about.
 @MainActor
 protocol MeetingLookup: AnyObject {
-    /// The meeting that is on, or the one a call at this moment is most likely for. Nil when there is none.
+    /// The meeting that is on. Nil when there is none.
     func currentMeeting(at date: Date) -> CurrentMeeting?
-}
-
-/// What the recorder has to remember that is not a setting.
-struct RecorderMemory: Codable, Equatable {
-    /// The owner has let this app do the work of Meeting Reporter.
-    var hasTakenOver = false
-    var hasImported = false
-    var importHasFailed = false
 }
 
 /// Everything around the recorder: files, sound, other programs, time. Tests put something of their own in its place.
 @MainActor
 struct RecorderWorld {
-    /// The file for `RecorderMemory`.
-    var memory: URL
+    var memory: ServiceMemory
     var usualFolder: URL
     /// A debug run records only inside of this folder.
     var onlyInside: URL?
@@ -37,22 +28,18 @@ struct RecorderWorld {
     var makeSound: () -> any SoundRecording
     var access: SoundAccess
     var engines: any TextEngines
-    var readOldSettings: () -> MeetingReporterImport
     /// Somebody has recorded here before, or it cannot be told.
     var hasPredecessor: () -> Bool
     var isOldAppRunning: () -> Bool
-    /// Calls back whenever a program starts or quits, as long as the answer is kept.
-    var watchPrograms: (@escaping @MainActor () -> Void) -> AnyObject?
     var now: () -> Date = { Date() }
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
-    static func live(home: HomeFolder) -> RecorderWorld {
+    static func live(home: HomeFolder, programs: OtherPrograms) -> RecorderWorld {
         let files = FileManager.default, support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let movies = files.homeDirectoryForCurrentUser.appendingPathComponent("Movies/MeetingReporter", isDirectory: true)
-        let isDebug = home.isOverridden, id = MeetingReporterImport.bundleID
-        func isRunning() -> Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: id).isEmpty }
+        let isDebug = home.isOverridden, memory = ServiceMemory(home: home)
         return RecorderWorld(
-            memory: home.url.appendingPathComponent("recorder.json"),
+            memory: memory,
             usualFolder: isDebug ? home.url.appendingPathComponent("Recordings", isDirectory: true) : movies,
             onlyInside: isDebug ? home.url : nil,
             signals: CallSignals(), makeSound: { SoundRecorder() }, access: .real,
@@ -63,15 +50,15 @@ struct RecorderWorld {
                 ),
                 server: LocalEngines.bundledServer(Bundle.main.executableURL), mayDownload: !isDebug
             ),
-            readOldSettings: { isDebug ? .absent : .read(UserDefaults.standard.persistentDomain(forName: id)) },
             hasPredecessor: {
-                isDebug || isRunning() || UserDefaults.standard.persistentDomain(forName: id) != nil || files.fileExists(atPath: movies.path)
+                memory.hasDomain(.meetingReporter) || programs.isRunning(.meetingReporter) || programs.isInstalled(.meetingReporter)
+                    || files.fileExists(atPath: movies.path)
             },
-            isOldAppRunning: isRunning,
-            // Not the notifications of the workspace: they keep silent about programs without an icon in the Dock.
-            watchPrograms: { changed in
-                NSWorkspace.shared.observe(\.runningApplications) { _, _ in DispatchQueue.main.async { MainActor.assumeIsolated { changed() } } }
-            }
+            isOldAppRunning: { programs.isRunning(.meetingReporter) }
         )
     }
+}
+
+extension CalendarService: MeetingLookup {
+    func currentMeeting(at date: Date) -> CurrentMeeting? { meeting(at: date).map { CurrentMeeting(id: $0.id, title: $0.title) } }
 }

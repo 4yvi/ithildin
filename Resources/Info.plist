@@ -16,5 +16,16 @@
     <key>NSMicrophoneUsageDescription</key><string>Ithildin records your side of a meeting when you press Record. The recording stays on this Mac.</string>
     <key>NSAudioCaptureUsageDescription</key><string>Ithildin records the other side of a call when you press Record. The recording stays on this Mac.</string>
     <key>NSScreenCaptureUsageDescription</key><string>macOS hands over the sound of a call together with the screen. Ithildin keeps only the sound.</string>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSExceptionDomains</key>
+        <dict>
+            <key>ip-api.com</key>
+            <dict>
+                <key>NSExceptionAllowsInsecureHTTPLoads</key><true/>
+                <key>NSIncludesSubdomains</key><false/>
+            </dict>
+        </dict>
+    </dict>
 </dict>
 </plist>
