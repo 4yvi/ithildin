@@ -50,7 +50,7 @@ struct LaunchOptions: Equatable {
     var recordingsShown = ContentBuilder.recordingLimit
     var screenWidth = 1440.0
     var height: Double?
-    /// Of the window with a text.
+    /// Of the window with a text, or of the settings.
     var width: Double?
     var cameraWidth = 190.0
     var barHeight = 33.0
@@ -83,7 +83,7 @@ struct LaunchOptions: Equatable {
       --screen <width> --height <points> --notch <width>x<height> --scale <n>
       --backdrop color|dark|light|black|none|<hex>|<picture>
       --recordings-shown <n> as many as after clicks on the arrow under them
-      --time <ms> --tick <n>, with --reader also --width <points>
+      --time <ms> --tick <n>, with --reader and --settings also --width <points>
     """
 
     init() {}

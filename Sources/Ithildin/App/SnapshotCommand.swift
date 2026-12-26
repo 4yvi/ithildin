@@ -94,7 +94,7 @@ enum SnapshotCommand {
         model.tab = options.effectTab
         model.search = options.search
         var size = SettingsWindowController.size
-        size.height = options.height ?? size.height
+        (size.width, size.height) = (options.width ?? size.width, options.height ?? size.height)
         try paintWindow(SettingsView(model: model).environment(\.frozenMs, options.timeMs), size: size, options, path: path)
     }
 

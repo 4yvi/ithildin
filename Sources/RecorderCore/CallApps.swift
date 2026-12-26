@@ -23,6 +23,14 @@ public enum CallApps {
         "com.yandex.desktop.yandex-browser": "Yandex Browser"
     ]
 
+    /// They play a lot besides calls.
+    private static let browsers: Set = [
+        "com.google.Chrome", "com.apple.Safari", "org.mozilla.firefox", "company.thebrowser.Browser", "com.microsoft.edgemac",
+        "com.yandex.desktop.yandex-browser"
+    ]
+
+    public static func isBrowser(_ bundleID: String) -> Bool { browsers.contains(bundleID) }
+
     /// Parts of the system that carry the sound for a program. They live on without it.
     private static let carriers = ["com.apple.avconferenced": "com.apple.FaceTime", "com.apple.webkit.gpu": "com.apple.Safari"]
     private static let known: [String: String] = Dictionary(uniqueKeysWithValues: names.keys.map { ($0.lowercased(), $0) })

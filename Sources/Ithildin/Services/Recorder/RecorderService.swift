@@ -15,6 +15,8 @@ final class RecorderService: RecorderProviding {
     weak var meetings: (any MeetingLookup)?
     /// Makes these the settings of the whole app.
     var adopt: (Settings) -> Void = { _ in }
+    /// The recording begins when this is over. Nil: at once.
+    var beforeRecording: (() async -> Void)?
 
     private struct Recording {
         var folder: URL
@@ -104,6 +106,9 @@ final class RecorderService: RecorderProviding {
     /// The microphone is being opened.
     private var starting: Recording?
     private var stopsAtOnce = false
+    /// The recording that waits for the end of its sound, by its number: nothing is on yet.
+    private var waitingStart: Int?
+    private var startNumber = 0
     /// Files that are still being closed.
     private var closing: Set<String> = []
     private var callSince: Date?
@@ -165,6 +170,7 @@ final class RecorderService: RecorderProviding {
         isStarted = false
         world.signals.stop()
         [watchTimer, upkeepTimer, spaceTimer, questionTimer].forEach { $0?.invalidate() }
+        abandonStart()
         for var open in [recording, starting].compactMap({ $0 }) {
             open.sound.stopNow()
             open.manifest.endedAt = world.now()
@@ -291,7 +297,8 @@ final class RecorderService: RecorderProviding {
         isSoundKnown = snapshot != nil
         defer { if isChecking { check() } }
         change {
-            guard let snapshot else { return }
+            guard let snapshot else { return leaveBrowser() }
+            defer { leaveBrowser() }
             log?.note(snapshot) // Temporary: goes with CallLog.
             watch.recorded = current?.caller
             for event in watch.update(snapshot, now: world.now()) {
@@ -373,6 +380,15 @@ final class RecorderService: RecorderProviding {
     private func soundIsBack() {
         guard let letGoAt = attended?.letGoAt else { return }
         if world.now().timeIntervalSince(letGoAt) >= Self.longestChange { attended = nil } else { attended?.letGoAt = nil }
+    }
+
+    /// A browser may play music for hours after a call. Without the microphone the call lasts only as long as its meeting.
+    private func leaveBrowser() {
+        let now = world.now()
+        guard let attended, CallApps.isBrowser(attended.app), let quiet = attended.quietSince,
+              now.timeIntervalSince(quiet) >= Self.longestPause else { return }
+        let call = OngoingCall(since: attended.since, eventID: attended.meeting)
+        if meetings?.isMeetingOn(of: call, at: now) != true { self.attended = nil }
     }
 
     /// Only a hint: the owner may have muted himself. So it is only a question.
@@ -577,7 +593,16 @@ final class RecorderService: RecorderProviding {
                 }
                 settle()
             }
-            Task { [weak self, open] in
+            startNumber += 1
+            let number = startNumber
+            waitingStart = beforeRecording == nil ? nil : number
+            Task { [weak self, open, beforeRecording] in
+                if let beforeRecording {
+                    await beforeRecording()
+                    // The owner has thought better of it, or the app has quit.
+                    guard let self, self.waitingStart == number else { return }
+                    self.waitingStart = nil
+                }
                 do {
                     try await open.sound.start(in: open.folder) { event in
                         Task { @MainActor in self?.heard(event, of: open.folder) }
@@ -588,6 +613,18 @@ final class RecorderService: RecorderProviding {
                 }
             }
         } catch { recordingFailed(nil, error) }
+    }
+
+    /// Stopped before anything was on: nothing is left of it.
+    private func abandonStart() {
+        guard waitingStart != nil, let open = starting else { return }
+        waitingStart = nil
+        SessionStore.discard(open.folder)
+        change {
+            (starting, asked) = (nil, nil)
+            updateActivity()
+        }
+        scheduleLook()
     }
 
     private func recordingBegan() {
@@ -656,6 +693,7 @@ final class RecorderService: RecorderProviding {
     }
 
     func stop() {
+        if waitingStart != nil { return abandonStart() }
         if starting != nil { stopsAtOnce = true }
         guard var open = recording else { return }
         log?.note("recording stops") // Temporary: goes with CallLog.
@@ -890,6 +928,16 @@ final class RecorderService: RecorderProviding {
 
     var eventID: String? { current?.manifest.eventID ?? callMeeting?.id }
     var callName: String? { current?.manifest.appName ?? (watch.isOn ? watch.app.flatMap(CallApps.name) : nil) }
+
+    /// A call or a recording is on, also while the owner has muted himself: his program still plays then.
+    var isOnCall: Bool { current != nil || watch.isOn || watch.candidate != nil || call != nil }
+
+    /// It cannot record, or has stopped by itself.
+    var hasFailed: Bool {
+        cutOff != nil || problem.map { [.cannotRecord, .diskIsFull, .diskIsFullStopped, .recordingCutOff].contains($0) } == true
+    }
+    /// What could not be written down since the start of the app.
+    var failedTexts: [String] { transcriber.live.filter { $0.value.state == .failed }.map(\.key) }
 
     var recorderNote: Phrase? {
         problem ?? (hasUnreadSettings && settings.keepAudioDays == 0 ? .oldSettingsUnreadable : nil)

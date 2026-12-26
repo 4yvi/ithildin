@@ -8,7 +8,9 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
 
 @Test func defaultsAreThoseOfTheMockup() throws {
     let data = try JSONEncoder().encode(Settings())
-    let keys = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    var keys = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    // They have a page and tests of their own.
+    #expect(keys.removeValue(forKey: "sounds") is [String: Any])
     // Unlike the mockup, "under", the shade, and "on_mirror", the sync, are off, and "open" is a click.
     let expected: [String: Any] = [
         "lang": "en", "open": "click", "hint": "grow", "th": 1, "glow": 70, "zoom": 1, "fs": true, "login": true,

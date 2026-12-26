@@ -53,6 +53,14 @@ extension Agenda {
         meetings.filter { meeting in Self.hasJustBegun(meeting, now: now) && calls.contains { $0.since >= meeting.start } }
     }
 
+    /// Whether the meeting of a call is on. One that was joined a little early did not know its meeting yet.
+    public func hasMeeting(of call: OngoingCall, at now: Date) -> Bool {
+        meetings.contains { meeting in
+            guard meeting.start <= now && now < meeting.end else { return false }
+            return call.eventID.map { $0 == meeting.id } ?? (call.since >= meeting.start.addingTimeInterval(-Self.earliestJoin))
+        }
+    }
+
     /// Of those that begin together the one that can be joined.
     static func preferred(_ meetings: [Meeting]) -> Meeting? {
         meetings.first { $0.link?.isCall == true } ?? meetings.first { $0.link != nil } ?? meetings.first

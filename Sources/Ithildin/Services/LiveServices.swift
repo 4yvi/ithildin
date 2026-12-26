@@ -12,6 +12,7 @@ final class LiveServices {
     let country: CountryService
     let programs: OtherPrograms
     let states: LiveStates
+    let sounds: SoundService
     /// Nil with a home of its own: a debug run must not get into the list of the system.
     let login: LoginService?
     let services: Services
@@ -20,11 +21,11 @@ final class LiveServices {
     var settings: Settings {
         didSet {
             (calendar.settings, sync.settings, country.settings) = (settings, settings, settings)
-            recorder.settings = settings
+            (recorder.settings, sounds.settings) = (settings, settings)
         }
     }
 
-    init(home: HomeFolder, settings: Settings = Settings(), programs: OtherPrograms = .live()) {
+    init(home: HomeFolder, settings: Settings = Settings(), programs: OtherPrograms = .live(), player: any SoundPlaying = NoSound()) {
         let claude = ClaudeService(places: .current(home: home))
         let calendar = CalendarService(store: CalendarStores.current(home: home), settings: settings)
         // With a home of its own the sync makes dry runs only.
@@ -54,7 +55,11 @@ final class LiveServices {
         self.recorder = recorder
         (self.claude, self.services) = (claude, services)
         (self.calendar, self.sync, self.country, self.programs, self.settings) = (calendar, sync, country, programs, settings)
+        let sounds = SoundService(player: player, settings: settings)
+        self.sounds = sounds
+        recorder.beforeRecording = { [weak sounds] in await sounds?.beforeRecording() }
         recorder.meetings = calendar
+        sounds.onTurn = { [weak self] in self?.lookForSounds() }
         calendar.recording = { [weak recorder] in recorder?.running }
         calendar.call = { [weak recorder] in recorder?.call }
         recorder.onCall = { [weak calendar] in calendar?.callsChanged() }
@@ -66,7 +71,11 @@ final class LiveServices {
         }
     }
 
+    /// Something has changed: is there anything to be heard of it?
+    func lookForSounds() { sounds.look(occasions, isOnCall: recorder.isOnCall) }
+
     func start() {
+        sounds.start()
         claude.start()
         programs.start()
         calendar.start()
@@ -76,6 +85,7 @@ final class LiveServices {
     }
 
     func stop() {
+        sounds.stop()
         claude.stop()
         recorder.end()
         country.stop()

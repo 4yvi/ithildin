@@ -7,17 +7,19 @@ import LightCore
 import NotchCore
 import PixelCore
 import RecorderCore
+import SoundCore
 import SyncCore
 
 /// The pages of the settings. The names are those of the mock-up, `--settings` takes them.
 enum SettingsSection: String, CaseIterable, Sendable {
-    case general = "gen", notch, effects = "fx", calendar = "cal", recorder = "meet", sync = "mirror", country = "flag", claude
+    case general = "gen", notch, effects = "fx", sounds, calendar = "cal", recorder = "meet", sync = "mirror", country = "flag", claude
 
     var title: Phrase {
         switch self {
         case .general: .general
         case .notch: .notch
         case .effects: .effects
+        case .sounds: .sounds
         case .calendar: .calendar
         case .recorder: .meetingRecorder
         case .sync: .calendarSync
@@ -31,6 +33,7 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .general: .gear
         case .notch: .notch
         case .effects: .spark
+        case .sounds: .sound
         case .calendar: .calendar
         case .recorder: .microphone
         case .sync: .sync
@@ -146,10 +149,14 @@ final class SettingsModel {
     /// Whether there is a screen to show anything on.
     @ObservationIgnored var hasNotch: () -> Bool = { true }
 
+    /// What is heard on the page of the sounds.
+    let board: SoundBoard
+
     @ObservationIgnored private let island: IslandModel
     @ObservationIgnored private let preview: NotchPreview?
 
-    init(island: IslandModel, preview: NotchPreview? = nil) {
+    init(island: IslandModel, preview: NotchPreview? = nil, player: any SoundPlaying = NoSound()) {
+        board = SoundBoard(player: player)
         self.island = island
         self.preview = preview
         settings = island.settings
@@ -219,6 +226,7 @@ final class SettingsModel {
     func endTrial() {
         notice = nil
         triedCountry = nil
+        board.stop()
         preview?.end()
     }
 

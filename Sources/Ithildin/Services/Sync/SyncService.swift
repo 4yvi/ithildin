@@ -62,6 +62,8 @@ final class SyncService: SyncProviding {
     private var job: (kind: Job, permit: Permit)?
     private var progress: (done: Int, total: Int)?
     private var isSlow = false
+    /// The last pass has come to nothing. Unlike `problem` this stays during the next one.
+    private(set) var hasFailed = false
     private var blocked: Held?
     /// The number of what the last dry run has shown.
     private var shownPlan: String?
@@ -251,19 +253,19 @@ final class SyncService: SyncProviding {
         var pause = delays.between
         switch result {
         case .success(let report):
-            blocked = nil
+            (blocked, hasFailed) = (nil, false)
             lastReport = report.total
             leftCopies = report.left
             if !memory.has(.firstSyncIsDone) { memory.set(.firstSyncIsDone) }
             if report.changes > 0 { syncedAt = clock.now() }
         case .failure(let held as Held):
-            blocked = held
+            (blocked, hasFailed) = (held, false)
             leftCopies = held.report.left
         case .failure(is CancellationError):
             blocked = nil
             pause = delays.settle
         case .failure(let error):
-            blocked = nil
+            (blocked, hasFailed) = (nil, true)
             problem = explain(error)
         }
         schedule(after: pause)

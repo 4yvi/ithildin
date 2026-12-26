@@ -19,6 +19,7 @@ A macOS app that lives in the notch and lights up when something needs you: Clau
 - **Calendar sync**: personal events become "Busy" blocks in the work calendar, work events are copied to the personal one.
 - **Country**: the flag of the country your IP address belongs to, and a signal when it changes.
 - **Light**: 18 effects for events, 9 for work in progress and 7 answers to the pointer. *Reduce motion* in macOS is respected.
+- **Sounds**: 24 short ones in eight sets for ten actions, chosen or switched off in Settings > Sounds. Silent during calls and recordings, as far as Meeting Recorder is on to notice them.
 - Every part can be switched off. English and Russian.
 
 The closed notch shows icons on the left and their values on the right. Click it to open the panel, or let it open on hover in Settings > Notch; Esc or a click elsewhere closes it. Right-click it for Settings and Quit: there is no menu bar icon, and the Dock shows one only while the settings or the texts of a recording are open.

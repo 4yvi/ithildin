@@ -8,6 +8,7 @@ One process, `Ithildin.app`, without a Dock icon until a window is open, and one
 | --- | --- |
 | `IthildinKit` | shared value types: colours, languages, motion, the home folder |
 | `LightCore` | the light around the notch: geometry, 18 bursts, 9 work effects, 12 hover effects |
+| `SoundCore` | 24 tunes and eight instruments, turned into samples without any files; the settings of the sounds |
 | `PixelCore` | pixel icons, marks and flags |
 | `NotchCore` | states and their order, opening and closing, sizes, settings, texts in two languages |
 | `CalendarCore` | a day of meetings, overlaps, links, the numbers behind the eight views |
@@ -18,7 +19,7 @@ One process, `Ithildin.app`, without a Dock icon until a window is open, and one
 | `Ithildin` | windows, panel, settings, services, demo, pictures and measurements |
 | `ithildin-hook` | hands one hook event to the app; no Foundation, so that it starts quickly |
 
-Each core module depends only on `IthildinKit`, except `NotchCore`, which also uses `LightCore` and `PixelCore`.
+Each core module depends only on `IthildinKit`, except `NotchCore`, which also uses `LightCore`, `PixelCore` and `SoundCore`.
 
 ## From an event to the screen
 
@@ -47,6 +48,12 @@ The panel begins with three recordings, `PanelHost` counts how many are asked fo
 Effects are pure functions from geometry, time and seeds to a list of `Primitive`s. `LightRenderer` paints the list with Core Graphics. The outline is painted again only when it changes; blinking and breathing are layer opacity, animated by the system. While the notch is idle there is no display link and no timer.
 
 The list of primitives, the pixel frames and the calendar numbers are compared in the tests with values exported from the mock-up, see [Tools/golden](../Tools/golden).
+
+## Sounds
+
+After every change `LiveServices.occasions` lists what is on and has a sound: a request of a session, a state with its moment, an error. `SoundRules` in `NotchCore` compares it with what has been there and names at most one action: only news, one event once even if its state goes and comes back, nothing for 5 seconds after the start and after sleep, one action at most once in 5 seconds, the more important of two, and silence during a call. Only a question that is still open is made up for after a pause or another sound, with a timer for that one moment. A browser that still plays 5 minutes after the microphone is in a call only while the meeting of the call goes on. `SoundAction.ofStates` ties the states to their sounds.
+
+`SoundPlayer` counts the samples on its own queue when a sound is first wanted, keeps them as a WAV file in memory and lets the `AVAudioPlayer` go at the end, so nothing runs at rest. The sound of the app is left out of the track of the call by ScreenCaptureKit, and `CallSignals` passes over its process. The microphone would hear the loudspeakers, so `RecorderService` waits for the end of "recording started", about 0.3 seconds with the usual one. A longer one fades away at 0.5, and after 0.8 nothing is waited for. Only the app itself has a real player; the demo, the pictures, the measurements and the tests get `NoSound`.
 
 ## Claude Code
 

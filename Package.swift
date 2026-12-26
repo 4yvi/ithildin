@@ -23,8 +23,10 @@ let package = Package(
         .target(name: "LightCore", dependencies: ["IthildinKit"]),
         // Pixel icons, marks and flags.
         .target(name: "PixelCore", dependencies: ["IthildinKit"]),
+        // Short sounds, counted from notes: no files. And what the owner has chosen of them.
+        .target(name: "SoundCore"),
         // What the notch shows and when: settings, states, their order, opening and closing, texts.
-        .target(name: "NotchCore", dependencies: ["IthildinKit", "LightCore", "PixelCore"]),
+        .target(name: "NotchCore", dependencies: ["IthildinKit", "LightCore", "PixelCore", "SoundCore"]),
         // A day of meetings: who overlaps whom, links, and the numbers of every way to draw it.
         .target(name: "CalendarCore", dependencies: ["IthildinKit"]),
         .target(name: "ClaudeCore", dependencies: ["IthildinKit"]),
@@ -34,12 +36,13 @@ let package = Package(
         // The small helper Claude Code runs on every hook. No Foundation: it has to start and leave in a moment.
         .executableTarget(name: "ithildin-hook", path: "Sources/IthildinHook"),
         .executableTarget(name: "Ithildin", dependencies: [
-            "IthildinKit", "LightCore", "PixelCore", "NotchCore",
+            "IthildinKit", "LightCore", "PixelCore", "SoundCore", "NotchCore",
             "CalendarCore", "ClaudeCore", "RecorderCore", "SyncCore", "CountryCore"
         ] + speechDependencies),
         .testTarget(name: "IthildinKitTests", dependencies: ["IthildinKit"]),
         .testTarget(name: "LightCoreTests", dependencies: ["LightCore"]),
         .testTarget(name: "PixelCoreTests", dependencies: ["PixelCore"]),
+        .testTarget(name: "SoundCoreTests", dependencies: ["SoundCore"]),
         .testTarget(name: "NotchCoreTests", dependencies: ["NotchCore"]),
         .testTarget(name: "CalendarCoreTests", dependencies: ["CalendarCore"]),
         .testTarget(name: "ClaudeCoreTests", dependencies: ["ClaudeCore"]),
