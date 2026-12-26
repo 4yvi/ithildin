@@ -11,7 +11,7 @@ public enum StateAction: Hashable, Sendable {
     /// The owner has read why the recording has stopped.
     case dismissCutOff
     /// By recording.
-    case openSummary(String), later
+    case openSummary(String), openTranscript(String), transcribe(String), later
     /// An address from an event.
     case openLink(String)
     case askForCalendarAccess

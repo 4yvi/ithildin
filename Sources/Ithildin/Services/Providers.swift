@@ -80,12 +80,13 @@ protocol RecorderProviding: Provider {
     var phase: RecorderPhase { get }
     /// The event of today the call belongs to, once a call is on.
     var eventID: String? { get }
-    /// The newest first.
+    /// The one the notch tells about, then the newest.
     var recent: [RecordingRow] { get }
     func start()
     func stop()
     func declineOffer()
     func keepRecording()
+    /// Both show the file in the Finder, or what there is instead of it.
     func openSummary(_ id: String)
     func openTranscript(_ id: String)
     /// Transcribes a recording that has no transcript yet.

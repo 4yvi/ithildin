@@ -81,6 +81,8 @@ import Testing
     #expect(try en.recorded(day(25, 10), minutes: 30, now: now, calendar: calendar) == "today 10:00, 30 min")
     #expect(try ru.recorded(day(24, 16), minutes: 42, now: now, calendar: calendar) == "вчера 16:00, 42 мин")
     #expect(try ru.recorded(day(23, 12), minutes: 8, now: now, calendar: calendar) == "23 декабря 12:00, 8 мин")
+    #expect(try [25, 24, 23].map { try en.recordedAt(day($0, 10), now: now, calendar: calendar) } == ["Today, 10:00", "Yesterday, 10:00", "Dec 23, 10:00"])
+    #expect(try [25, 24, 23].map { try ru.recordedAt(day($0, 10), now: now, calendar: calendar) } == ["Сегодня, 10:00", "Вчера, 10:00", "23 дек, 10:00"])
 }
 
 @Test func aLargePassReadsWell() {

@@ -52,7 +52,7 @@ private final class FakeSound: SoundRecording, @unchecked Sendable {
 
 /// Hears what it is told, or waits to be let go.
 private final class FakeEngines: TextEngines, @unchecked Sendable {
-    var canTranscribe = true, waits = false, summaryFails = false
+    var canTranscribe = true, waits = false, summaryFails = false, summaryWaits = false
     var speech = Speech(segments: [TranscriptSegment(start: 1, end: 2, text: "The moon base is ready", speaker: .me)], language: "en")
     var wasStopped = false
 
@@ -69,6 +69,8 @@ private final class FakeEngines: TextEngines, @unchecked Sendable {
 
     func summarize(_ lines: [String], progress: @escaping @Sendable (TranscriptionState, Int) -> Void) async throws -> String {
         if summaryFails { throw NoMicrophone() }
+        progress(.summarizing, 0)
+        while summaryWaits { try await Task.sleep(for: .milliseconds(5)) }
         return "## " + lines.joined()
     }
 
@@ -87,7 +89,7 @@ private final class Stage {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent("ith-rec-\(UUID().uuidString.prefix(8))", isDirectory: true)
     let signals = FakeSignals(), sound = FakeSound(), engines = FakeEngines(), calendar = FakeCalendar()
     var now = Date(timeIntervalSince1970: 1_790_000_000)
-    var isOldRunning = false, access = AccessState.granted, asked = 0, opened: [URL] = []
+    var isOldRunning = false, access = AccessState.granted, asked = 0, opened: [URL] = [], revealed: [URL] = []
     var hasCallAudio = true
     var free: Int64? = 50_000_000_000, oldSettings = MeetingReporterImport.absent
     private(set) var recorder: RecorderService!
@@ -107,7 +109,8 @@ private final class Stage {
             signals: signals, makeSound: { [sound] in sound }, access: access, engines: engines,
             hasPredecessor: { hasPredecessor }, isOldAppRunning: { [unowned self] in isOldRunning },
             oldSettings: { [unowned self] in oldSettings }, freeSpace: { [unowned self] _ in free }, dueLog: home.appendingPathComponent("due.json"),
-            now: { [unowned self] in now }, open: { [unowned self] in opened.append($0) }
+            now: { [unowned self] in now }, open: { [unowned self] in opened.append($0) },
+            reveal: { [unowned self] in revealed.append($0) }
         )
         recorder = RecorderService(world: world, settings: Settings())
         recorder.meetings = calendar
@@ -326,7 +329,7 @@ struct RecorderTests {
         let content = stage.model.builder.content(of: .ready)
         #expect(content.detail == "Moon base")
         stage.model.perform(try #require(content.buttons.first).action)
-        #expect(stage.opened.map(\.lastPathComponent) == ["summary.md"] && !stage.states.active.contains(.ready))
+        #expect(stage.opened.isEmpty && stage.revealed.map(\.lastPathComponent) == ["summary.md"] && !stage.states.active.contains(.ready))
         // The call is still on, but it is not offered again.
         #expect(stage.states.active == [.call])
     }
@@ -674,6 +677,50 @@ struct RecorderTests {
         stage.recorder.transcribe(row.id)
         try await wait { stage.recorder.recent.first.map { $0.stage == .ready && $0.summaryProblem == nil } == true }
         #expect(SessionStore.hasText("summary.md", in: folder))
+    }
+
+    /// The Finder shows what was asked for, or what there is instead. No click goes without an answer.
+    @Test func textsAreShownInTheFinder() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        var left = 0
+        stage.model.onLeave = { left += 1 }
+        try await stage.record()
+        stage.recorder.stop()
+        try await wait { stage.states.active == [.ready] }
+        let folder = try #require(stage.sessions.first), name = folder.lastPathComponent, files = FileManager.default
+        stage.model.perform(.openTranscript(name))
+        try files.removeItem(at: folder.appendingPathComponent("summary.md"))
+        stage.model.perform(.openSummary(name))
+        #expect(stage.revealed.map(\.lastPathComponent) == ["transcript.md", "transcript.md"] && stage.opened.isEmpty)
+        try files.removeItem(at: folder.appendingPathComponent("transcript.md"))
+        stage.model.perform(.openSummary(name))
+        #expect(stage.opened.map(\.lastPathComponent) == [name])
+        // A link leads out of the recordings, and the others are none of ours.
+        let link = "2020-01-01_10-00-00"
+        try files.createSymbolicLink(at: stage.recordings.appendingPathComponent(link), withDestinationURL: folder)
+        for id in [link, "../" + name, "2020-01-02_10-00-00", ""] { stage.model.perform(.openTranscript(id)) }
+        #expect(stage.opened.dropFirst().map(\.lastPathComponent) == Array(repeating: "Recordings", count: 4))
+        #expect(stage.revealed.count == 2 && left == 7)
+    }
+
+    /// The transcript can be read while the summary is still being written.
+    @Test func theTranscriptComesBeforeTheSummary() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.engines.summaryWaits = true
+        try await stage.record()
+        #expect(stage.model.builder.latest.isEmpty)
+        stage.recorder.stop()
+        try await wait { stage.model.builder.latest.first?.buttons.count == 1 }
+        let name = try #require(stage.sessions.first).lastPathComponent, row = try #require(stage.model.builder.latest.first)
+        #expect(row.buttons.map(\.action) == [.openTranscript(name)] && row.note == "writing the summary")
+        stage.engines.summaryWaits = false
+        try await wait { stage.model.builder.latest.first?.note == nil }
+        #expect(stage.model.builder.latest.first?.buttons.map(\.action) == [.openSummary(name), .openTranscript(name)])
+        // Beside Meeting Reporter there is no list.
+        stage.oldApp(isRunning: true)
+        #expect(stage.model.builder.latest.isEmpty)
     }
 
     /// Without a notch, or with a closed lid.

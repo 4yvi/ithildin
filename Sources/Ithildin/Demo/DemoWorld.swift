@@ -21,6 +21,8 @@ final class DemoWorld {
         /// The programs this one is to replace are still there.
         var hasOldPrograms = false
         var hasHooks = true
+        /// The recordings of the days before have long names and have failed.
+        var hasFailedRecordings = false
         /// Pictures stand still.
         var isFrozen = false
 
@@ -253,17 +255,20 @@ extension DemoWorld: RecorderProviding {
             guard isDone || isNewest && first(of: .trans, .ready) != nil else { return nil }
             return RecordingRow(
                 id: event.id, title: event.title, eventID: event.id, startedAt: midnight.addingTimeInterval(Double(event.start * 60)),
-                minutes: event.end - event.start, stage: stage
+                minutes: event.end - event.start, stage: stage, hasTranscript: stage == .ready, hasSummary: stage == .ready
             )
         }.sorted { $0.id == transcribed && $1.id != transcribed } + older
     }
 
     /// Recordings of the days before.
     private var older: [RecordingRow] {
-        [
+        let isFailed = scene.hasFailedRecordings
+        let long = isRussian ? "Созвон по релизу с командой, дизайнером, клиентом и всеми остальными" : "Release call with the team, the designer, the client and everybody else"
+        return [
             RecordingRow(
-                id: "release", title: isRussian ? "Созвон по релизу" : "Release call",
-                startedAt: midnight.addingTimeInterval(-8 * 3600), minutes: 42, stage: .ready
+                id: "release", title: isFailed ? long : isRussian ? "Созвон по релизу" : "Release call",
+                startedAt: midnight.addingTimeInterval(-8 * 3600), minutes: 42, stage: isFailed ? .failed("") : .ready,
+                hasTranscript: !isFailed, hasSummary: !isFailed
             ),
             RecordingRow(
                 id: "call", title: nil, startedAt: midnight.addingTimeInterval(-(48 - 12) * 3600 + 600), minutes: 8,

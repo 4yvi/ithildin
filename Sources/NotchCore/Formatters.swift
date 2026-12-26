@@ -189,9 +189,20 @@ public struct Formatters: Equatable, Sendable {
 
     /// "today 10:00, 30 min", "December 23 12:10, 8 min"
     public func recorded(_ start: Date, minutes: Int, now: Date, calendar: Calendar) -> String {
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: now)).day ?? 0
+        let days = Self.days(from: start, to: now, calendar)
         let day = days == 0 ? Phrase.todaySmall(lang) : days == 1 ? Phrase.yesterday(lang) : longDay(start, calendar: calendar)
         return "\(day) \(clock(DayMinute.of(start, calendar: calendar))), \(duration(minutes))"
+    }
+
+    /// "Today, 10:00", "Dec 23, 12:10"
+    public func recordedAt(_ start: Date, now: Date, calendar: Calendar) -> String {
+        let days = Self.days(from: start, to: now, calendar)
+        let day = days == 0 ? Phrase.today(lang) : days == 1 ? pick("Yesterday", "Вчера") : shortDate(start, calendar: calendar)
+        return "\(day), \(clock(DayMinute.of(start, calendar: calendar)))"
+    }
+
+    private static func days(from start: Date, to now: Date, _ calendar: Calendar) -> Int {
+        calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: now)).day ?? 0
     }
 
     public func more(_ count: Int) -> String { pick("\(count) more", "ещё \(count)") }
@@ -204,6 +215,16 @@ public struct Formatters: Equatable, Sendable {
         calendar.locale = locale
         let name = calendar.shortWeekdaySymbols[calendar.component(.weekday, from: date) - 1]
         return "\(name.prefix(1).uppercased())\(name.dropFirst()) \(calendar.component(.day, from: date))"
+    }
+
+    /// "Dec 28"
+    private func shortDate(_ date: Date, calendar: Calendar) -> String {
+        var calendar = calendar
+        calendar.locale = locale
+        let day = calendar.component(.day, from: date)
+        // Russian ones end with a full stop.
+        let month = calendar.shortMonthSymbols[calendar.component(.month, from: date) - 1].replacing(".", with: "")
+        return pick("\(month) \(day)", "\(day) \(month)")
     }
 
     /// "December 28"
