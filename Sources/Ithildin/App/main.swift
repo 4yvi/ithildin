@@ -35,5 +35,6 @@ let app = NSApplication.shared
 let delegate = AppDelegate(options: options)
 delegate.instance = instance
 app.delegate = delegate
+// `DockPresence` changes it while a window is open.
 app.setActivationPolicy(.accessory)
 app.run()

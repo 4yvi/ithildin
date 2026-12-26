@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settings: SettingsWindowController?
     private var reader: ReaderWindowController?
     private var live: LiveServices?
+    /// Nil for the demo, the pictures and the measurements: they stay out of the Dock.
+    private var dock: DockPresence?
     private var recordingItem: RecordingItem?
 
     init(options: LaunchOptions) { self.options = options }
@@ -31,10 +33,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panel = PanelHost(model: model, dayOffset: options.dayOffset(model), selected: options.selectedEvent(model))
         let controller = NotchController(panel: panel, settings: model.settings)
         let preview = NotchPreview(model: model, panel: panel, controller: controller)
-        let settings = SettingsWindowController(model: SettingsModel(island: model, preview: preview))
+        let dock = options.command == .run ? DockPresence() : nil
+        self.dock = dock
+        let settings = SettingsWindowController(model: SettingsModel(island: model, preview: preview), dock: dock)
         // Only the real window keeps its place between the starts.
         let reader = ReaderWindowController(
-            model: ReaderModel(island: model), defaults: options.command == .run && !home.isOverridden ? .standard : nil
+            model: ReaderModel(island: model), defaults: options.command == .run && !home.isOverridden ? .standard : nil, dock: dock
         )
         settings.model.hasNotch = { NSScreen.screens.contains { NotchMetrics($0) != nil } }
         settings.model.tab = options.effectTab
@@ -64,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             reader?.refresh()
             showItem()
         }
-        NSApp.mainMenu = MainMenu.make(model.settings.language, settings: settings)
+        MainMenu.install(model.settings.language, settings: settings)
 
         switch options.command {
         case .bench(let subject):
@@ -86,7 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             live?.start()
             let memory = ServiceMemory(home: home), isFirst = live != nil && memory.isFirstStart()
             live?.login?.switchOnAtFirstStart(isWanted: start.launchesAtLogin)
-            // There is no icon anywhere, so the first time the window tells that the app runs and what can be switched on.
+            // There is no icon at rest, so the first time the window tells that the app runs and what can be switched on.
             if let section = options.section ?? (isFirst ? .general : nil) { settings.show(section) }
             instance?.watch { [weak settings] in settings?.show() }
         case .snapshot:
@@ -96,15 +100,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Hooks that wait get no answer, the questions stay in the terminal.
     func applicationWillTerminate(_ notification: Notification) {
+        reader?.remember()
         instance?.leave()
         live?.stop()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) { settings?.model.refresh() }
 
-    /// Opened again from the Finder: there is nothing else to show.
+    /// A click on the icon in the Dock brings the last window back, also one that was put away there. Without a window the
+    /// app was opened again from the Finder: there is nothing else to show.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        settings?.show()
+        if dock?.bringLastForward() != true { settings?.show() }
         return false
     }
 

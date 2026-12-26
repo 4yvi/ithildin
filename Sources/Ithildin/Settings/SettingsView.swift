@@ -73,17 +73,34 @@ private struct HeaderBar: View {
 
     private func light(_ color: UInt32, _ sign: String, _ name: Phrase, _ action: @escaping () -> Void) -> some View {
         Press(name: name(lang), radius: 6, action: action) {
-            Circle().fill(Color(hex: color)).frame(width: 12, height: 12).overlay {
+            LightDisc(color: Color(hex: color)).overlay {
                 if isHovering { Image(systemName: sign).font(.system(size: 7, weight: .heavy)).foregroundStyle(.black.opacity(0.55)) }
             }
         }
     }
 }
 
-/// The window is moved by its header.
-private struct DragArea: NSViewRepresentable {
+/// Darker while it is pressed, like the buttons of the system.
+private struct LightDisc: View {
+    var color: Color
+    @Environment(\.touch) private var touch
+
+    var body: some View {
+        Circle().fill(color).overlay { if touch == .down { Circle().fill(.black.opacity(0.28)) } }.frame(width: 12, height: 12)
+    }
+}
+
+/// The window is moved by its header, and two clicks there make it large.
+struct DragArea: NSViewRepresentable {
     final class View: NSView {
-        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount > 0 && event.clickCount.isMultiple(of: 2) {
+                (window as? GlassWindow)?.headerDoubleClicked()
+            } else {
+                window?.performDrag(with: event)
+            }
+        }
+
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     }
 
@@ -122,7 +139,6 @@ private struct SideButton: View {
     var title: String
     var isOn: Bool
     var action: () -> Void
-    @State private var isHovering = false
 
     var body: some View {
         Press(name: title, isSelected: isOn, radius: 10, action: action) {
@@ -132,9 +148,9 @@ private struct SideButton: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10).frame(height: 32)
-            .background(isOn ? Look.fill : isHovering ? Look.card : .clear, in: .rect(cornerRadius: 10, style: .circular))
+            .modifier(Lit(radius: 10))
+            .background(isOn ? Look.fill : .clear, in: .rect(cornerRadius: 10, style: .circular))
         }
-        .onHover { isHovering = $0 }
     }
 }
 
