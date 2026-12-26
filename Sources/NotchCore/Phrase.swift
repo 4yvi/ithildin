@@ -57,6 +57,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     case copyAll, find, findNext, findPrevious, copySummary, copyTranscript, copied, copyFailed, myVoice, openRecordingFolder, soundDeleted, noSound
     case openingText, textUnreadable, noSummaryYet, noTranscriptYet, noSummaryThere, noTranscriptThere, transcriptionFailed
     case recordingIsGone, onlyTheBeginning
+    // The menu of the app.
+    case about, hideApp, hideOthers, showAll, allToFront
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -429,5 +431,10 @@ public enum Phrase: String, CaseIterable, Sendable {
     transcriptionFailed|The recording could not be transcribed|Не удалось расшифровать запись
     recordingIsGone|This recording is no longer in the folder|Этой записи больше нет в папке
     onlyTheBeginning|This is only the beginning: the file is too long to show. Copying takes all of it.|Показано только начало: файл слишком длинный. Копируется он целиком.
+    about|About Ithildin|О программе Ithildin
+    hideApp|Hide Ithildin|Скрыть Ithildin
+    hideOthers|Hide Others|Скрыть остальные
+    showAll|Show All|Показать все
+    allToFront|Bring All to Front|Все окна — на передний план
     """
 }

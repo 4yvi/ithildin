@@ -116,6 +116,8 @@ private extension NSPanel {
         backgroundColor = .clear
         hasShadow = false
         hidesOnDeactivate = false
+        // Cmd+H is meant for the windows, the notch stays.
+        canHide = false
         isReleasedWhenClosed = false
         animationBehavior = .none
         // The menu bar must not dim or move them.

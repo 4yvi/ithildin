@@ -511,7 +511,6 @@ private struct FlagCard: View {
     var country: CountryList.Country
     var isOn: Bool
     var action: () -> Void
-    @State private var isHovering = false
 
     var body: some View {
         Press(name: country.name, isSelected: isOn, radius: 14, action: action) {
@@ -524,9 +523,8 @@ private struct FlagCard: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxHeight: .infinity)
-            .modifier(CardGround(isOn: isOn, isHovering: isHovering))
+            .modifier(CardGround(isOn: isOn))
         }
-        .onHover { isHovering = $0 }
     }
 }
 

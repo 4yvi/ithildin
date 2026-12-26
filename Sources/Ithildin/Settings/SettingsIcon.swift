@@ -159,13 +159,14 @@ struct SettingsIconView: View {
     var icon: SettingsIcon
     var size = 18.0
     var isBright = false
+    @Environment(\.touch) private var touch
 
     var body: some View {
         let scale = size / 18
         icon.path.applying(CGAffineTransform(scaleX: scale, y: scale))
             .stroke(Look.text, style: StrokeStyle(lineWidth: 1.35 * scale, lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
-            .opacity(isBright ? 1 : 0.78)
+            .opacity(isBright || touch != .none ? 1 : 0.78)
             .accessibilityHidden(true)
     }
 }

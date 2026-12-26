@@ -53,9 +53,11 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
     private var place: CGRect?
     /// Keeps the place between the starts. Nil for a demo.
     private let defaults: UserDefaults?
+    private let dock: DockPresence?
 
-    init(model: ReaderModel, defaults: UserDefaults? = nil) {
+    init(model: ReaderModel, defaults: UserDefaults? = nil, dock: DockPresence? = nil) {
         self.model = model
+        self.dock = dock
         self.defaults = defaults
         place = defaults?.string(forKey: Self.key).map(NSRectFromString).flatMap { $0.width >= 480 && $0.height >= 360 ? $0 : nil }
     }
@@ -63,7 +65,6 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
     func show(_ text: RecordingText, of id: String) {
         model.open(text, of: id)
         let window = window ?? makeWindow()
-        self.window = window
         window.title = model.title
         window.comeForward()
     }
@@ -75,9 +76,12 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
         window.title = model.title
     }
 
-    private func makeWindow() -> ReaderWindow {
+    /// Not on the screen yet.
+    func makeWindow() -> ReaderWindow {
         let window = ReaderWindow(size: Self.size)
+        self.window = window
         window.delegate = self
+        window.dock = dock
         window.onCopyAll = { [weak model] in model?.copyAll() }
         window.canCopyAll = { [weak model] in model?.canCopy ?? false }
         window.fill(ReaderView(model: model, window: window.actions))
@@ -87,8 +91,9 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
 
     private func remember() {
         guard let window else { return }
-        place = window.frame
-        defaults?.set(NSStringFromRect(window.frame), forKey: Self.key)
+        let frame = window.restingFrame
+        place = frame
+        defaults?.set(NSStringFromRect(frame), forKey: Self.key)
     }
 
     // The files may have changed while the owner was in the Finder. A window that has just opened is reading them already.
