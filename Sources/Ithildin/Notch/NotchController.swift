@@ -302,7 +302,7 @@ final class NotchController {
             mode: presentation.mode, sideWidth: side, cameraWidth: metrics.cameraWidth, screenWidth: metrics.screenWidth
         )
         panel.update(presentation, visible: visible)
-        if isOpen { panel.show(voiceBeat.picture) }
+        if isOpen { panel.show(reduceMotion ? nil : voiceBeat.picture) }
         let size = SizeRules.island(
             mode: presentation.mode, magnification: presentation.isHovering ? light.hover.magnification : 1,
             sideWidth: side, cameraWidth: metrics.cameraWidth, barHeight: metrics.barHeight, screenWidth: metrics.screenWidth,
@@ -388,7 +388,7 @@ final class NotchController {
 
     private func show(_ voice: VoicePicture) {
         stage?.bar.show(voice)
-        if presentation.mode != .shut { panel.show(voice) }
+        if presentation.mode != .shut && !reduceMotion { panel.show(voice) }
     }
 
     private func scheduleClockwork() {

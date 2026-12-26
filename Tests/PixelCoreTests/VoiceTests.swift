@@ -60,6 +60,29 @@ private func hear(_ meter: inout VoiceMeter, me: Double?, others: Double?, beats
     // He speaks at the same time.
     _ = hear(&meter, me: 0.9, others: 0.9, beats: 4, from: &beat)
     #expect(meter.picture.level > 4)
+    // With headphones a quieter voice is his too.
+    meter = VoiceMeter()
+    for beat in 0..<12 {
+        let voices = Voices(me: LoudnessScale.microphone.amplitude(0.5), others: LoudnessScale.call.amplitude(0.9), isOnHeadphones: true)
+        meter.hear(voices, nowMs: Double(beat) * beatMs)
+    }
+    #expect(meter.picture.level == 4)
+}
+
+/// A fan that goes a little up and down, in silence and after a word.
+@Test func anEvenNoiseDoesNotFlicker() {
+    for isAfterAWord in [false, true] {
+        var meter = VoiceMeter(), beat = 0, levels: [Int] = [], heights: [Int] = []
+        if isAfterAWord { _ = hear(&meter, me: 0.2, others: 0.2, beats: 4, from: &beat) }
+        for index in 0..<60 {
+            _ = hear(&meter, me: index % 8 < 4 ? 0.08 : 0.12, others: index % 8 < 4 ? 0.08 : 0.12, beats: 1, from: &beat)
+            levels.append(meter.picture.level)
+            heights.append(meter.picture.heights[4])
+        }
+        // The word itself still goes down at first.
+        #expect(Set(levels.dropFirst(12)) == [isAfterAWord ? 2 : 1])
+        if !isAfterAWord { #expect(Set(heights) == [1]) }
+    }
 }
 
 /// The stand and the capsule stay where they are, and there are only so many pictures.

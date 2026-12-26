@@ -1,3 +1,4 @@
+import CoreAudio
 import AppKit
 import AVFoundation
 import CalendarCore
@@ -1325,4 +1326,12 @@ struct SoundFileTests {
         }
         #expect(tries == 3)
     }
+}
+
+@Test func onlyHeadphonesKeepTheOthersOutOfTheRoom() {
+    let builtIn = kAudioDeviceTransportTypeBuiltIn, headphones: UInt32 = 0x6864706e, speakers: UInt32 = 0x6973706b
+    #expect(SoundOutput.isHeadphones(transport: builtIn, source: headphones))
+    #expect(!SoundOutput.isHeadphones(transport: builtIn, source: speakers) && !SoundOutput.isHeadphones(transport: builtIn, source: nil))
+    for transport in [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeUSB] { #expect(SoundOutput.isHeadphones(transport: transport, source: nil)) }
+    for transport in [nil, kAudioDeviceTransportTypeHDMI] { #expect(!SoundOutput.isHeadphones(transport: transport, source: nil)) }
 }

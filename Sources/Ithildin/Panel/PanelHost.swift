@@ -33,7 +33,7 @@ final class PanelHost: IslandPanel {
     let strip = StripModel()
     private let scroll = PanelScroll()
     let list = RecordingsScroll()
-    private let voice = PanelVoice()
+    let voice = PanelVoice()
     private var state = PanelState()
     private(set) var dayOffset: Int
     private(set) var selected: String?
@@ -172,8 +172,8 @@ final class PanelHost: IslandPanel {
         return rest + fitted
     }
 
-    func show(_ voice: VoicePicture) {
-        if voice.frame != self.voice.frame { self.voice.frame = voice.frame }
+    func show(_ voice: VoicePicture?) {
+        if voice?.frame != self.voice.frame { self.voice.frame = voice?.frame }
     }
 
     func edgeMoved(to height: Double) { list.edgeMoved(by: height - shownHeight) }
@@ -191,8 +191,8 @@ final class PanelHost: IslandPanel {
 /// By itself, so that a word changes one icon and not the whole panel.
 @MainActor @Observable
 final class PanelVoice {
-    /// Of the microphone, see `VoicePicture.frame`.
-    var frame = VoicePicture.rest.frame
+    /// Of the microphone, see `VoicePicture.frame`. Nil: it stands still, with reduced motion.
+    var frame: Int? = VoicePicture.rest.frame
 }
 
 /// How far the panel is scrolled when it does not fit on the screen.

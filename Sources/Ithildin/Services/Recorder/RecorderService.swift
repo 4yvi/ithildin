@@ -952,7 +952,12 @@ final class RecorderService: RecorderProviding {
         return lost.count > 1 ? .nothingIsHeard : lost.contains(.microphone) ? .microphoneIsLost : .callIsLost
     }
 
-    func voices() -> Voices { recording?.sound.voices() ?? Voices() }
+    func voices() -> Voices {
+        guard var voices = recording?.sound.voices() else { return Voices() }
+        // Without a fresh answer the sound may well come from the loudspeakers.
+        voices.isOnHeadphones = isListening && isSoundKnown && lastSnapshot?.isOnHeadphones == true
+        return voices
+    }
 
     var soundAccess: AccessState { world.access.permissions().state }
     var lacksOnlyCallAudio: Bool { world.access.permissions().lacksOnlyCallAudio }

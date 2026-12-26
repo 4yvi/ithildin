@@ -1,5 +1,6 @@
 import AppKit
 import CoreAudio
+import IOKit.audio
 import RecorderCore
 
 /// Watches which programs deal with sound.
@@ -23,8 +24,8 @@ final class CallSignals: CallSignalling {
 
     func start() {
         if listeners != nil { return }
-        listeners = AudioListeners { [weak self] processes in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.received(processes) } }
+        listeners = AudioListeners { [weak self] processes, isOnHeadphones in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.received(processes, isOnHeadphones) } }
         }
         listeners?.start()
         quits = NSWorkspace.shared.notificationCenter.addObserver(
@@ -41,18 +42,30 @@ final class CallSignals: CallSignalling {
 
     func look() { listeners?.look() }
 
-    private func received(_ processes: [AudioProcess]?) {
+    private func received(_ processes: [AudioProcess]?, _ isOnHeadphones: Bool) {
         // It may have been on its way while we were stopped.
         guard listeners != nil else { return }
         let running = NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier).filter { CallApps.isCallApp(bundleID: $0) }
-        onSnapshot(processes.map { AudioSnapshot(processes: $0, runningApps: Set(running)) })
+        onSnapshot(processes.map { AudioSnapshot(processes: $0, runningApps: Set(running), isOnHeadphones: isOnHeadphones) })
+    }
+}
+
+/// Where the sound of the Mac comes out.
+enum SoundOutput {
+    /// Bluetooth and USB count as headphones. A screen, AirPlay and whatever is not known may stand in the room.
+    static func isHeadphones(transport: UInt32?, source: UInt32?) -> Bool {
+        switch transport {
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE, kAudioDeviceTransportTypeUSB: true
+        case kAudioDeviceTransportTypeBuiltIn: source == UInt32(kIOAudioOutputPortSubTypeHeadphones)
+        default: false
+        }
     }
 }
 
 /// The part that talks to Core Audio, on a queue of its own: the sound system may take its time.
 private final class AudioListeners: @unchecked Sendable {
     private let queue = DispatchQueue(label: "ithildin.call-signals", qos: .utility)
-    private let onChange: @Sendable ([AudioProcess]?) -> Void
+    private let onChange: @Sendable ([AudioProcess]?, Bool) -> Void
     private var known: Set<AudioObjectID> = []
     private var microphone = AudioObjectID(kAudioObjectUnknown)
     private var isRunning = false
@@ -68,7 +81,8 @@ private final class AudioListeners: @unchecked Sendable {
 
     private static let system = AudioObjectID(kAudioObjectSystemObject)
     private static let list: [AudioObjectPropertySelector] = [
-        kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyServiceRestarted
+        kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice,
+        kAudioHardwarePropertyServiceRestarted
     ]
     private static let changed: AudioObjectPropertyListenerProc = { _, _, _, pointer in
         guard let pointer else { return noErr }
@@ -76,7 +90,7 @@ private final class AudioListeners: @unchecked Sendable {
         return noErr
     }
 
-    init(onChange: @escaping @Sendable ([AudioProcess]?) -> Void) { self.onChange = onChange }
+    init(onChange: @escaping @Sendable ([AudioProcess]?, Bool) -> Void) { self.onChange = onChange }
 
     func start() {
         queue.async { [self] in
@@ -109,7 +123,7 @@ private final class AudioListeners: @unchecked Sendable {
     }
 
     private func read() {
-        guard let objects = Self.objects() else { return onChange(nil) }
+        guard let objects = Self.objects() else { return onChange(nil, false) }
         // `kAudioProcessPropertyIsRunningInput` does not tell about its changes, its neighbours do. So: all of them, the one
         // about output too. Whoever must not miss a change also asks now and then.
         for object in Set(objects).subtracting(known) { listen(true, object, kAudioObjectPropertySelectorWildcard) }
@@ -127,7 +141,15 @@ private final class AudioListeners: @unchecked Sendable {
             return AudioProcess(
                 bundleID: Self.bundleID(object), parentBundleID: Self.bundleIDOfParent(pid), usesInput: input != 0, usesOutput: output != 0
             )
-        })
+        }, Self.isOnHeadphones())
+    }
+
+    private static func isOnHeadphones() -> Bool {
+        guard let device: AudioObjectID = value(system, kAudioHardwarePropertyDefaultOutputDevice), device != kAudioObjectUnknown else { return false }
+        return SoundOutput.isHeadphones(
+            transport: value(device, kAudioDevicePropertyTransportType),
+            source: value(device, kAudioDevicePropertyDataSource, scope: kAudioObjectPropertyScopeOutput)
+        )
     }
 
     private func listen(_ isOn: Bool, _ object: AudioObjectID, _ selector: AudioObjectPropertySelector) {
@@ -159,8 +181,10 @@ private final class AudioListeners: @unchecked Sendable {
         return Array(objects.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
     }
 
-    private static func value<T: FixedWidthInteger>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector) -> T? {
-        var address = address(selector), value: T = 0, size = UInt32(MemoryLayout<T>.size)
+    private static func value<T: FixedWidthInteger>(
+        _ object: AudioObjectID, _ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+    ) -> T? {
+        var address = address(selector, scope: scope), value: T = 0, size = UInt32(MemoryLayout<T>.size)
         return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr ? value : nil
     }
 

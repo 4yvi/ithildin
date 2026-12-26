@@ -12,7 +12,8 @@ final class BarView: NSView {
     private let scale, barHeight: Double
     private let reduceMotion: Bool
     private var icons: [PixelLayer] = []
-    /// The icon of a recording and the columns of its equalizer move with the voices, not with the time.
+    /// The icon of a recording and the columns of its equalizer move with the voices, not with the time. With reduced
+    /// motion they are drawn once like the others: standing at silence they would say that nothing is heard.
     private var microphones: [PixelLayer] = [], columns: [PixelLayer] = []
     private var voice = VoicePicture.rest
     private var texts: [CATextLayer] = []
@@ -97,7 +98,7 @@ final class BarView: NSView {
         }
         for icon in layout.icons {
             var key = PixelImages.Key(art: icon.art, mode: icon.mode, size: icon.size, color: icon.color, scale: iconScale)
-            if icon.state == .rec {
+            if icon.state == .rec && !reduceMotion {
                 key.mode = "voice"
                 microphones.append(addLayer(key, to: left, x: x))
             } else {
@@ -175,6 +176,9 @@ final class BarView: NSView {
         CATransaction.commit()
     }
 
+    /// Whether the icons of a recording follow the voices.
+    var followsVoices: Bool { !microphones.isEmpty }
+
     /// For pictures: every icon on the same frame.
     func freeze(tick: Int) { icons.forEach { $0.show(tick: tick) } }
 
@@ -185,7 +189,7 @@ final class BarView: NSView {
     private var iconScale: Double { scale }
 
     private func addMark(_ key: PixelImages.Key, x: Double) {
-        guard key.mark == .eq else { return icons.append(addLayer(key, to: right, x: x)) }
+        guard key.mark == .eq && !reduceMotion else { return icons.append(addLayer(key, to: right, x: x)) }
         columns = (0..<VoicePicture.columns).map { index in
             var key = key
             key.column = index

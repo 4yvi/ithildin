@@ -160,11 +160,13 @@ struct StateIcon: View {
 
     var body: some View {
         let spec = item.id.spec
-        PixelView(content: content(spec), size: size, color: spec.iconColor ?? spec.color).accessibilityHidden(true)
+        PixelView(content: content(spec), size: size, color: spec.iconColor ?? spec.color, isStill: item.id == .rec)
+            .accessibilityHidden(true)
     }
 
     private func content(_ spec: StateSpec) -> PixelView.Content {
-        item.id == .rec ? .voice(voice.frame) : .art(spec.art, mode: item.content.artMode ?? spec.artMode)
+        if item.id == .rec, let frame = voice.frame { return .voice(frame) }
+        return .art(spec.art, mode: item.content.artMode ?? spec.artMode)
     }
 }
 

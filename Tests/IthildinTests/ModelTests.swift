@@ -558,7 +558,8 @@ private struct Desk {
 /// The voices are asked only while a recording is seen, and nobody is told about silence.
 @MainActor
 @Test(arguments: [false, true]) func voicesAreAskedOnlyWhileTheyAreSeen(isStill: Bool) {
-    let controller = makeController(IslandModel(services: DemoWorld(DemoWorld.Scene()).services), stillness: isStill), beat = controller.voiceBeat
+    let model = IslandModel(services: DemoWorld(DemoWorld.Scene()).services), panel = PanelHost(model: model)
+    let controller = makeController(model, panel: panel, stillness: isStill), beat = controller.voiceBeat
     var voices = Voices(me: 0, others: 0), pictures = 0
     controller.voices = { voices }
     #expect(!beat.isRunning)
@@ -577,6 +578,13 @@ private struct Desk {
         beat.beat(nowMs: start + 2000)
         #expect(pictures == 1 && beat.picture.level > 3)
     }
+    // With reduced motion there is the usual picture, not the one of silence.
+    controller.send(.barClicked)
+    #expect(panel.voice.frame == (isStill ? nil : beat.picture.frame))
+    controller.send(.escape)
+    let bar = BarView(barHeight: 32, scale: 2, reduceMotion: isStill)
+    bar.show(Ordering.bar([.rec], content: model.builder.content))
+    #expect(bar.followsVoices == !isStill)
     controller.show([.idle])
     #expect(!beat.isRunning && beat.picture == .rest)
 }
