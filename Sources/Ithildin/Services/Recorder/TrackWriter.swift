@@ -26,8 +26,8 @@ final class TrackWriter: @unchecked Sendable {
     /// The disk may be slow for a moment, but not for ever: seconds without any progress, and bytes of sound.
     private static let longestWait = 30.0
     private static let mostWaiting = 64 << 20
-    /// The end of the sound gets so many seconds to reach the file.
-    private static let longestEnd = 5.0
+    /// Hours of silence in front of the last sound take a while. This is only for a file that makes no progress worth the name.
+    static let longestEnd = 120.0
 
     private let lock = NSLock()
     private let writer: AVAssetWriter, input: AVAssetWriterInput
@@ -88,8 +88,8 @@ final class TrackWriter: @unchecked Sendable {
         }
     }
 
-    /// The file is closed when this returns.
-    func finish() {
+    /// The file is closed when this returns. What has not reached it by then is lost.
+    func finish(atMost seconds: Double = longestEnd) {
         let isLast = lock.withLock {
             if isFinished { return false }
             isFinished = true
@@ -97,7 +97,7 @@ final class TrackWriter: @unchecked Sendable {
             return true
         }
         guard isLast else { return }
-        let end = Self.now + Self.longestEnd
+        let end = Self.now + seconds
         while queue.sync(execute: { pump() }), Self.now < end { usleep(2000) }
         queue.sync {
             lock.withLock { waiting = [] }
@@ -106,7 +106,7 @@ final class TrackWriter: @unchecked Sendable {
         guard writer.status == .writing else { return }
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
-        _ = done.wait(timeout: .now() + 5)
+        _ = done.wait(timeout: .now() + min(5, seconds))
     }
 
     // MARK: - Samples

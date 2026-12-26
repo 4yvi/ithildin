@@ -47,7 +47,7 @@ final class RecordingItem: NSObject {
         guard let button = item?.button else { return }
         let now = model.services.states.now
         button.attributedTitle = title(at: now)
-        button.setAccessibilityLabel(words(at: now))
+        button.setAccessibilityLabel(isAsking ? Phrase.stopRecordingQuestion(model.settings.language) : words(at: now))
     }
 
     private func words(at now: Date) -> String {
@@ -55,9 +55,16 @@ final class RecordingItem: NSObject {
         return Formatters(model.settings.language).recording(seconds)
     }
 
-    /// A red dot and the time.
+    private var isAsking: Bool { if case .askingStop = model.services.recorder.phase { true } else { false } }
+
+    /// A red dot and the time. A question stands there in words: there is no notch to open a card.
     func title(at now: Date) -> NSAttributedString {
         let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        if isAsking {
+            let question = "■ " + Phrase.stopRecordingQuestion(model.settings.language)
+            let bold = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .bold)
+            return NSAttributedString(string: question, attributes: [.font: bold, .foregroundColor: NSColor.systemRed])
+        }
         let title = NSMutableAttributedString(string: "● ", attributes: [.font: font, .foregroundColor: NSColor.systemRed])
         let time = words(at: now).split(separator: " ").last.map(String.init) ?? ""
         title.append(NSAttributedString(string: time, attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
@@ -65,12 +72,12 @@ final class RecordingItem: NSObject {
     }
 
     func makeMenu() -> NSMenu {
-        let menu = NSMenu(), lang = model.settings.language, isAsking = if case .askingStop = model.services.recorder.phase { true } else { false }
-        let items = [(Phrase.stopRecording, #selector(stop))] + (isAsking ? [(.keepRecording, #selector(keep))] : []) + [(.settings, #selector(settings))]
+        let menu = NSMenu(), lang = model.settings.language
+        func add(_ title: Phrase, _ action: Selector) { menu.addItem(withTitle: title(lang), action: action, keyEquivalent: "").target = self }
+        if isAsking { add(.keepRecording, #selector(keep)) }
+        add(.stopRecording, #selector(stop))
         if let trouble = model.services.recorder.recordingTrouble { menu.addItem(withTitle: trouble(lang), action: nil, keyEquivalent: "") }
-        for (title, action) in items {
-            menu.addItem(withTitle: title(lang), action: action, keyEquivalent: "").target = self
-        }
+        add(.settings, #selector(settings))
         return menu
     }
 

@@ -26,6 +26,8 @@ final class RecorderService: RecorderProviding {
         var lost: Set<SoundSide> = []
         /// The owner has said to go on, though the call seemed over. Silence is no question any more.
         var goesOn = false
+        /// That program has gone since: when it comes back, it is another call.
+        var hasLeft = false
         /// When to ask whether it is still wanted. Nobody else would end it.
         var checkAt: Date?
     }
@@ -53,6 +55,10 @@ final class RecorderService: RecorderProviding {
     static let answerTime: TimeInterval = 30
     /// How long a recording may run on without its call, and one that never had a call.
     static let checkAfterCall: TimeInterval = 2 * 3600, checkWithoutCall: TimeInterval = 4 * 3600
+    /// A call that is still on is not asked about, only looked at again after this.
+    static let checkAgain: TimeInterval = 900
+    /// Nobody says nothing for so long in a call that is still on.
+    static let longestSilence: TimeInterval = 1800
 
     private let world: RecorderWorld
     private let transcriber: Transcriber
@@ -90,6 +96,9 @@ final class RecorderService: RecorderProviding {
     private(set) var upkeepTimer: Timer?
     private var spaceTimer: Timer?
     private var questionTimer: Timer?
+    /// The answer of the sound system is awaited: is the call still on?
+    private var isChecking = false
+    private var lastSnapshot: AudioSnapshot?
 
     init(world: RecorderWorld, settings: Settings) {
         self.world = world
@@ -241,6 +250,8 @@ final class RecorderService: RecorderProviding {
 
     private func received(_ snapshot: AudioSnapshot?) {
         guard isListening else { return }
+        lastSnapshot = snapshot ?? lastSnapshot
+        defer { if isChecking { check() } }
         change {
             guard let snapshot else { return }
             watch.recorded = current?.caller
@@ -278,10 +289,11 @@ final class RecorderService: RecorderProviding {
         callSince = now
         callMeeting = meetings?.currentMeeting(at: now)
         // Whoever speaks again is not silent, and his call is not over.
-        if asked?.why != .stillOn { asked = nil }
+        asked = nil
         if var open = recording {
-            // Only another program is another call.
-            if open.caller != app { (open.goesOn, open.checkAt) = (false, open.app == nil ? open.checkAt : nil) }
+            // Another program is another call, and so is the same one after it was gone.
+            if open.caller != app || open.hasLeft { (open.goesOn, open.hasLeft) = (false, false) }
+            open.checkAt = open.app == nil ? now + Self.checkWithoutCall : nil
             if open.app != nil { open.app = app }
             open.caller = app
             // Begun before the call: now it is known what it is about.
@@ -307,11 +319,15 @@ final class RecorderService: RecorderProviding {
         (callSince, callMeeting, offeredAt) = (nil, nil, nil)
         handled?.quietSince = world.now()
         if let recording, !recording.goesOn, asked == nil, settings.asksWhenCallEnds { asked = (world.now(), .silence) }
+        // A browser stays when its call is over. Without this nobody would ever ask.
+        checkLater()
+        scheduleQuestion()
     }
 
     /// A fact. A question that nobody has answered is answered by it.
     private func callIsOver(_ app: String) {
         handled = nil
+        if recording?.caller == app { recording?.hasLeft = true }
         guard let recording, recording.app == app else { return }
         if recording.goesOn { ask(.callIsOver) } else { stop() }
     }
@@ -324,6 +340,7 @@ final class RecorderService: RecorderProviding {
 
     private func scheduleQuestion() {
         questionTimer?.invalidate()
+        isChecking = false
         let due = asked.flatMap { $0.why == .silence ? nil : $0.at + Self.answerTime } ?? recording?.checkAt
         questionTimer = recording == nil ? nil : due.map { due in
             timer(in: max(0.1, due.timeIntervalSince(world.now()))) { $0.lookAtQuestion() }
@@ -336,9 +353,33 @@ final class RecorderService: RecorderProviding {
         if let asked, asked.why != .silence {
             if now >= asked.at + Self.answerTime { return stop() }
         } else if let checkAt = recording?.checkAt, now >= checkAt {
-            return ask(.stillOn)
+            // Nothing tells when a program falls silent, so it is looked at now. Without an answer the last one counts.
+            isChecking = true
+            questionTimer = timer(in: 5) { $0.check() }
+            return world.signals.look()
         }
         scheduleQuestion()
+    }
+
+    /// The question comes with an end, so never in the middle of a call.
+    private func check() {
+        guard isChecking, let recording else { return }
+        isChecking = false
+        if !isCallOn(recording) { return ask(.stillOn) }
+        self.recording?.checkAt = world.now() + Self.checkAgain
+        scheduleQuestion()
+    }
+
+    /// Somebody may only listen for hours, with his microphone switched off. Then his program plays, and something is heard.
+    private func isCallOn(_ recording: Recording) -> Bool {
+        if watch.isOn { return true }
+        guard let caller = recording.caller, lastSnapshot?.plays(caller) == true else { return false }
+        return recording.lost.contains(.call) || recording.sound.silentFor < Self.longestSilence
+    }
+
+    private func checkLater() {
+        guard let recording else { return }
+        self.recording?.checkAt = world.now() + (recording.app == nil ? Self.checkWithoutCall : Self.checkAfterCall)
     }
 
     func declineOffer() {
@@ -357,10 +398,7 @@ final class RecorderService: RecorderProviding {
 
     func keepRecording() {
         change {
-            if let why = asked?.why, why != .silence {
-                let hasNoCall = recording?.app == nil
-                recording?.checkAt = world.now() + (hasNoCall ? Self.checkWithoutCall : Self.checkAfterCall)
-            }
+            checkLater()
             asked = nil
             recording?.goesOn = true
         }

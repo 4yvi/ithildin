@@ -47,6 +47,7 @@ private final class FakeSound: SoundRecording, @unchecked Sendable {
 
     func stop() async { isRunning = false }
     func stopNow() { isRunning = false }
+    var silentFor = 0.0
 }
 
 /// Hears what it is told, or waits to be let go.
@@ -464,6 +465,51 @@ struct RecorderTests {
         #expect(stage.states.active == [.rec])
     }
 
+    /// The same program calls again after its first call was over: nobody is asked in the middle of the second one.
+    @Test func aSecondCallOfTheSameProgramIsNotAskedAbout() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.call()
+        try await stage.record()
+        for _ in 0..<2 {
+            stage.sound(nil, seconds: 12)
+            #expect(stage.states.active == [.stop] && stage.recorder.stopReason == .silence)
+            stage.model.perform(.keepRecording)
+            stage.sound(nil, seconds: 55)
+            #expect(stage.recorder.stopReason == .callIsOver)
+            stage.model.perform(.keepRecording)
+            stage.call()
+            stage.now += 3 * 3600
+            stage.recorder.lookAtQuestion()
+            #expect(stage.states.active == [.rec] && stage.sound.isRunning)
+        }
+    }
+
+    /// The browser stays after its call. Whoever only listens is still in one, as long as something is heard.
+    @Test(arguments: [true, false]) func aSilentCallIsAskedAboutAfterTwoHours(isHeard: Bool) async throws {
+        let stage = try Stage(), browser = "com.google.Chrome"
+        defer { stage.end() }
+        stage.call(browser)
+        try await stage.record()
+        stage.sound(browser, seconds: 12)
+        if isHeard { stage.model.perform(.keepRecording) } else { stage.model.timedOut(.stop) }
+        stage.signals.now = AudioSnapshot(processes: [AudioProcess(bundleID: browser, usesInput: false, usesOutput: true)], runningApps: [browser])
+        stage.sound.silentFor = isHeard ? 60 : 7200
+        stage.now += 2 * 3600
+        stage.recorder.lookAtQuestion()
+        #expect(stage.states.active == [isHeard ? .rec : .stop])
+        // Now the call is over there too.
+        stage.sound.silentFor = 7200
+        stage.now += 900
+        stage.recorder.lookAtQuestion()
+        if isHeard {
+            #expect(stage.recorder.stopReason == .stillOn && stage.sound.isRunning)
+            stage.now += 31
+            stage.recorder.lookAtQuestion()
+        }
+        try await wait { !stage.sound.isRunning && stage.manifest?.endedAt != nil }
+    }
+
     @Test func aDeclinedCallIsNotOfferedAgain() throws {
         let stage = try Stage()
         defer { stage.end() }
@@ -623,6 +669,11 @@ struct RecorderTests {
         try await stage.record()
         stage.now += 65
         #expect(item.isNeeded(hasNotch: false) && !item.isNeeded(hasNotch: true) && item.title(at: stage.now).string == "● 01:05")
+        stage.call()
+        stage.sound(zoom, seconds: 12)
+        #expect(item.title(at: stage.now).string == "■ Stop recording?")
+        #expect(item.makeMenu().items.map(\.title) == ["Keep recording", "Stop recording", "Settings"])
+        stage.recorder.keepRecording()
         let menu = item.makeMenu()
         #expect(menu.items.map(\.title) == ["Stop recording", "Settings"])
         menu.performActionForItem(at: 1)
@@ -807,17 +858,24 @@ struct SoundFileTests {
     }
 
     /// As when the microphone was away, or the Mac was silent. The end of the sound must not be lost either.
-    @Test func aPauseOfAQuarterOfAnHour() throws {
+    @Test func aPauseOfTwoHours() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a"), failures = Shared(0)
         defer { try? FileManager.default.removeItem(at: url) }
         let writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000) { _ in failures.value += 1 }
         writer.append(try tone(48_000, 1, seconds: 1), end: 1)
-        writer.append(try tone(48_000, 1, seconds: 1), end: 902)
+        writer.append(try tone(48_000, 1, seconds: 1), end: 7202)
         writer.finish()
-        let samples = try AudioLoader.samples(url), rate = 16_000
-        #expect(failures.value == 0 && abs(Double(samples.count) / Double(rate) - 902) < 0.2)
-        #expect((samples[(2 * rate)..<(900 * rate)].map(abs).max() ?? 1) < 0.01)
-        #expect((samples[(901 * rate + 2000)..<(902 * rate - 2000)].map(abs).max() ?? 0) > 0.3)
+        #expect(failures.value == 0)
+        // Only the end: all of it would take a gigabyte.
+        let file = try AVAudioFile(forReading: url), rate = file.processingFormat.sampleRate, end = Int64(7202 * rate)
+        #expect(abs(Double(file.length - end)) < 0.2 * rate)
+        for (second, isLoud) in [(3600, false), (7200, false), (7201, true)] {
+            file.framePosition = Int64(Double(second) * rate) + 5000
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 30_000))
+            try file.read(into: buffer, frameCount: 30_000)
+            let data = try #require(buffer.floatChannelData?[0]), peak = (0..<Int(buffer.frameLength)).map { abs(data[$0]) }.max() ?? 0
+            #expect(isLoud ? peak > 0.3 : peak < 0.01, "\(second): \(peak)")
+        }
     }
 
     /// The other track goes on, and this one too as soon as it can be understood again.
@@ -838,8 +896,8 @@ struct SoundFileTests {
 
     @Test func aStreamThatDoesNotStopIsNotWaitedFor() async {
         let begun = Date()
-        await SystemTrack.wait(atMost: 0.2) { try? await Task.sleep(for: .seconds(20)) }
-        #expect(Date().timeIntervalSince(begun) < 5)
+        let isDone = await SystemTrack.wait(atMost: 0.2) { try? await Task.sleep(for: .seconds(20)) }
+        #expect(!isDone && Date().timeIntervalSince(begun) < 5)
     }
 
     /// Another microphone in the middle and a pause before it: the time stays right.

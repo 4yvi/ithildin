@@ -1,3 +1,4 @@
+import Accelerate
 import AppKit
 import AVFoundation
 import CoreMedia
@@ -24,6 +25,18 @@ protocol SoundRecording: AnyObject, Sendable {
     func stop() async
     /// The same at once, when the app quits.
     func stopNow()
+    /// Seconds since anything but silence has come from the Mac.
+    var silentFor: TimeInterval { get }
+}
+
+/// A moment written by the thread of the sound and read by others.
+private final class Moment: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time = 0.0
+    var value: Double {
+        get { lock.withLock { time } }
+        set { lock.withLock { time = newValue } }
+    }
 }
 
 /// The microphone and the sound of the Mac as separate files, so that it is always known who speaks.
@@ -41,14 +54,32 @@ final class SoundRecorder: SoundRecording {
         }
     }
 
+    /// Both at once: one may have a long pause to write while the other still listens.
     func stop() async {
-        microphone.stop()
+        let microphone = microphone
+        async let own: Void = Self.aside { microphone.stop() }
         await system.stop()
+        await own
     }
 
+    /// The Mac may be shutting down: only a moment for what is not in the files yet.
     func stopNow() {
-        microphone.stop()
-        system.close()
+        let microphone = microphone, system = system
+        DispatchQueue.concurrentPerform(iterations: 2) { (index: Int) in
+            if index == 0 { microphone.stop(atMost: 2) } else { system.close(atMost: 2) }
+        }
+    }
+
+    var silentFor: TimeInterval { system.silentFor }
+
+    /// Closing a file blocks, and the threads of tasks are few.
+    fileprivate static func aside(_ work: @escaping @Sendable () -> Void) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                work()
+                continuation.resume()
+            }
+        }
     }
 }
 
@@ -78,16 +109,6 @@ private final class MicrophoneTrack: @unchecked Sendable {
     private var listensSince = 0.0
     private let lastSound = Moment()
 
-    /// Written by the thread of the sound, read by the watch.
-    private final class Moment: @unchecked Sendable {
-        private let lock = NSLock()
-        private var time = 0.0
-        var value: Double {
-            get { lock.withLock { time } }
-            set { lock.withLock { time = newValue } }
-        }
-    }
-
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
     func start(to url: URL, began: Double, onEvent: @escaping @Sendable (SoundEvent) -> Void) throws {
@@ -104,12 +125,12 @@ private final class MicrophoneTrack: @unchecked Sendable {
         }
     }
 
-    func stop() {
+    func stop(atMost seconds: Double = TrackWriter.longestEnd) {
         queue.sync {
             watch?.cancel()
             watch = nil
             silence()
-            writer?.finish()
+            writer?.finish(atMost: seconds)
             writer = nil
         }
     }
@@ -212,6 +233,10 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     private struct Opened: @unchecked Sendable {
         var stream: SCStream, display: CGDirectDisplayID
     }
+    /// Below this it is only the noise of an empty line.
+    private static let audible: Float = 0.002
+    private let lastLoud = Moment()
+    var silentFor: TimeInterval { max(0, Self.now - lastLoud.value) }
     private var observers: [(NotificationCenter, any NSObjectProtocol)] = []
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
@@ -220,6 +245,7 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         try queue.sync {
             self.began = began
             self.onEvent = onEvent
+            lastLoud.value = Self.now
             writer = try TrackWriter(url: url, channels: 2, bitRate: 96_000) { [weak self] in self?.told($0) }
             // A screen has come or gone, or the Mac has slept: what has been given up may work again.
             observe(.default, NSApplication.didChangeScreenParametersNotification)
@@ -231,27 +257,30 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     func stop() async {
         let old = queue.sync { stream.map { Opened(stream: $0, display: display ?? 0) } }
         // This may hang. The file must be closed all the same.
-        if let old { await Self.wait(atMost: 3) { try? await old.stream.stopCapture() } }
-        close()
+        if let old, await !Self.wait(atMost: 3, for: { try? await old.stream.stopCapture() }) {
+            NSLog("Ithildin does not wait any longer for the sound of the call to stop")
+        }
+        await SoundRecorder.aside { self.close() }
     }
 
-    /// Goes on when the work is done or the time is over, whatever comes first.
-    static func wait(atMost seconds: Double, for work: @escaping @Sendable () async -> Void) async {
-        let (ends, end) = AsyncStream.makeStream(of: Void.self)
+    /// Goes on when the work is done or the time is over, whatever comes first. False: it was the time.
+    static func wait(atMost seconds: Double, for work: @escaping @Sendable () async -> Void) async -> Bool {
+        let (ends, end) = AsyncStream.makeStream(of: Bool.self)
         Task {
             await work()
-            end.finish()
+            end.yield(true)
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { end.finish() }
-        for await _ in ends {}
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { end.yield(false) }
+        for await isDone: Bool in ends { return isDone }
+        return false
     }
 
-    func close() {
+    func close(atMost seconds: Double = TrackWriter.longestEnd) {
         queue.sync {
             for (center, observer) in observers { center.removeObserver(observer) }
             observers = []
             stream = nil
-            writer?.finish()
+            writer?.finish(atMost: seconds)
             writer = nil
         }
     }
@@ -356,7 +385,21 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, sample.isValid, self.stream === stream, let writer, let buffer = Self.buffer(sample) else { return }
+        if Self.peak(buffer) > Self.audible { lastLoud.value = Self.now }
         writer.append(buffer, end: ProcessInfo.processInfo.systemUptime - began)
+    }
+
+    private static func peak(_ buffer: AVAudioPCMBuffer) -> Float {
+        // A format that cannot be looked into counts as sound: then nothing is stopped on a guess.
+        guard let data = buffer.floatChannelData else { return 1 }
+        let isInterleaved = buffer.format.isInterleaved, channels = Int(buffer.format.channelCount)
+        var highest: Float = 0
+        for channel in 0..<(isInterleaved ? 1 : channels) {
+            var peak: Float = 0
+            vDSP_maxmgv(data[channel], 1, &peak, vDSP_Length(Int(buffer.frameLength) * (isInterleaved ? channels : 1)))
+            highest = max(highest, peak)
+        }
+        return highest
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
