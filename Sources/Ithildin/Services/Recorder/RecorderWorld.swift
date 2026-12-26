@@ -1,4 +1,5 @@
 import AppKit
+import CalendarCore
 import Foundation
 import IthildinKit
 import RecorderCore
@@ -15,6 +16,8 @@ struct CurrentMeeting: Equatable, Sendable {
 protocol MeetingLookup: AnyObject {
     /// The meeting that is on. Nil when there is none.
     func currentMeeting(at date: Date) -> CurrentMeeting?
+    /// Whether the meeting this call belongs to still goes on.
+    func isMeetingOn(of call: OngoingCall, at date: Date) -> Bool
 }
 
 /// Everything around the recorder: files, sound, other programs, time. Tests put something of their own in its place.
@@ -94,4 +97,5 @@ struct RecorderWorld {
 
 extension CalendarService: MeetingLookup {
     func currentMeeting(at date: Date) -> CurrentMeeting? { meeting(at: date).map { CurrentMeeting(id: $0.id, title: $0.title) } }
+    func isMeetingOn(of call: OngoingCall, at date: Date) -> Bool { hasMeeting(of: call, at: date) }
 }

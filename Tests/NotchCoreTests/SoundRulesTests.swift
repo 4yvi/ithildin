@@ -30,6 +30,32 @@ private final class Ear {
     #expect(ear.hears(Occasion(.soon, .cal, detail: "11:00")) == .soon)
 }
 
+@Test func oneEventIsHeardOnce() {
+    let ear = Ear()
+    let soon = Occasion(.soon, .cal, detail: "10:00"), last = Occasion(.last, .cal, detail: "10:00")
+    #expect(ear.hears(soon) == .soon && ear.hears(last) == .last)
+    // Joined in the last minute, and gone while something is dictated.
+    #expect(ear.hears(soon) == nil && ear.hears() == nil && ear.hears(last) == nil)
+    #expect(ear.hears(Occasion(.last, .cal, detail: "11:00")) == .last)
+}
+
+@Test func aQuestionWaitsForItsTurn() {
+    let ear = Ear()
+    let first = Occasion(.ask, .claude, of: "a", detail: "1"), second = Occasion(.ask, .claude, of: "b", detail: "2")
+    #expect(ear.hears(first) == .ask && ear.rules.nextLook == nil)
+    #expect(ear.hears(first, second, after: 2) == nil && ear.rules.nextLook == ear.now + 3)
+    #expect(ear.hears(first, second, after: 3) == .ask && ear.rules.nextLook == nil)
+    #expect(ear.hears(first, second) == nil)
+    // Answered before its turn.
+    let third = Occasion(.ask, .claude, of: "c", detail: "3"), fourth = Occasion(.ask, .claude, of: "d", detail: "4")
+    #expect(ear.hears(third) == .ask && ear.hears(third, fourth, after: 1) == nil)
+    #expect(ear.hears(third, after: 1) == nil && ear.rules.nextLook == nil && ear.hears(third) == nil)
+    // It has come up during something more important.
+    let last = Occasion(.last, .cal, detail: "10:00"), fifth = Occasion(.ask, .claude, of: "e", detail: "5")
+    #expect(ear.hears(last) == .last && ear.hears(last, fifth, after: 0.1) == nil && ear.rules.nextLook != nil)
+    #expect(ear.hears(last, fifth, after: 3) == .ask)
+}
+
 @Test func callsAreNotDisturbed() {
     let ear = Ear()
     ear.isOnCall = true
