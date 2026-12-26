@@ -54,7 +54,7 @@ xattr -dr com.apple.quarantine /Applications/Ithildin.app
 1. Open Ithildin. The first time it shows its settings; later hover over the notch and press **Settings**, or open Ithildin again.
 2. **General**: allow the calendars and, if you want to record, the microphone and call audio. When it is opened from Applications for the first time, Ithildin adds itself to the programs that start at login; switch that off here or in System Settings. From another folder it does not start at login.
 3. **Claude Code**: press **Connect**, see below.
-4. **Calendar Sync**: choose the personal and the work calendar, press **Dry run** to see what would change, then **Sync now**.
+4. **Calendar Sync**: choose the personal and the work calendar, press **Turn on**, look at what the first sync would do, and confirm. Until then nothing is written.
 5. If you use Meeting Reporter, CalMirror or FlagSentry, read [Moving from the older apps](#moving-from-the-older-apps) first.
 
 ## Claude Code
@@ -86,7 +86,7 @@ To undo it, press **Disconnect**: only Ithildin's hooks are taken out. The copie
 
 ## Permissions
 
-macOS asks for each one when it is first needed. Without a permission only its own part does not work.
+macOS asks when you press **Allow access** in Settings > General, and for the microphone and the sound of calls also when you first record. After a refusal the button opens System Settings. Without a permission only its own part does not work.
 
 | Permission | What for |
 | --- | --- |
@@ -98,7 +98,7 @@ As the app is ad-hoc signed, macOS may ask again after an update.
 
 ## Meetings
 
-Each recording is a folder with `me.m4a` (your microphone), `others.m4a` (everyone else), `transcript.md` and `summary.md`. Sound is deleted 30 days after the meeting, but only once it has a transcript; choose another time or *Always* in Settings. A recording that has become too old loses its sound a day later. Texts stay.
+Each recording is a folder with `me.m4a` (your microphone), `others.m4a` (everyone else), `transcript.md` and `summary.md`, and two small files of its own, `manifest.json` and `transcription.json`. Sound is deleted 30 days after the meeting, but only once it has a transcript; choose another time or *Always* in Settings. A recording that has become too old loses its sound a day later. Texts stay.
 
 The first transcript needs about 3 GB of models, which are downloaded once: Whisper large-v3-turbo, the Silero voice detector and Qwen3-4B-Instruct. Every model is compared with a known checksum. Models that Meeting Reporter has downloaded are used where they are. The summary is written by a small model: check names, numbers and dates against the transcript.
 

@@ -23,17 +23,20 @@ done
 
 INSTALLED=/Applications/Ithildin.app
 # New files under a running app can crash it, and it may be recording. It is up to the owner to quit it.
-stop_if_running() {
-    if [[ -n "$(/usr/sbin/lsof -t -- "$INSTALLED/Contents/MacOS/Ithildin" 2>/dev/null || true)" ]]; then
-        echo "Ithildin from /Applications is running. Quit it (right-click the notch, Quit Ithildin) and try again." >&2
+stop_if_running() { # app
+    if [[ -n "$(/usr/sbin/lsof -t -- "$1/Contents/MacOS/Ithildin" 2>/dev/null || true)" ]]; then
+        echo "$1 is running. Quit it (right-click the notch, Quit Ithildin) and try again." >&2
         exit 1
     fi
 }
 
 cd "$ROOT"
-if $INSTALL; then stop_if_running; fi
+stop_if_running "$APP_DIR"
+if $INSTALL; then stop_if_running "$INSTALLED"; fi
 swift build -c release
 BIN_DIR="$(swift build -c release --show-bin-path)"
+# It may have been opened during the build.
+stop_if_running "$APP_DIR"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 for file in Resources/AppIcon.icns LICENSE THIRD_PARTY_NOTICES.md; do
@@ -69,8 +72,7 @@ codesign --force --sign "$SIGN_IDENTITY" "$APP_DIR"
 codesign --verify --strict "$APP_DIR"
 
 if $INSTALL; then
-    # It may have been opened during the build.
-    stop_if_running
+    stop_if_running "$INSTALLED"
     rm -rf "$INSTALLED"
     ditto "$APP_DIR" "$INSTALLED"
     # One copy only, or Spotlight may start the one in the build folder.

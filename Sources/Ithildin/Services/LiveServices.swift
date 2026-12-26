@@ -45,7 +45,7 @@ final class LiveServices {
             ),
             LiveStates.Source(states: { [weak country] in country?.states ?? [:] }, expire: { [weak country] in if $0 == .flag { country?.forgetNews() } })
         ])
-        login = home.isOverridden ? nil : LoginService()
+        login = home.isOverridden ? nil : LoginService(memory: ServiceMemory(home: home))
         var services = NoServices.make()
         if let login { services.login = login }
         (services.states, services.claude) = (states, claude)

@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.servicesChanged()
             live?.start()
             let memory = ServiceMemory(home: home), isFirst = live != nil && memory.isFirstStart()
-            live?.login?.switchOnAtFirstStart(memory, isWanted: start.launchesAtLogin)
+            live?.login?.switchOnAtFirstStart(isWanted: start.launchesAtLogin)
             // There is no icon anywhere, so the first time the window tells that the app runs and what can be switched on.
             if let section = options.section ?? (isFirst ? .general : nil) { settings.show(section) }
             instance?.watch { [weak settings] in settings?.show() }
@@ -85,7 +85,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Hooks that wait get no answer, the questions stay in the terminal.
-    func applicationWillTerminate(_ notification: Notification) { live?.stop() }
+    func applicationWillTerminate(_ notification: Notification) {
+        instance?.leave()
+        live?.stop()
+    }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) { settings?.model.refresh() }
 

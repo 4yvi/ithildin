@@ -9,7 +9,7 @@ import RecorderCore
 final class ServiceMemory {
     enum Mark: String {
         case wasStarted = "first.start"
-        /// Started from Applications, so the start at login has had its default.
+        /// The start at login has had its default, or the owner has chosen himself.
         case loginWasSet = "first.login"
         case syncIsOurs = "takeover.sync"
         /// What the owner has seen at the takeover has been done to the end.

@@ -88,15 +88,15 @@ While CalMirror or Meeting Reporter still does the work of a part, that part is 
 
 ## Start
 
-`main.swift` reads the arguments and, when the real services are to run, claims `instance.lock` in the home folder (`SingleInstance`) before anything else is made. The lock is an `flock`, so the system frees it however the process ends. A second copy adds a byte to the file and exits with 0; the first one watches the file and shows its settings. `--demo`, `--snapshot`, `--bench` and `--no-services` take no lock, and a folder of its own in `ITHILDIN_HOME` has a lock of its own.
+`main.swift` reads the arguments and, when the real services are to run, claims `instance.lock` in the home folder (`SingleInstance`) before anything else is made. The lock is an `flock`, so the system frees it however the process ends. A second copy adds a byte to the file. The first one watches the file, empties it as its answer and shows its settings, and the second exits with 0. One that is quitting does not answer, so for up to 2 seconds the second tries to get the lock and starts in its place; after that it exits with 1. `--demo`, `--snapshot`, `--bench` and `--no-services` take no lock, `--bench-live` does, and a folder of its own in `ITHILDIN_HOME` has a lock of its own.
 
-At the very first start (`first.start` in `ServiceMemory`) the settings open on General. At the first start from `/Applications` or `~/Applications` (`first.login`) `LoginService` registers the app with `SMAppService`. After that only a click changes it: the switch shows the state of the system, which is read again whenever the window comes to the front. With `ITHILDIN_HOME` there is no `LoginService` at all.
+At the very first start (`first.start` in `ServiceMemory`) the settings open on General. At the first start from `/Applications` or `~/Applications` (`first.login`) `LoginService` registers the app with `SMAppService`; when that fails, the next start tries again, unless the owner has switched it off meanwhile. After that only a click changes it: the switch shows the state of the system, which is read again whenever the window comes to the front. With `ITHILDIN_HOME` there is no `LoginService` at all.
 
 General shows the permissions as the system has them. Looking never asks, only the buttons do. `SystemSoundPermissions` is the only place that reads those of the microphone and of the sound of calls.
 
 ## Settings and files
 
-Settings are one JSON value under `settings.v1` in the defaults of the app. Reading never fails: a broken value becomes the default one, and unknown keys are kept for the version that wrote them. `ITHILDIN_HOME=<folder>` moves settings, socket, helper and the Claude Code settings into that folder, so a debug run stays away from the real ones.
+Settings are one JSON value under `settings.v1` in the defaults of the app. Reading never fails: a broken value becomes the default one, and unknown keys are kept for the version that wrote them. `ITHILDIN_HOME=<folder>` moves settings, lock, socket, helper, the journal of the sync, models, recordings and the Claude Code settings into that folder, so a debug run stays away from the real ones. There the calendars come from `calendars.json` and the country from `country.json`, the sync makes dry runs only, no model is downloaded and nothing starts at login. The microphone is the real one.
 
 ## Checking the look
 

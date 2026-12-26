@@ -32,12 +32,15 @@ final class LoginService: LoginProviding {
     private(set) var loginState = LoginState.off
     private(set) var loginProblem: String?
 
-    private let item: any LoginItem
+    private let item: any LoginItem, memory: ServiceMemory
     /// The system would remember a copy in a folder of downloads or on a disk image, and look for it there at every login.
     private let isInApplications: Bool
 
-    init(item: any LoginItem = SystemLoginItem(), app: URL = Bundle.main.bundleURL, userHome: URL = FileManager.default.homeDirectoryForCurrentUser) {
-        self.item = item
+    init(
+        memory: ServiceMemory, item: any LoginItem = SystemLoginItem(), app: URL = Bundle.main.bundleURL,
+        userHome: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) {
+        (self.memory, self.item) = (memory, item)
         isInApplications = Self.isInApplications(app, userHome: userHome)
         loginState = look()
     }
@@ -61,11 +64,11 @@ final class LoginService: LoginProviding {
         onChange()
     }
 
-    /// Once, at the first start from Applications. Not when the system has an answer of the owner already.
-    func switchOnAtFirstStart(_ memory: ServiceMemory, isWanted: Bool) {
+    /// At the first start from Applications, and at the next one if the system has failed. Not when it has an answer of the
+    /// owner already.
+    func switchOnAtFirstStart(isWanted: Bool) {
         if !isInApplications || memory.has(.loginWasSet) { return }
-        memory.set(.loginWasSet)
-        if isWanted && loginState == .off { setLaunchesAtLogin(true) }
+        if isWanted && loginState == .off { setLaunchesAtLogin(true) } else { memory.set(.loginWasSet) }
     }
 
     /// Only at the first start and with a click.
@@ -83,6 +86,8 @@ final class LoginService: LoginProviding {
         loginState = look()
         // The system refuses with an error, too, when it only waits for the owner.
         if isOn == (loginState == .on) || loginState == .needsApproval { loginProblem = nil }
+        // Whoever has switched it off does not want the default any more.
+        if !isOn || loginProblem == nil { memory.set(.loginWasSet) }
         onChange()
     }
 

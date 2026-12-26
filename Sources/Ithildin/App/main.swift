@@ -18,8 +18,10 @@ do {
         switch SingleInstance.claim(home: home.url) {
         case .ours(let claimed): instance = claimed
         case .taken where options.command == .benchLive: throw LaunchOptions.Problem(message: "another Ithildin uses this ITHILDIN_HOME")
-        // The first one shows its settings.
-        case .taken: exit(0)
+        case .taken(let hasAnswered):
+            // The first one shows its settings, or it hangs.
+            if !hasAnswered { NSLog("Another Ithildin runs already and does not answer") }
+            exit(hasAnswered ? 0 : 1)
         case .unclear(let error): NSLog("Ithildin cannot tell whether it runs already: %@", error.localizedDescription)
         }
     }

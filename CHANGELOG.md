@@ -12,7 +12,7 @@ The first version, 0.1.0. Only for a Mac with a notch.
 - Light: 18 effects for events, 9 for work in progress, 7 answers to the pointer.
 - Claude Code: the state of every session and answers to permission requests, through hooks that are added and removed by a button.
 - Calendar in eight views, with the time left to the next meeting and its link.
-- Meeting recorder with a local transcript and summary.
+- Meeting recorder: notices calls, writes a transcript and a summary on the Mac, deletes old sound after 30 days or another time.
 - Sync of a personal and a work calendar with a dry run.
 - The country of the IP address and a signal when it changes.
 - Settings in English and Russian. They open by themselves at the first start and show which permissions are given.
