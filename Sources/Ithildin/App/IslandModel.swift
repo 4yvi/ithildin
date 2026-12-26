@@ -32,6 +32,8 @@ final class IslandModel {
     var onChange: () -> Void = {}
 
     private var active: [StateID] = []
+    /// Why the owner is asked whether to stop the recording.
+    private var question: StopReason?
     /// The states of the real services when the guest came.
     private var activeBefore: [StateID] = []
     private var newsBefore: Set<News> = []
@@ -74,6 +76,8 @@ final class IslandModel {
         let before = news
         news = Self.news(shown)
         lookAtFront()
+        let questionBefore = question
+        question = shown.states.active.contains(.stop) ? shown.recorder.stopReason : nil
         if shown.states.active == active {
             onContent()
             let added = news.subtracting(before)
@@ -82,6 +86,8 @@ final class IslandModel {
             } else if !added.isEmpty && settings.lightsUpWhenDone {
                 onRepeated(.done)
             }
+            // Now it stops without an answer: the card has to be seen, for as long as it says.
+            if question != questionBefore && question != .silence && question != nil { onRepeated(.stop) }
             return
         }
         active = shown.states.active

@@ -28,6 +28,12 @@ final class RecorderService: RecorderProviding {
         var goesOn = false
         /// That program has gone since: when it comes back, it is another call.
         var hasLeft = false
+        /// He has said so about silence at this time.
+        var wentOnAt: Date?
+        /// He knows that this call is over and wants to go on: its end is no question any more.
+        var isEndSettled = false
+        /// The call seems over, but he does not want to be asked: it ends soon unless the sound comes back.
+        var endsSince: Date?
         /// When to ask whether it is still wanted. Nobody else would end it.
         var checkAt: Date?
     }
@@ -37,6 +43,8 @@ final class RecorderService: RecorderProviding {
         var app: String
         var meeting: String?
         var quietSince: Date?
+        /// It has lasted. A voice message or a dictation says nothing about the call that comes after it.
+        var isLong = false
     }
 
     private static let appName = OtherPrograms.Program.meetingReporter.name
@@ -45,6 +53,12 @@ final class RecorderService: RecorderProviding {
     /// A setting that deletes something may have been a slip.
     static let regret: TimeInterval = 60
     private static let day: TimeInterval = 86_400
+    /// Whatever has used the microphone for less was no call.
+    static let shortestCall: TimeInterval = 60
+    /// A call that lets go of the sound so soon after the answer about silence was over then already.
+    static let sameEnd: TimeInterval = 60
+    /// Not every change is told. While it matters it is looked at now and then.
+    private static let pause: TimeInterval = 2
     /// A pause in a call. After a longer one it is a new call.
     static let longestPause: TimeInterval = 300
     private nonisolated static let rowLimit = 30
@@ -80,7 +94,12 @@ final class RecorderService: RecorderProviding {
     private var callSince: Date?
     private var callMeeting: CurrentMeeting?
     private var offeredAt: Date?
-    private var asked: (at: Date, why: StopReason)?
+    private var asked: (at: Date, why: StopReason)? {
+        // Temporary: goes with CallLog.
+        didSet { if asked?.why != oldValue?.why { log?.note("question \(asked.map { "\($0.why)" } ?? "none")") } }
+    }
+    // Temporary: goes with CallLog.
+    var log: CallLog?
     private var handled: Handled?
 
     private var rows: [SessionRow] = []
@@ -92,7 +111,7 @@ final class RecorderService: RecorderProviding {
     /// Nothing is deleted before.
     private var regretUntil = Date.distantPast
 
-    private var watchTimer: Timer?
+    private(set) var watchTimer: Timer?
     private(set) var upkeepTimer: Timer?
     private var spaceTimer: Timer?
     private var questionTimer: Timer?
@@ -254,12 +273,16 @@ final class RecorderService: RecorderProviding {
         defer { if isChecking { check() } }
         change {
             guard let snapshot else { return }
+            log?.note(snapshot) // Temporary: goes with CallLog.
             watch.recorded = current?.caller
             for event in watch.update(snapshot, now: world.now()) {
+                log?.note("event \(event)") // Temporary: goes with CallLog.
                 switch event {
                 case .started(let app): callStarted(app)
                 case .quiet: callFellSilent()
-                case .gone(let app): callIsOver(app)
+                case .letGo(let app): callLetGo(app)
+                case .back(let app): callIsBack(app)
+                case .gone(let app): programLeft(app)
                 }
             }
         }
@@ -269,10 +292,11 @@ final class RecorderService: RecorderProviding {
     /// One look when a wait is over. No timer while nothing is going on.
     private func scheduleLook() {
         watchTimer?.invalidate()
-        watchTimer = watch.deadline.map { deadline in
-            let now = world.now(), wait = deadline > now ? deadline.timeIntervalSince(now) + 0.05 : 5
-            return timer(in: wait) { $0.world.signals.look() }
-        }
+        let now = world.now()
+        var wait: TimeInterval? = watch.deadline.map { $0 > now ? $0.timeIntervalSince(now) + 0.05 : 5 }
+        // Our own recording keeps the microphone running, so the device does not tell when the call lets go of it.
+        if watch.candidate != nil || current != nil && watch.app != nil { wait = min(wait ?? Self.pause, Self.pause) }
+        watchTimer = wait.map { wait in timer(in: wait) { $0.world.signals.look() } }
     }
 
     private func timer(in seconds: TimeInterval, _ action: @escaping @MainActor (RecorderService) -> Void) -> Timer {
@@ -291,8 +315,9 @@ final class RecorderService: RecorderProviding {
         // Whoever speaks again is not silent, and his call is not over.
         asked = nil
         if var open = recording {
-            // Another program is another call, and so is the same one after it was gone.
-            if open.caller != app || open.hasLeft { (open.goesOn, open.hasLeft) = (false, false) }
+            // Another program is another call, and so is the same one after its call was over.
+            if open.caller != app || open.hasLeft || open.isEndSettled { (open.goesOn, open.hasLeft) = (false, false) }
+            (open.isEndSettled, open.wentOnAt, open.endsSince) = (false, nil, nil)
             open.checkAt = open.app == nil ? now + Self.checkWithoutCall : nil
             if open.app != nil { open.app = app }
             open.caller = app
@@ -317,31 +342,66 @@ final class RecorderService: RecorderProviding {
     /// Only a hint: the owner may have muted himself. So it is only a question.
     private func callFellSilent() {
         (callSince, callMeeting, offeredAt) = (nil, nil, nil)
-        handled?.quietSince = world.now()
+        if watch.lasted >= Self.shortestCall { handled?.isLong = true }
+        if handled?.isLong == true { handled?.quietSince = world.now() } else { handled = nil }
         if let recording, !recording.goesOn, asked == nil, settings.asksWhenCallEnds { asked = (world.now(), .silence) }
         // A browser stays when its call is over. Without this nobody would ever ask.
         checkLater()
         scheduleQuestion()
     }
 
-    /// A fact. A question that nobody has answered is answered by it.
-    private func callIsOver(_ app: String) {
-        handled = nil
-        if recording?.caller == app { recording?.hasLeft = true }
+    /// The program neither listens nor plays. Unlike silence this ends the recording, unless the owner says no.
+    private func callLetGo(_ app: String) {
+        guard let recording, recording.app == app, !recording.isEndSettled, asked == nil || asked?.why == .silence else { return }
+        let now = world.now()
+        if let wentOnAt = recording.wentOnAt, now.timeIntervalSince(wentOnAt) < Self.sameEnd {
+            self.recording?.isEndSettled = true
+        } else if settings.asksWhenCallEnds {
+            ask(.callIsOver)
+        } else {
+            self.recording?.endsSince = now
+            scheduleQuestion()
+        }
+    }
+
+    /// The headphones were changed, or something else plays in the browser.
+    private func callIsBack(_ app: String) {
         guard let recording, recording.app == app else { return }
-        if recording.goesOn { ask(.callIsOver) } else { stop() }
+        self.recording?.endsSince = nil
+        if asked?.why == .callIsOver {
+            asked = recording.goesOn || !settings.asksWhenCallEnds ? nil : (world.now(), .silence)
+        }
+        scheduleQuestion()
+    }
+
+    /// It has let go of the sound before, so the end of the recording is on its way or has been settled.
+    private func programLeft(_ app: String) {
+        handled = nil
+        if current?.caller == app { edit { $0.hasLeft = true } }
     }
 
     /// Unlike silence this needs an answer.
     private func ask(_ why: StopReason) {
-        change { asked = (world.now(), why) }
+        change {
+            asked = (world.now(), why)
+            recording?.endsSince = nil
+        }
         scheduleQuestion()
+    }
+
+    /// Nobody has said no. If the call comes back after all, it is offered again.
+    private func stopUnanswered() {
+        change {
+            stop()
+            handled = nil
+        }
     }
 
     private func scheduleQuestion() {
         questionTimer?.invalidate()
         isChecking = false
-        let due = asked.flatMap { $0.why == .silence ? nil : $0.at + Self.answerTime } ?? recording?.checkAt
+        let since = asked.flatMap { $0.why == .silence ? nil : $0.at } ?? recording?.endsSince
+        let due = since.map { $0 + Self.answerTime } ?? recording?.checkAt
         questionTimer = recording == nil ? nil : due.map { due in
             timer(in: max(0.1, due.timeIntervalSince(world.now()))) { $0.lookAtQuestion() }
         }
@@ -351,7 +411,10 @@ final class RecorderService: RecorderProviding {
     func lookAtQuestion() {
         let now = world.now()
         if let asked, asked.why != .silence {
-            if now >= asked.at + Self.answerTime { return stop() }
+            if now >= asked.at + Self.answerTime { return stopUnanswered() }
+        } else if let since = recording?.endsSince {
+            // The setting may have been changed meanwhile.
+            if now >= since + Self.answerTime { return settings.asksWhenCallEnds ? ask(.callIsOver) : stopUnanswered() }
         } else if let checkAt = recording?.checkAt, now >= checkAt {
             // Nothing tells when a program falls silent, so it is looked at now. Without an answer the last one counts.
             isChecking = true
@@ -393,24 +456,28 @@ final class RecorderService: RecorderProviding {
 
     /// No more offers for the call that is on.
     private func settle() {
-        if let app = watch.app, watch.isOn { handled = Handled(app: app, meeting: callMeeting?.id) }
+        guard let app = watch.app, watch.isOn else { return }
+        let isSame = handled?.app == app && handled?.meeting == callMeeting?.id
+        handled = Handled(app: app, meeting: callMeeting?.id, isLong: isSame && handled?.isLong == true)
     }
 
     func keepRecording() {
         change {
             checkLater()
+            if let asked, asked.why != .silence { recording?.isEndSettled = true } else { recording?.wentOnAt = world.now() }
             asked = nil
             recording?.goesOn = true
+            recording?.endsSince = nil
         }
         scheduleQuestion()
     }
 
-    /// He may not even be there. After silence the recording goes on, but the end of the program will end it. The news of
+    /// He may not even be there. After silence the recording goes on, but the end of the call will end it. The news of
     /// a recording that has ended by itself stays, only its card does not.
     func leaveStopUnanswered() {
         change {
             cutOff?.isLoud = false
-            if let asked, asked.why != .silence { stop() }
+            if let asked, asked.why != .silence { stopUnanswered() }
             asked = nil
         }
     }
@@ -480,12 +547,16 @@ final class RecorderService: RecorderProviding {
         change {
             (recording, starting) = (open, nil)
             // The call may have fallen silent before the sound was there.
-            if open.app != nil && open.checkAt == nil && !watch.isOn { checkLater() }
+            if let app = open.app, open.checkAt == nil, !watch.isOn {
+                checkLater()
+                if watch.app != app || watch.hasLetGo { callLetGo(app) }
+            }
             updateActivity()
             if stopsAtOnce { stop() }
         }
         lookAtSpace()
         scheduleQuestion()
+        scheduleLook()
     }
 
     /// Something has happened to the sound.
@@ -538,6 +609,7 @@ final class RecorderService: RecorderProviding {
     func stop() {
         if starting != nil { stopsAtOnce = true }
         guard var open = recording else { return }
+        log?.note("recording stops") // Temporary: goes with CallLog.
         change {
             (recording, asked) = (nil, nil)
             scheduleQuestion()
@@ -739,12 +811,12 @@ final class RecorderService: RecorderProviding {
     private struct Shown: Equatable {
         var phase: RecorderPhase, states: [StateID: Date], recent: [RecordingRow]
         var eventID, callName: String?
-        var note, trouble: Phrase?, takeover: Takeover?, plan: RecorderTakeoverPlan?
+        var reason: StopReason, note, trouble: Phrase?, takeover: Takeover?, plan: RecorderTakeoverPlan?
     }
 
     private var shown: Shown {
         Shown(
-            phase: phase, states: states, recent: recent, eventID: eventID, callName: callName, note: recorderNote,
+            phase: phase, states: states, recent: recent, eventID: eventID, callName: callName, reason: stopReason, note: recorderNote,
             trouble: recordingTrouble, takeover: recorderTakeover, plan: takeoverPlan
         )
     }

@@ -131,8 +131,8 @@ private final class Stage {
     var isRecording: Bool { if case .recording = recorder.phase { true } else { sound.isRunning } }
 
     /// The sound of a program for some seconds. Every change is looked at when it happens and when a wait is over.
-    func sound(_ app: String?, usesInput: Bool = false, seconds: Double) {
-        signals.now = AudioSnapshot(processes: app.map { [AudioProcess(bundleID: $0, usesInput: usesInput)] } ?? [], runningApps: Set(app.map { [$0] } ?? []))
+    func sound(_ app: String?, usesInput: Bool = false, plays: Bool = true, seconds: Double) {
+        signals.now = AudioSnapshot(processes: app.map { [AudioProcess(bundleID: $0, usesInput: usesInput, usesOutput: plays)] } ?? [], runningApps: Set(app.map { [$0] } ?? []))
         let end = now + seconds
         signals.look()
         while now < end {
@@ -305,7 +305,7 @@ struct RecorderTests {
         defer { stage.end() }
         stage.calendar.meeting = CurrentMeeting(id: "7", title: "Moon base")
         #expect(stage.states.active == [.idle])
-        stage.call(seconds: 15)
+        stage.call(seconds: 2)
         #expect(stage.states.active == [.idle])
         stage.call()
         #expect(stage.states.active == [.offer] && stage.recorder.eventID == "7" && stage.recorder.phase == .offering)
@@ -342,7 +342,7 @@ struct RecorderTests {
         let running: Set<String> = [zoom, "com.google.Chrome"]
         for (seconds, speaks) in [(3, true), (300, false), (40, true), (300, false)] {
             stage.signals.now = AudioSnapshot(processes: [
-                AudioProcess(bundleID: zoom, usesInput: false), AudioProcess(bundleID: speaks ? "com.google.Chrome" : nil, usesInput: speaks)
+                AudioProcess(bundleID: zoom, usesInput: false, usesOutput: true), AudioProcess(bundleID: speaks ? "com.google.Chrome" : nil, usesInput: speaks)
             ], runningApps: running)
             for _ in 0..<seconds {
                 stage.signals.look()
@@ -353,8 +353,8 @@ struct RecorderTests {
         #expect(stage.sound.isRunning)
     }
 
-    /// "Keep recording" answers to silence. The end of the program is another question.
-    @Test func goingOnHoldsUntilTheProgramIsGone() async throws {
+    /// "Keep recording" answers to silence. The end of the call is another question.
+    @Test func goingOnHoldsUntilTheCallIsOver() async throws {
         let stage = try Stage()
         defer { stage.end() }
         stage.call()
@@ -363,7 +363,7 @@ struct RecorderTests {
         #expect(stage.states.active == [.stop])
         stage.model.perform(.keepRecording)
         stage.call()
-        stage.sound(nil, seconds: 62)
+        stage.sound(nil, seconds: 3)
         #expect(stage.states.active == [.stop] && stage.recorder.stopReason == .callIsOver)
         #expect(stage.model.builder.content(of: .stop).title == "The call is over. Stop recording?")
         stage.model.perform(.keepRecording)
@@ -378,7 +378,7 @@ struct RecorderTests {
     @Test func pressedEarlyItStillBelongsToTheCall() async throws {
         let stage = try Stage()
         defer { stage.end() }
-        stage.call(seconds: 5)
+        stage.call(seconds: 2)
         #expect(stage.states.active == [.idle])
         try await stage.record()
         #expect(stage.manifest?.appName == "Zoom" && stage.manifest?.trigger == .callDetected)
@@ -391,9 +391,9 @@ struct RecorderTests {
         defer { stage.end() }
         stage.call()
         try await stage.record()
-        stage.sound(zoom, seconds: 9)
+        stage.sound(zoom, seconds: 1)
         #expect(stage.states.active == [.rec])
-        stage.sound(zoom, seconds: 5)
+        stage.sound(zoom, seconds: 1)
         #expect(stage.states.active == [.stop])
         // Nobody answers.
         stage.model.timedOut(.stop)
@@ -407,37 +407,72 @@ struct RecorderTests {
         #expect(stage.states.active == [.rec] && stage.sound.isRunning)
     }
 
-    @Test(arguments: [true, false]) func theEndOfTheProgramStopsAfterAMinute(asks: Bool) async throws {
+    /// The browser stays when its call is over. Without questions it takes the same time, so that a change of the
+    /// headphones does not end the recording.
+    @Test(arguments: [true, false], ["com.google.Chrome", nil]) func theEndOfTheCallStopsWithoutAnAnswer(asks: Bool, left: String?) async throws {
         let stage = try Stage()
         defer { stage.end() }
         stage.model.settings.asksWhenCallEnds = asks
-        stage.call()
+        stage.call("com.google.Chrome")
         try await stage.record()
-        stage.sound(zoom, seconds: 30)
-        #expect(stage.states.active == [asks ? .stop : .rec])
-        stage.sound(nil, seconds: 58)
+        stage.sound("com.google.Chrome", seconds: 20)
+        #expect(stage.states.active == [asks ? .stop : .rec] && stage.recorder.stopReason == .silence)
+        // All of the time counts from here.
+        stage.sound(left, plays: false, seconds: 31)
+        #expect(stage.states.active == [asks ? .stop : .rec] && stage.recorder.stopReason == (asks ? .callIsOver : .silence))
         #expect(stage.sound.isRunning)
-        stage.sound(nil, seconds: 3)
+        stage.sound(left, plays: false, seconds: 1)
         try await wait { !stage.sound.isRunning && stage.manifest?.endedAt != nil }
         #expect(!stage.states.active.contains(.rec) && !stage.states.active.contains(.stop))
+        // Nobody has said that he does not want the rest of it.
+        stage.call("com.google.Chrome", seconds: 3)
+        #expect(stage.states.active.contains(.offer))
     }
 
-    @Test func theOwnerHasTheLastWord() async throws {
+    @Test func soundThatComesBackHoldsTheEnd() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        var repeated = 0
+        stage.model.onRepeated = { if $0 == .stop { repeated += 1 } }
+        stage.call()
+        try await stage.record()
+        stage.sound(zoom, seconds: 10)
+        stage.sound(zoom, plays: false, seconds: 25)
+        // The card that is open already has to begin its time anew.
+        #expect(stage.recorder.stopReason == .callIsOver && repeated == 1)
+        stage.sound(zoom, seconds: 40)
+        #expect(stage.states.active == [.stop] && stage.recorder.stopReason == .silence)
+        stage.sound(zoom, plays: false, seconds: 31)
+        #expect(stage.recorder.stopReason == .callIsOver && repeated == 2)
+        stage.sound(zoom, usesInput: true, plays: false, seconds: 0)
+        #expect(stage.recorder.stopReason == .silence)
+        stage.sound(zoom, usesInput: true, plays: false, seconds: 3)
+        #expect(stage.states.active == [.rec] && stage.sound.isRunning)
+        // While it is recorded somebody looks, whatever the system tells.
+        #expect((stage.recorder.watchTimer?.fireDate.timeIntervalSinceNow ?? 99) < 3)
+        stage.recorder.stop()
+        stage.signals.look()
+        #expect(stage.recorder.watchTimer == nil)
+    }
+
+    /// One answer is enough for one end, whether it comes before or after the last sound.
+    @Test(arguments: [true, false]) func theOwnerHasTheLastWord(isEarly: Bool) async throws {
         let stage = try Stage()
         defer { stage.end() }
         stage.call()
         try await stage.record()
-        stage.sound(nil, seconds: 12)
-        #expect(stage.states.active == [.stop])
+        if isEarly { stage.sound(zoom, seconds: 5) } else { stage.sound(zoom, plays: false, seconds: 12) }
+        #expect(stage.states.active == [.stop] && stage.recorder.stopReason == (isEarly ? .silence : .callIsOver))
         stage.model.perform(.keepRecording)
-        stage.sound(nil, seconds: 50)
-        #expect(stage.states.active == [.stop])
-        stage.model.perform(.keepRecording)
+        stage.sound(zoom, plays: false, seconds: 50)
+        stage.sound(zoom, seconds: 5)
+        stage.sound(nil, seconds: 70)
+        #expect(stage.states.active == [.rec])
         // Two hours later it is asked again, and nobody is there.
-        stage.now += 7100
+        stage.now += 7000
         stage.recorder.lookAtQuestion()
         #expect(stage.states.active == [.rec])
-        stage.now += 100
+        stage.now += 200
         stage.recorder.lookAtQuestion()
         #expect(stage.states.active == [.stop] && stage.recorder.stopReason == .stillOn)
         stage.now += 31
@@ -472,10 +507,12 @@ struct RecorderTests {
         stage.call()
         try await stage.record()
         for _ in 0..<2 {
-            stage.sound(nil, seconds: 12)
+            stage.sound(zoom, seconds: 12)
             #expect(stage.states.active == [.stop] && stage.recorder.stopReason == .silence)
             stage.model.perform(.keepRecording)
-            stage.sound(nil, seconds: 55)
+            // Muted for a while, and then it is over.
+            stage.sound(zoom, seconds: 100)
+            stage.sound(zoom, plays: false, seconds: 10)
             #expect(stage.recorder.stopReason == .callIsOver)
             stage.model.perform(.keepRecording)
             stage.call()
@@ -528,22 +565,55 @@ struct RecorderTests {
             == ["Keep recording", "Stop recording", "Without an answer it stops in 30 seconds", "Settings"])
     }
 
+    @Test func aCallThatIsOverBeforeTheSoundIsThereIsAskedAboutAtOnce() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.call()
+        stage.sound.opens = false
+        stage.recorder.start()
+        stage.sound(nil, seconds: 70)
+        stage.sound.opens = true
+        try await wait { stage.states.active == [.stop] }
+        #expect(stage.recorder.stopReason == .callIsOver)
+    }
+
+    /// Nothing is learned from it about the call that follows. The same message does not ask twice.
+    @Test func aDeclinedVoiceMessageDoesNotSilenceTheNextCall() throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.sound(zoom, usesInput: true, plays: false, seconds: 9)
+        #expect(stage.states.active == [.idle])
+        stage.sound(zoom, usesInput: true, plays: false, seconds: 1)
+        #expect(stage.states.active == [.offer])
+        stage.model.timedOut(.offer)
+        stage.sound(zoom, usesInput: true, plays: false, seconds: 30)
+        #expect(stage.states.active == [.call])
+        stage.sound(zoom, plays: false, seconds: 5)
+        stage.call(seconds: 3)
+        #expect(stage.states.active == [.offer])
+    }
+
     @Test func aDeclinedCallIsNotOfferedAgain() throws {
         let stage = try Stage()
         defer { stage.end() }
         stage.call()
         stage.model.perform(.notNow)
+        stage.call(seconds: 60)
         #expect(stage.states.active == [.call])
         stage.sound(zoom, seconds: 30)
         #expect(stage.states.active == [.idle])
-        stage.call()
-        #expect(stage.states.active == [.call])
+        // Unmuted for a word it is still the same call.
+        for _ in 0..<2 {
+            stage.call(seconds: 10)
+            #expect(stage.states.active == [.call])
+            stage.sound(zoom, seconds: 30)
+        }
         // Another meeting of the calendar in the same program.
-        stage.sound(zoom, seconds: 30)
         stage.calendar.meeting = CurrentMeeting(id: "8", title: "Next one")
         stage.call()
         #expect(stage.states.active == [.offer])
         stage.model.perform(.notNow)
+        stage.call(seconds: 60)
         // A long time later it is a new call.
         stage.sound(zoom, seconds: 400)
         stage.call()
@@ -810,6 +880,26 @@ struct RecorderTests {
         // One that quits at once is not waited for.
         let broken = try LlamaServer(binary: URL(fileURLWithPath: "/usr/bin/false"), arguments: [])
         await #expect(throws: LlamaServer.Problem.self) { try await broken.waitUntilReady(seconds: 20) }
+    }
+
+    // Temporary: goes with CallLog.
+    @Test func theLogKeepsToCallsAndToItsSize() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("ith-log-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let log = CallLog(home: home), file = home.appendingPathComponent("call-signals.log")
+        let snapshot = AudioSnapshot(processes: [
+            AudioProcess(bundleID: "com.google.Chrome.helper", usesInput: true), AudioProcess(bundleID: "com.google.Chrome", usesInput: false, usesOutput: true),
+            AudioProcess(bundleID: "com.example.diary", usesInput: true)
+        ], runningApps: ["com.google.Chrome"])
+        for now in [snapshot, snapshot, AudioSnapshot()] { log.note(now) }
+        log.settle()
+        let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map { $0.split(separator: " ").dropFirst(2).joined(separator: " ") }
+        #expect(lines == ["com.google.Chrome processes=1 input=1 output=1", "com.google.Chrome processes=0 input=0 output=0"])
+        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
+        for _ in 0..<3 { log.note(String(repeating: "x", count: CallLog.limit / 2)) }
+        log.settle()
+        #expect(try Data(contentsOf: file).count <= CallLog.limit)
     }
 
     /// The real list of the sound system. What is in it depends on the Mac.
