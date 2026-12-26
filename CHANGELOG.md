@@ -4,10 +4,15 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- Five more answers to the pointer: needles, two lights that meet, running dashes, a rainbow and crabs.
+
 ### Changed
 
 - In the last minute before a meeting the outline shines evenly instead of blinking, only the effect repeats.
 - Calendar sync is off until you switch it on. Whoever has it on keeps it.
+- The panel opens with a click unless you choose hovering. Whoever has chosen already keeps the choice.
 - The shade under the light is off unless you switch it on.
 
 ## [0.1.1]

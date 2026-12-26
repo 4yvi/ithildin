@@ -1,7 +1,14 @@
 import Testing
 @testable import NotchCore
 
-private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -> NotchMachine {
+/// Most of these are about a panel that opens on hover.
+private let hovering: Settings = {
+    var settings = Settings()
+    settings.opensOn = .hover
+    return settings
+}()
+
+private func machine(_ inputs: NotchInput..., settings: Settings = hovering) -> NotchMachine {
     var machine = NotchMachine()
     for input in inputs { _ = machine.handle(input, settings: settings) }
     return machine
@@ -9,12 +16,12 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
 
 @Test func opensUnderAPatientPointer() {
     var machine = NotchMachine()
-    #expect(machine.handle(.pointerEntered, settings: Settings()) == [.cancel(.leave), .schedule(.hover)])
+    #expect(machine.handle(.pointerEntered, settings: hovering) == [.cancel(.leave), .schedule(.hover)])
     #expect(machine.presentation.isHovering && machine.presentation.mode == .shut)
-    _ = machine.handle(.hoverDelayElapsed, settings: Settings())
+    _ = machine.handle(.hoverDelayElapsed, settings: hovering)
     #expect(machine.presentation.mode == .full && !machine.presentation.isPinned && !machine.presentation.isHovering)
-    #expect(machine.handle(.pointerExited, settings: Settings()) == [.cancel(.hover), .schedule(.leave)])
-    _ = machine.handle(.leaveDelayElapsed, settings: Settings())
+    #expect(machine.handle(.pointerExited, settings: hovering) == [.cancel(.hover), .schedule(.leave)])
+    _ = machine.handle(.leaveDelayElapsed, settings: hovering)
     #expect(machine.presentation.mode == .shut)
 }
 
@@ -36,10 +43,10 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
 @Test func closedByHandStaysClosedUntilThePointerLeaves() {
     var closed = machine(.pointerEntered, .barClicked, .barClicked)
     #expect(closed.presentation.mode == .shut && closed.presentation.isBlocked)
-    _ = closed.handle(.pointerEntered, settings: Settings())
+    _ = closed.handle(.pointerEntered, settings: hovering)
     #expect(!closed.presentation.isHovering)
-    _ = closed.handle(.pointerExited, settings: Settings())
-    _ = closed.handle(.pointerEntered, settings: Settings())
+    _ = closed.handle(.pointerExited, settings: hovering)
+    _ = closed.handle(.pointerEntered, settings: hovering)
     #expect(closed.presentation.isHovering)
     #expect(machine(.pointerEntered, .barClicked, .escape).presentation.isBlocked)
 }
@@ -59,25 +66,25 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
     var offer = machine(.activity([.offer], byUser: false))
     #expect(offer.presentation.mode == .card && offer.presentation.cardSecondsLeft == 30 && offer.wantsSeconds)
     var fired = 0
-    for _ in 1..<30 { fired += offer.handle(.second, settings: Settings()).count }
+    for _ in 1..<30 { fired += offer.handle(.second, settings: hovering).count }
     // A flash every five seconds.
     #expect(fired == 5 && offer.presentation.cardSecondsLeft == 1)
-    #expect(offer.handle(.second, settings: Settings()) == [.timeout(.offer, next: .call)])
+    #expect(offer.handle(.second, settings: hovering) == [.timeout(.offer, next: .call)])
     #expect(offer.presentation.mode == .shut)
 }
 
 @Test func theTimeRunsOnlyInTheCard() {
     var offer = machine(.activity([.offer], byUser: false), .dismiss)
     #expect(offer.presentation.mode == .shut)
-    for _ in 1...100 { #expect(!offer.handle(.second, settings: Settings()).contains(.timeout(.offer, next: .call))) }
+    for _ in 1...100 { #expect(!offer.handle(.second, settings: hovering).contains(.timeout(.offer, next: .call))) }
     #expect(offer.presentation.cardSecondsLeft == 30)
 }
 
 @Test func aQuestionFlashesUntilItIsAnswered() {
     var ask = machine(.activity([.ask], byUser: false), .dismiss)
-    let flashes = (1...12).map { _ in ask.handle(.second, settings: Settings()) }
+    let flashes = (1...12).map { _ in ask.handle(.second, settings: hovering) }
     #expect(flashes.enumerated().allSatisfy { ($0.offset + 1) % 4 == 0 ? $0.element == [.fire(count: 1, .ask)] : $0.element.isEmpty })
-    _ = ask.handle(.activity([.work], byUser: true), settings: Settings())
+    _ = ask.handle(.activity([.work], byUser: true), settings: hovering)
     #expect(!ask.wantsSeconds)
 }
 
@@ -85,7 +92,7 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
     #expect(machine(.activity([.ask], byUser: false)).presentation.mode == .card)
     // During a recording the question waits.
     var quiet = machine(.activity([.rec], byUser: false))
-    #expect(quiet.handle(.activity([.ask, .rec], byUser: false), settings: Settings()) == [.fire(count: 1, .ask)])
+    #expect(quiet.handle(.activity([.ask, .rec], byUser: false), settings: hovering) == [.fire(count: 1, .ask)])
     #expect(quiet.presentation.mode == .shut)
     var settings = Settings()
     settings.opensWhenAsked = false
@@ -95,9 +102,9 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
 @Test func oldNewsDoNotComeBack() {
     // Dismissed, then something less important begins and ends.
     var ready = machine(.activity([.ready], byUser: false), .dismiss)
-    #expect(ready.handle(.activity([.work, .ready], byUser: false), settings: Settings()).isEmpty)
+    #expect(ready.handle(.activity([.work, .ready], byUser: false), settings: hovering).isEmpty)
     #expect(ready.presentation.mode == .shut)
-    #expect(ready.handle(.activity([.ready], byUser: false), settings: Settings()).isEmpty)
+    #expect(ready.handle(.activity([.ready], byUser: false), settings: hovering).isEmpty)
     #expect(ready.presentation.mode == .shut)
 }
 
@@ -126,12 +133,12 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
 /// Without the keyboard Esc would not reach the panel, so a pinned one closes. An unpinned one never had the keyboard.
 @Test func losingTheKeyboardClosesOnlyAPinnedPanel() {
     var machine = NotchMachine()
-    _ = machine.handle(.barClicked, settings: Settings())
+    _ = machine.handle(.barClicked, settings: hovering)
     #expect(machine.presentation.isPinned && machine.presentation.mode == .full)
-    _ = machine.handle(.focusLost, settings: Settings())
+    _ = machine.handle(.focusLost, settings: hovering)
     #expect(machine.presentation.mode == .shut && !machine.presentation.isPinned)
-    _ = machine.handle(.present(.card), settings: Settings())
-    _ = machine.handle(.focusLost, settings: Settings())
+    _ = machine.handle(.present(.card), settings: hovering)
+    _ = machine.handle(.focusLost, settings: hovering)
     #expect(machine.presentation.mode == .card)
 }
 
@@ -146,14 +153,14 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
 @Test func aSecondQuestionOpensTheCardAgain() {
     var ask = machine(.activity([.ask], byUser: false), .dismiss)
     #expect(ask.presentation.mode == .shut)
-    #expect(ask.handle(.repeated(.ask), settings: Settings()).last == .fire(count: StateID.ask.spec.bursts, .ask))
+    #expect(ask.handle(.repeated(.ask), settings: hovering).last == .fire(count: StateID.ask.spec.bursts, .ask))
     #expect(ask.presentation.mode == .card)
     // During a recording it only lights up.
     var quiet = machine(.activity([.ask, .rec], byUser: false))
-    #expect(quiet.handle(.repeated(.ask), settings: Settings()) == [.fire(count: 1, .ask)] && quiet.presentation.mode == .shut)
+    #expect(quiet.handle(.repeated(.ask), settings: hovering) == [.fire(count: 1, .ask)] && quiet.presentation.mode == .shut)
     // An open panel stays.
     var open = machine(.activity([.ask], byUser: false), .dismiss, .barClicked)
-    _ = open.handle(.repeated(.ask), settings: Settings())
+    _ = open.handle(.repeated(.ask), settings: hovering)
     #expect(open.presentation.mode == .full && open.presentation.isPinned)
     var settings = Settings()
     settings.enabledParts.remove(.claude)

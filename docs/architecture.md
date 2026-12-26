@@ -7,7 +7,7 @@ One process, `Ithildin.app`, without a Dock icon, and one small helper, `ithildi
 | Module | What is in it |
 | --- | --- |
 | `IthildinKit` | shared value types: colours, languages, motion, the home folder |
-| `LightCore` | the light around the notch: geometry, 18 bursts, 9 work effects, 7 hover effects |
+| `LightCore` | the light around the notch: geometry, 18 bursts, 9 work effects, 12 hover effects |
 | `PixelCore` | pixel icons, marks and flags |
 | `NotchCore` | states and their order, opening and closing, sizes, settings, texts in two languages |
 | `CalendarCore` | a day of meetings, overlaps, links, the numbers behind the eight views |

@@ -9,9 +9,9 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
 @Test func defaultsAreThoseOfTheMockup() throws {
     let data = try JSONEncoder().encode(Settings())
     let keys = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-    // All but "under", the shade, and "on_mirror", the sync: they are off.
+    // Unlike the mockup, "under", the shade, and "on_mirror", the sync, are off, and "open" is a click.
     let expected: [String: Any] = [
-        "lang": "en", "open": "hover", "hint": "grow", "th": 1, "glow": 70, "zoom": 1, "fs": true, "login": true,
+        "lang": "en", "open": "click", "hint": "grow", "th": 1, "glow": 70, "zoom": 1, "fs": true, "login": true,
         "fx_all": "rays", "fx_claude": "", "fx_cal": "", "fx_meet": "", "fx_mirror": "", "fx_flag": "", "wk": "spark",
         "reach": "e", "rnd": false, "speed": 100, "under": false, "on_claude": true, "on_meet": true, "on_cal": true,
         "on_mirror": false, "on_flag": true, "askopen": true, "quiet": true, "donefx": true, "cal": "list", "job": true,

@@ -77,5 +77,12 @@ func burstsMatchTheMockup(file: String) throws {
             var pen = Pen(geometry, scale: 0.8)
             effect.draw(into: &pen, ms: ms, colors: [Palette.red], seed: BurstQueue.randomSeed())
         }
+        for effect in HoverEffect.allCases where effect.isDrawn {
+            for pointer in [-1, 0, 1.0] {
+                var pen = Pen(geometry, scale: 0.8)
+                effect.draw(into: &pen, ms: ms, pointer: pointer, seed: BurstQueue.randomSeed())
+                #expect(pen.list.count < 150, "\(effect)")
+            }
+        }
     }
 }

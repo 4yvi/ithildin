@@ -183,7 +183,7 @@ public enum LightComposer {
     ) -> Level {
         var floor = active.map { 1 - (nowMs - $0.startMs) / 600 }.reduce(0, max)
         if scene.isHovering && !scene.isOpen {
-            floor = max(floor, settings.hover == .follow || settings.hover == .glint ? 0.45 : 0.9)
+            floor = max(floor, settings.hover.dimsOutline ? 0.45 : 0.9)
         }
         if scene.isOpen && motion == .idle { floor = max(floor, 0.45) }
         if settings.reduceMotion { return Level(.steady(max(motion == .idle ? 0 : 0.8, floor))) }

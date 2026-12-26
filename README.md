@@ -21,7 +21,7 @@ A macOS app that lives in the notch and lights up when something needs you: Clau
 - **Light**: 18 effects for events, 9 for work in progress and 7 answers to the pointer. *Reduce motion* in macOS is respected.
 - Every part can be switched off. English and Russian.
 
-The closed notch shows icons on the left and their values on the right. Hover over it, or click, to open the panel; a click keeps it open, Esc or a click elsewhere closes it. Right-click it for Settings and Quit: there is no Dock or menu bar icon.
+The closed notch shows icons on the left and their values on the right. Click it to open the panel, or let it open on hover in Settings > Notch; Esc or a click elsewhere closes it. Right-click it for Settings and Quit: there is no Dock or menu bar icon.
 
 ![Five things at once in the closed notch](docs/screenshots/bar.png)
 
@@ -51,7 +51,7 @@ xattr -dr com.apple.quarantine /Applications/Ithildin.app
 
 ## First start
 
-1. Open Ithildin. The first time it shows its settings; later hover over the notch and press **Settings**, or open Ithildin again.
+1. Open Ithildin. The first time it shows its settings; later click the notch and press **Settings**, or open Ithildin again.
 2. **General**: allow the calendars and, if you want to record, the microphone and call audio. When it is opened from Applications for the first time, Ithildin adds itself to the programs that start at login; switch that off here or in System Settings. From another folder it does not start at login.
 3. **Claude Code**: press **Connect**, see below.
 4. **Calendar Sync** is off at first. If you want it, switch it on, choose the personal and the work calendar, press **Turn on**, look at what the first sync would do, and confirm. Until then nothing is written.

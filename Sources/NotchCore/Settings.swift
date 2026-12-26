@@ -16,7 +16,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var launchesAtLogin = true
 
     // The notch
-    public var opensOn = OpenMode.hover
+    public var opensOn = OpenMode.click
     public var hover = HoverEffect.grow
     /// 1, 1.5 or 2.
     public var thickness = 1.0

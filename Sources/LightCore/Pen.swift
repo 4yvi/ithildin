@@ -76,6 +76,14 @@ public struct Pen {
         list.append(.stroke(points: points, width: width, color: color, alpha: min(1, alpha)))
     }
 
+    /// A straight tooth on one side, from the offset `y` outwards: negative distances lie on the left.
+    mutating func needle(_ s: Double, y: Double, _ height: Double, width: Double, _ color: RGBA, _ alpha: Double) {
+        if abs(s) > length || height <= 0 { return }
+        let p = geometry.point(at: abs(s), offset: y), q = geometry.point(at: abs(s), offset: y + height), side = s < 0 ? -1.0 : 1
+        let points = [[middle + side * p.x, p.y, middle + side * q.x, q.y]]
+        list.append(.stroke(points: points, width: width, color: color, alpha: min(1, alpha)))
+    }
+
     /// A broken line through (distance, offset) pairs.
     public mutating func poly(_ knots: [(s: Double, y: Double)], width: Double, _ color: RGBA, _ alpha: Double) {
         let points = [1.0, -1.0].map { side in

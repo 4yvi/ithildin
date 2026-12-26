@@ -27,6 +27,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case burstRays, burstLine, burstPx, burstLed, burstWave, burstPulse, burstDrops, burstEq, burstSnake, burstBolt
     case burstEcho, burstCrabs, burstAurora, burstSalute, burstMorse, burstCheck, burstComet, burstTide, workSpark
     case workBreath, workDash, workWave, workDots, workFill, workMeter, workCrabs, workStill, meetingInAMinute
+    case hoverMagnet, hoverMeet, hoverDashes, hoverRainbow, hoverCrabs
     case hoverSpring, hoverFollow, hoverRipple, hoverGlint, hoverStars, calendarRadio, calendarSound, calendarCity
     case calendarSpace, keepLastMinute, lastMinuteNote, now, inProgress, ended, endedShort, planned, free
     case nothingPlanned, noMoreMeetings, overlaps, openSummary, dismiss, sessionIdle, syncPaused, syncRunning
@@ -267,6 +268,11 @@ public enum Phrase: String, CaseIterable, Sendable {
     hoverRipple|Ripples|Круги
     hoverGlint|Glint|Блик
     hoverStars|Sparkles|Искорки
+    hoverMagnet|Needles|Иголки за мышью
+    hoverMeet|Two lights meet|Встреча огней
+    hoverDashes|Running dashes|Бегущий пунктир
+    hoverRainbow|Rainbow|Радуга
+    hoverCrabs|Crabs|Крабы
     calendarRadio|Radio|Радио
     calendarSound|Waveform|Звук
     calendarCity|City|Город

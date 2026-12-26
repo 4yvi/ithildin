@@ -41,6 +41,11 @@ extension HoverEffect {
         case .ripple: .hoverRipple
         case .glint: .hoverGlint
         case .stars: .hoverStars
+        case .magnet: .hoverMagnet
+        case .meet: .hoverMeet
+        case .dashes: .hoverDashes
+        case .rainbow: .hoverRainbow
+        case .crabs: .hoverCrabs
         }
         return phrase(lang)
     }

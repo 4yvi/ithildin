@@ -92,7 +92,7 @@ struct NotchPage: View {
         Rows {
             Row(Phrase.openOn(lang), note: (settings.opensOn == .hover ? Phrase.openOnHoverNote : .openOnClickNote)(lang)) {
                 Segments(
-                    name: Phrase.openOn(lang), choices: [(OpenMode.hover, Phrase.hover(lang)), (.click, Phrase.click(lang))],
+                    name: Phrase.openOn(lang), choices: [(OpenMode.click, Phrase.click(lang)), (.hover, Phrase.hover(lang))],
                     selected: settings.opensOn
                 ) { model.setOpening($0) }
             }
