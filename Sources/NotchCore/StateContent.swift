@@ -20,10 +20,13 @@ public enum StateAction: Hashable, Sendable {
 public struct StateButton: Equatable, Sendable {
     public var title: String
     public var action: StateAction
+    /// What VoiceOver reads, when the title says too little.
+    public var label: String?
 
-    public init(_ title: String, _ action: StateAction) {
+    public init(_ title: String, _ action: StateAction, label: String? = nil) {
         self.title = title
         self.action = action
+        self.label = label
     }
 }
 

@@ -34,6 +34,8 @@ struct CardView: View {
     var body: some View {
         if let main = state.items.first {
             let isCard = state.mode == .card, color = Color(main.id.spec.color)
+            // The one button of a meeting stands beside its title, not in a row of its own.
+            let isMeeting = [StateID.soon, .last, .also].contains(main.id)
             HStack(spacing: 16) {
                 StateIcon(item: main, size: 44)
                 VStack(alignment: .leading, spacing: 0) {
@@ -52,10 +54,11 @@ struct CardView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                if isMeeting { ButtonRow(item: main, isSmall: true) }
             }
-            if isCard || !main.content.buttons.isEmpty {
+            if isCard || !isMeeting && !main.content.buttons.isEmpty {
                 HStack(spacing: 8) {
-                    ButtonRow(item: main)
+                    if !isMeeting { ButtonRow(item: main) }
                     Spacer(minLength: 0)
                     if isCard { Button(Phrase.dismiss(state.lang)) { actions.dismiss() }.buttonStyle(PanelButtonStyle()) }
                 }

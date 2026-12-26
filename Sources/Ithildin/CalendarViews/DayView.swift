@@ -128,9 +128,9 @@ struct EventDetail: View {
             }
             if isPast, let summary = context.day.summaries[event.id] {
                 Button { actions.perform(.openSummary(summary)) } label: {
-                    Line(Phrase.openSummary(lang), lineHeight: 19.5).underlined().foregroundStyle(Ink.link)
+                    Line(Phrase.openSummary(lang), lineHeight: 19.5)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LinkButtonStyle())
             }
         }
         .padding(insets)
