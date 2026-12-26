@@ -11,11 +11,14 @@ public final class SyncEngine {
     public struct Consent: Equatable, Sendable {
         /// `PassReport.plan`. Whatever has changed since then is not agreed to.
         public var plan: String?
+        /// Every reason to wait is a question of its own.
+        public var reasons: [HoldReason]
         /// Nothing at all may be done but this. So it is with the first pass.
         public var isOnlyThis: Bool
 
-        public init(_ plan: String? = nil, isOnlyThis: Bool = false) {
+        public init(_ plan: String? = nil, to reasons: [HoldReason] = [], isOnlyThis: Bool = false) {
             self.plan = plan
+            self.reasons = reasons
             self.isOnlyThis = isOnlyThis
         }
     }
@@ -38,11 +41,14 @@ public final class SyncEngine {
         report.dryRun = dryRun
         if dryRun { return report }
         // Plan both directions first, so the limits apply to the whole run.
-        if let reason = Self.question(plans, report, settings: settings, consent: consent) { throw Held(report: report, reason: reason) }
+        let agreed = consent.plan == report.plan ? consent.reasons : []
+        if let reason = Self.questions(plans, report, settings: settings, consent: consent).first(where: { !agreed.contains($0) }) {
+            throw Held(report: report, reason: reason, agreed: agreed)
+        }
         journal.forget(before: now.addingTimeInterval(-90 * 86400))
         for plan in plans {
             for item in plan.found { journal.write(Self.note(item, of: plan)) }
-            for hash in plan.unmarked { journal.letGo(plan.direction, hash) }
+            for (hash, ids) in plan.letGo { journal.letGo(plan.direction, hash, ids: ids) }
         }
         if report.changes == 0 { return report }
 
@@ -71,7 +77,8 @@ public final class SyncEngine {
             direction: plan.direction, hash: item.hash, calendarID: plan.targetCalendarID, start: item.draft.start, content: content
         )
         journal.write(Journal.Note(
-            reference: reference, id: id, isAllDay: item.draft.isAllDay, wasSeen: false, written: content, kept: content, source: item.source
+            reference: reference, id: id, isAllDay: item.draft.isAllDay, wasSeen: false, written: content, kept: content,
+            bare: Self.bare(item.draft), source: item.source
         ))
     }
 
@@ -79,33 +86,46 @@ public final class SyncEngine {
         try store.update(id: item.mirror.event.id, with: item.draft, expecting: plan.reference(item.mirror))
         var note = Self.note(item, of: plan)
         (note.written, note.kept, note.isAllDay) = (Fingerprint(item.draft), Fingerprint(item.draft), item.draft.isAllDay)
+        note.bare = Self.bare(item.draft)
         journal.write(note)
+    }
+
+    private static func bare(_ draft: EventDraft) -> Fingerprint {
+        var draft = draft
+        draft.notes = nil
+        return Fingerprint(draft)
     }
 
     private func delete(_ mirror: MirrorCopy, of plan: Plan, _ journal: inout Journal) throws {
         try store.delete(id: mirror.event.id, expecting: plan.reference(mirror))
-        // Its twin that stays is still known, and so is what somebody has made of another one.
-        let others = plan.found.map(\.mirror) + plan.left.map(\.mirror)
-        if !others.contains(where: { $0.hash == mirror.hash }) { journal.forget(plan.direction, mirror.hash) }
+        journal.settle(plan.direction, mirror.hash)
     }
 
     /// What has just been read is what the server has made of our copy.
     private static func note(_ item: Plan.Found, of plan: Plan) -> Journal.Note {
-        Journal.Note(
+        var bare = item.mirror.event
+        bare.notes = nil
+        return Journal.Note(
             reference: plan.reference(item.mirror), id: item.mirror.event.id, isAllDay: item.mirror.event.isAllDay, wasSeen: true,
-            written: item.written, kept: Fingerprint(item.mirror.event), source: item.source
+            written: item.written, kept: Fingerprint(item.mirror.event), bare: Fingerprint(bare), source: item.source
         )
     }
 
-    /// What the owner has to be asked. Nil when the run may go on.
-    private static func question(_ plans: [Plan], _ report: PassReport, settings: SyncSettings, consent: Consent) -> HoldReason? {
-        if consent.plan == report.plan { return nil }
-        let unmarked = plans.reduce(0) { $0 + $1.unmarked.count }, total = report.total
-        if unmarked > 0 { return .marksLost(unmarked) }
-        if plans.contains(where: { $0.gone > 0 }) { return .copiesGone }
-        if plans.contains(where: \.hasLostSources) { return .sourcesGone }
-        if total.removed > settings.maxDeletesPerRun || total.added + total.changed > settings.maxChangesPerRun { return .large }
-        return consent.isOnlyThis && !total.isEmpty ? .notShown : nil
+    /// What the owner has to be asked, one after the other.
+    private static func questions(_ plans: [Plan], _ report: PassReport, settings: SyncSettings, consent: Consent) -> [HoldReason] {
+        var reasons: [HoldReason] = []
+        // Dates of a series that has been moved are neither lost nor new.
+        let unmarked = plans.reduce(0) { $0 + $1.unmarked.count }, moved = plans.reduce(0) { $0 + $1.moved }, total = report.total
+        if unmarked > 0 { reasons.append(.marksLost(unmarked)) }
+        if plans.contains(where: { $0.gone > 0 }) { reasons.append(.copiesGone) }
+        if plans.contains(where: \.hasLostSources) { reasons.append(.sourcesGone) }
+        if total.removed - moved > settings.maxDeletesPerRun || total.added + total.changed - moved > settings.maxChangesPerRun {
+            reasons.append(.large)
+        }
+        // All other questions but the one about the marks have shown the plan.
+        let hasShown = reasons.contains { if case .marksLost = $0 { false } else { true } }
+        if consent.isOnlyThis && !total.isEmpty && !hasShown { reasons.append(.notShown) }
+        return reasons
     }
 
     private static func report(_ plans: [Plan]) -> PassReport {
@@ -133,10 +153,11 @@ public final class SyncEngine {
         func planner(_ direction: Direction, _ targetID: String) -> Planner {
             Planner(direction: direction, targetCalendarID: targetID, settings: settings, journal: journal, now: now)
         }
-        // The full copies first: one that has lost its mark looks like an event of the owner.
-        let copies = settings.corpToPersonal ? planner(.corpToPersonal, personalID).plan(source: corp, target: personal) : nil
-        let blocks = settings.personalToCorp
-            ? planner(.personalToCorp, corpID).plan(source: personal, target: corp, ignoring: copies?.unmarkedIDs ?? []) : nil
+        // A full copy that has lost its mark looks like an event of the owner, also when its meeting is gone or the direction off.
+        let copies = settings.corpToPersonal ? planner(.corpToPersonal, personalID)
+            .plan(source: corp, target: personal, ignoring: journal.formerCopies(.personalToCorp, in: corpID, among: corp)) : nil
+        let former = journal.formerCopies(.corpToPersonal, in: personalID, among: personal).union(copies?.unmarkedKeys ?? [])
+        let blocks = settings.personalToCorp ? planner(.personalToCorp, corpID).plan(source: personal, target: corp, ignoring: former) : nil
         return [blocks, copies].compactMap { $0 }
     }
 
@@ -169,11 +190,7 @@ public final class SyncEngine {
             try beforeWrite()
             do { try store.delete(id: copy.id, expecting: copy.reference) } catch is NotOurs { continue }
             gone.append(copy.id)
-            let known = copy.reference
-            // Another copy of the same event is still known.
-            if copy.reason == nil || journal.entry(known.direction, known.hash, in: known.calendarID)?.ids.last == copy.id {
-                journal.forget(known.direction, known.hash)
-            }
+            journal.settle(copy.reference.direction, copy.reference.hash)
         }
         return gone
     }

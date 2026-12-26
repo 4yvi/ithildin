@@ -480,7 +480,10 @@ private func stray(_ id: String) throws -> SyncCopy {
     island.onChange = { model.refresh() }
     model.refresh()
     stage.store.inner.edit(in: "work") { $0[0].title = "Mine" }
-    model.remove(model.facts.leftCopies)
+    // One with people is not tried, so it has not been refused either.
+    let mark = "[calmirror:p2c:0123456789abcdef]", now = Date()
+    let team = SyncCopy(event: CalendarEvent(id: "team", key: "team", title: "", start: now, end: now, notes: mark, attendees: 2), in: "work")
+    model.remove(model.facts.leftCopies + [try #require(team)])
     try await until { model.notice == .removed }
     #expect(model.noticeText == Phrase.nothingRemoved(.en) && model.facts.removal == Removal(removed: 0, refused: 1))
     #expect(stage.copies.map(\.title) == ["Mine"])

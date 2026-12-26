@@ -350,10 +350,13 @@ struct SyncPage: View {
         let lang = model.lang
         if case .blocked(let plan, let reason) = model.facts.syncState {
             let question = Self.question(reason)
+            let title = if case .marksLost(let count) = reason {
+                model.texts.marksLost(count)
+            } else {
+                model.texts.largePass(added: plan.added, changed: plan.changed, removed: plan.removed)
+            }
             Rows {
-                if case .marksLost(let count) = reason { Row(model.texts.marksLost(count), note: Phrase.marksLostNote(lang)) {} }
-                Row(plan.isEmpty ? Phrase.nothingElse(lang) : model.texts.largePass(added: plan.added, changed: plan.changed, removed: plan.removed),
-                    note: question.note?(lang)) {
+                Row(title, note: question.note(lang)) {
                     TextButton(question.answer(lang)) { model.allowBlockedSync() }.disabled(!isAble)
                 }
             }
@@ -375,12 +378,12 @@ struct SyncPage: View {
         }
     }
 
-    private static func question(_ reason: HoldReason) -> (note: Phrase?, answer: Phrase) {
+    private static func question(_ reason: HoldReason) -> (note: Phrase, answer: Phrase) {
         switch reason {
         case .large: (.largePassNote, .allowOnce)
         case .sourcesGone: (.sourcesGoneNote, .allowOnce)
         case .copiesGone: (.copiesGoneNote, .allowOnce)
-        case .marksLost: (nil, .leaveThem)
+        case .marksLost: (.marksLostNote, .leaveThem)
         case .notShown: (.notShownNote, .allowOnce)
         }
     }

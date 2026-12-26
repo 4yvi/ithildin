@@ -159,4 +159,9 @@ public enum SyncError: Error, Equatable {
 public struct Held: Error, Equatable {
     public var report: PassReport
     public var reason: HoldReason
+    /// What has been agreed to for this plan before.
+    public var agreed: [HoldReason] = []
+
+    /// The owner says yes to this question, and to no other.
+    public var consent: SyncEngine.Consent { SyncEngine.Consent(report.plan, to: agreed + [reason]) }
 }

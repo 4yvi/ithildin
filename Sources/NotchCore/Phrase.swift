@@ -43,7 +43,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case largePassNote, allowOnce, syncIsOff, syncIsOffNote, turnOn, turnOnConfirm, chooseBothCalendars
     case sourcesGoneNote, copiesGoneNote, leftAloneNote, removeLeft, removalStopped
     case marksLostNote, leaveThem, notShownNote, journalNotSaved, nothingRemoved, nothingToRemove, changedByYou, noOriginal
-    case removeInCalendar, removeOne, nothingElse
+    case removeInCalendar, removeOne
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -351,7 +351,6 @@ public enum Phrase: String, CaseIterable, Sendable {
     noOriginal|no original|нет исходного события
     removeInCalendar|has people or repeats, remove it in the calendar|есть участники или повтор, удали в календаре
     removeOne|Remove|Удалить
-    nothingElse|Nothing else would change|Больше ничего не изменится
     removalStopped|The removal was interrupted, some copies are still there.|Удаление прервано, часть копий осталась.
     """
 }

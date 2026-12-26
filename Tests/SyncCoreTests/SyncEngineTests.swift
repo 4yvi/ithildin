@@ -28,10 +28,10 @@ final class SyncEngineTests: XCTestCase {
     private func sync(dryRun: Bool = false, allowed: SyncReport? = nil) throws -> PassReport {
         let plan = try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, dryRun: true)
         if dryRun { return plan }
-        return try asking {
-            try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal,
-                           now: now, consent: .init(allowed == plan.total ? plan.plan : nil))
+        func run(_ consent: SyncEngine.Consent) throws -> PassReport {
+            try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, consent: consent)
         }
+        return try allowed == plan.total ? answering(run) : asking { try run(.init()) }
     }
 
     func testPersonalEventBecomesAnonymousBlockInCorp() throws {

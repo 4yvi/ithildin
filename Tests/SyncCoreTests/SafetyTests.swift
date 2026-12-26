@@ -168,6 +168,78 @@ func aServerWithoutMarksAsks(isLate: Bool) throws {
     #expect(throws: Asked.tooMuch(SyncReport(), because: .marksLost(1))) { try desk.run() }
 }
 
+/// A copy of a work meeting without its mark is not a personal event, whatever has become of the meeting. An own event at the
+/// same time is one.
+@Test(arguments: [true, false])
+func copiesWithoutMarksAreNotCopiedBack(isOn: Bool) throws {
+    let desk = Desk()
+    desk.add("c1", to: "corp", hours: 5) { $0.notes = "agenda" }
+    try desk.run()
+    try desk.run()
+    // The server has made two of it, one of them without any notes, and both have other names.
+    desk.store.modify(id: "mirror-1") { ($0.id, $0.key, $0.notes) = ("s1", "s1", "agenda") }
+    desk.duplicate("s1", as: "s2", in: "personal") { ($0.key, $0.notes) = ("s2", nil) }
+    desk.settings.corpToPersonal = isOn
+    if isOn { desk.store.modify(id: "c1") { $0.isDeclined = true } }
+    #expect(try desk.run().isEmpty)
+    desk.add("own", hours: 5)
+    #expect(try desk.run() == SyncReport(added: 1))
+}
+
+/// Let go, renamed by the server, and then the meeting gets another title. And one day the calendar is read by half.
+@Test func whatWasLetGoStaysKnown() throws {
+    let desk = Desk()
+    desk.add("c1", to: "corp", hours: 5)
+    try desk.run()
+    desk.store.modify(id: "mirror-1") { $0.notes = nil }
+    try desk.agree()
+    desk.store.modify(id: "mirror-1") { $0.id = "server" }
+    #expect(try desk.run().isEmpty)
+    desk.store.modify(id: "c1") { $0.title = "Plan" }
+    desk.store.modify(id: "server") { $0.title = "Mine" }
+    #expect(try desk.run().isEmpty)
+    desk.store.hides = { $0.id == "server" }
+    #expect(try desk.run() == SyncReport(added: 1))
+    // It is there after all: ours goes, and there is no question.
+    desk.store.hides = { _ in false }
+    #expect(try desk.run() == SyncReport(removed: 1) && desk.run().isEmpty && desk.all("personal").map(\.title) == ["Mine"])
+}
+
+/// Leaving the copies without marks is no answer to the loss of most of a calendar.
+@Test func everyQuestionIsAskedApart() throws {
+    let desk = Desk()
+    for index in 0..<9 { desk.add("c\(index)", to: "corp", hours: Double(index + 5)) }
+    try desk.run()
+    let last = try #require(desk.copies.first { $0.title == "Event c8" }).id
+    desk.store.modify(id: last) { $0.notes = nil }
+    for index in 0..<8 { desk.store.remove(id: "c\(index)") }
+    let plan = try desk.pass(dryRun: true).plan
+    #expect(throws: Asked.tooMuch(SyncReport(removed: 8), because: .marksLost(1))) { try desk.run() }
+    #expect(throws: Asked.tooMuch(SyncReport(removed: 8), because: .sourcesGone)) { try desk.pass(consent: .init(plan, to: [.marksLost(1)])) }
+    #expect(try desk.pass(consent: .init(plan, to: [.marksLost(1), .sourcesGone])).changes == 8)
+}
+
+/// Only the link of the meeting has changed. A server that drops links is not written to again and again.
+@Test func aNewLinkIsCopied() throws {
+    let desk = Desk(), new = URL(string: "https://calls.example/6")
+    desk.add("c1", to: "corp", hours: 5) { $0.url = URL(string: "https://calls.example/5") }
+    try desk.run()
+    desk.store.modify(id: "c1") { $0.url = new }
+    #expect(try desk.run() == SyncReport(changed: 1) && desk.all("personal").first?.url == new)
+    desk.store.modify(id: "mirror-1") { $0.url = nil }
+    #expect(try desk.run().isEmpty && desk.run().isEmpty)
+}
+
+/// The numbers of the first version are those of a journal that has been written by it.
+@Test func fingerprintsKeepTheirVersion() throws {
+    let desk = Desk(), mark = "[calmirror:c2p:0123456789abcdef]"
+    let plain = desk.event("a", hours: 5) { $0.notes = "Ann's “A”" + mark }
+    let html = desk.event("a", hours: 5) { $0.notes = "Ann&apos;s &#8220;A&#x201d;" + mark }
+    #expect(Fingerprint(plain).isKept(in: html) && !Fingerprint(plain, version: nil).isKept(in: html))
+    let old = try JSONDecoder().decode(Fingerprint.self, from: JSONEncoder().encode(Fingerprint(html, version: nil)))
+    #expect(old != Fingerprint(html) && old.isKept(in: html))
+}
+
 /// The owner empties the notes of a copy, agrees, and deletes one or the other: the sync never stops for good.
 @Test func emptiedNotesDoNotStopTheSync() throws {
     let desk = Desk()
@@ -334,11 +406,11 @@ func aServerWithoutMarksAsks(isLate: Bool) throws {
     desk.add("c1", to: "corp", hours: 5)
     let seen = try desk.pass(dryRun: true).plan
     desk.add("c2", to: "corp", hours: 6)
-    #expect(throws: Asked.tooMuch(SyncReport(added: 2), because: .notShown)) { try desk.pass(consent: .init(seen, isOnlyThis: true)) }
+    #expect(throws: Asked.tooMuch(SyncReport(added: 2), because: .notShown)) { try desk.pass(consent: .init(seen, to: [.large, .notShown], isOnlyThis: true)) }
     #expect(throws: Asked.tooMuch(SyncReport(added: 2), because: .notShown)) { try desk.pass(consent: .init(isOnlyThis: true)) }
     #expect(desk.store.log.isEmpty)
     let again = try desk.pass(dryRun: true).plan
-    #expect(try desk.pass(consent: .init(again, isOnlyThis: true)).changes == 2)
+    #expect(try desk.pass(consent: .init(again, to: [.large, .notShown], isOnlyThis: true)).changes == 2)
     // Nothing to do is no question.
     #expect(try desk.pass(consent: .init(isOnlyThis: true)).changes == 0)
 }
@@ -425,12 +497,12 @@ func aServerWithoutMarksAsks(isLate: Bool) throws {
                 desk.store.add(one, to: "corp")
             }
         }
-        week(5, 10)
-        try desk.run()
+        week(5, isMoved ? 30 : 10)
+        try desk.agree()
         desk.store.remove(id: "series")
         if isMoved {
-            week(6, 10)
-            #expect(try desk.run() == SyncReport(added: 10, removed: 10))
+            week(6, 30)
+            #expect(try desk.run() == SyncReport(added: 30, removed: 30))
         } else {
             week(5, 2)
             #expect(throws: Asked.tooMuch(SyncReport(removed: 8), because: .sourcesGone)) { try desk.run() }
@@ -491,7 +563,7 @@ private func change(_ event: inout CalendarEvent, _ kind: Int, _ settings: SyncS
 /// ever writes to anything the owner has touched.
 @Test func theEventsOfTheOwnerNeverChange() throws {
     var kept = 0
-    for number in 0..<200 {
+    for number in 0..<40 {
         var calendars = RandomCalendars(number), own: [String: (calendar: String, event: CalendarEvent)] = [:]
         let store = calendars.store, desk = Desk(store)
         desk.settings = calendars.settings

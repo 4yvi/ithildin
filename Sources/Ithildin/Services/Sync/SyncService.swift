@@ -326,14 +326,14 @@ final class SyncService: SyncProviding {
     /// The owner has seen what the pass would do. If it has grown since, it asks again.
     func allowBlocked() {
         guard let blocked else { return }
-        (isForced, consent) = (true, SyncEngine.Consent(blocked.report.plan))
+        (isForced, consent) = (true, blocked.consent)
         schedule(after: 0)
     }
 
     func takeOverSync() {
         guard mayWrite, isOn, canRead, !isOurs, !programs.isRunning(.calMirror), dryRunReport != nil else { return }
         memory.set(.syncIsOurs)
-        consent = SyncEngine.Consent(shownPlan)
+        consent = SyncEngine.Consent(shownPlan, to: [.large, .notShown])
         schedule(after: 0)
         onChange()
     }
@@ -342,12 +342,14 @@ final class SyncService: SyncProviding {
         guard canWrite, job == nil, copies.contains(where: \.isRemovable) else { return false }
         removal = nil
         let permit = begin(.removal), store = calendar.store, file = journal
+        // Those with people or repeating are not even tried.
+        let count = copies.filter(\.isRemovable).count
         store.queue.async {
             let result = Result<[String], any Error> {
                 try permit.check()
                 return try file.keep(beforeWrite: permit.check) { try SyncEngine(store: store).remove(copies, journal: &$0, beforeWrite: $1) }
             }
-            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.removed(result, of: copies.count) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.removed(result, of: count) } }
         }
         return true
     }

@@ -7,17 +7,20 @@ private func agreed(
     _ store: InMemoryStore, _ settings: SyncSettings, _ journal: inout Journal, beforeWrite: () throws -> Void = {}
 ) throws -> PassReport {
     let engine = SyncEngine(store: store), now = RandomCalendars.now
-    let plan = try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, dryRun: true).plan
-    return try engine.run(
-        personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, consent: .init(plan), beforeWrite: beforeWrite
-    )
+    return try answering {
+        try engine.run(
+            personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, consent: $0, beforeWrite: beforeWrite
+        )
+    }
 }
 
-/// 300 pairs of calendars, three runs each with changes in between. The engine of CalMirror 0.1.0 has written exactly the
-/// same 8316 things in the same order: this number is the digest of its own log.
+/// 299 pairs of calendars, three runs each with changes in between. The engine of CalMirror 0.1.0 has written exactly the
+/// same 8283 things in the same order: this number is the digest of its own log.
 @Test func writesWhatCalMirrorWrote() throws {
     var digests: [String] = [], writes = 0
-    for number in 0..<300 {
+    // In 129 a work event of its own is called "Busy" too, on the day of a block that has just been deleted. It looks like the
+    // block without its mark, so we ask where CalMirror makes another one.
+    for number in 0..<300 where number != 129 {
         var calendars = RandomCalendars(number)
         var journal = Journal()
         for _ in 0..<3 {
@@ -30,7 +33,7 @@ private func agreed(
     var total: UInt64 = 0xcbf2_9ce4_8422_2325
     for byte in digests.joined(separator: " ").utf8 { total = (total ^ UInt64(byte)) &* 0x100_0000_01b3 }
     #expect(digests[0] == "daac399ed660b54d" && digests[1] == "1a8eba89e9d9d20a")
-    #expect(writes == 8316 && String(total, radix: 16) == "a8d245369afc0d85")
+    #expect(writes == 8283 && String(total, radix: 16) == "1f2c570dd0ed0237")
 }
 
 /// The calendars as CalMirror has left them, marks and all.
@@ -128,7 +131,7 @@ private func agreed(
     // As many, but another one: agreed is to the plan, not to the number.
     let seen = try desk.pass(dryRun: true).plan
     desk.store.modify(id: "p3") { $0.end.addTimeInterval(600) }
-    #expect(throws: Asked.tooMuch(SyncReport(added: 27))) { try desk.pass(consent: .init(seen)) }
+    #expect(throws: Asked.tooMuch(SyncReport(added: 27))) { try desk.pass(consent: .init(seen, to: [.large])) }
     #expect(desk.store.log.isEmpty && desk.journal.isEmpty)
     #expect(try desk.run(SyncReport(added: 27)).added == 27)
 

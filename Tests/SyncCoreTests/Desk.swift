@@ -30,7 +30,7 @@ final class Desk {
     func pass(_ allowed: SyncReport? = nil, dryRun: Bool = false) throws -> PassReport {
         let plan = try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, dryRun: true)
         if dryRun { return plan }
-        return try pass(consent: .init(allowed == plan.total ? plan.plan : nil))
+        return try allowed == plan.total ? agree() : pass(consent: .init())
     }
 
     func pass(consent: SyncEngine.Consent) throws -> PassReport {
@@ -39,7 +39,9 @@ final class Desk {
 
     /// Whatever there is to be done, the owner has seen it.
     @discardableResult
-    func agree() throws -> PassReport { try pass(consent: .init(pass(dryRun: true).plan)) }
+    func agree() throws -> PassReport {
+        try answering { try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, consent: $0) }
+    }
 
     var engine: SyncEngine { SyncEngine(store: store) }
 
@@ -68,6 +70,12 @@ final class Desk {
 /// What the owner is asked, without the details.
 enum Asked: Error, Equatable {
     case tooMuch(SyncReport, because: HoldReason = .large)
+}
+
+/// The owner says yes to every question.
+func answering(_ run: (SyncEngine.Consent) throws -> PassReport) throws -> PassReport {
+    var consent = SyncEngine.Consent()
+    while true { do { return try run(consent) } catch let held as Held { consent = held.consent } }
 }
 
 func asking<Answer>(_ action: () throws -> Answer) throws -> Answer {

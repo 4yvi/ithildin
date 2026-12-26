@@ -37,8 +37,12 @@ struct Plan {
     var gone = 0
     /// Copies without their marks. Nothing is made in their place.
     var unmarked: [String] = []
+    /// The same and those the owner has let go before, with what they are called now.
+    var letGo: [(hash: String, ids: [String])] = []
     /// The events those are now. They are not to be copied back.
-    var unmarkedIDs: Set<String> = []
+    var unmarkedKeys: Set<String> = []
+    /// Copies deleted here and made there because a date of the same event has been moved.
+    var moved = 0
     var hasLostSources = false
 
     var updates: [Found] { found.filter(\.isOld) }
@@ -72,14 +76,14 @@ struct Planner {
 
     private typealias Wanted = (source: CalendarEvent, draft: EventDraft)
 
-    /// - Parameter ignored: events of the source that once were copies.
+    /// - Parameter ignored: the keys of events of the source that once were copies.
     func plan(source: [CalendarEvent], target: [CalendarEvent], ignoring ignored: Set<String> = []) -> Plan {
         var plan = Plan(direction: direction, targetCalendarID: targetCalendarID)
 
         // What the target should contain, by source hash. Mirrors are never sources (no loops).
         var wanted: [String: Wanted] = [:]
         for event in source where !event.isMirror {
-            guard isEligible(event), !ignored.contains(event.id) else {
+            guard isEligible(event), !ignored.contains(event.key) else {
                 plan.skipped += 1
                 continue
             }
@@ -98,10 +102,10 @@ struct Planner {
             guard let item = wanted[hash] else { continue }
             let copies = existing[hash] ?? [], inPlace = copies.filter { Self.isSameStart($0.event, item.source) }
             plan.skipped += copies.count - inPlace.count
-            if inPlace.isEmpty { create(item, hash, target, &plan) } else { keep(inPlace, item, &plan) }
+            if inPlace.isEmpty { create(item, hash, target, &plan) } else { keep(inPlace, item, target, &plan) }
         }
         for hash in existing.keys.sorted() where wanted[hash] == nil { judge(existing[hash] ?? [], hash, &plan) }
-        plan.hasLostSources = hasLostSources(plan, wanted: wanted)
+        countLosses(&plan, wanted: wanted)
         return plan
     }
 
@@ -113,43 +117,55 @@ struct Planner {
         return abs(mirror.start.timeIntervalSince(source.start)) <= 1
     }
 
-    private func create(_ item: Wanted, _ hash: String, _ target: [CalendarEvent], _ plan: inout Plan) {
-        let draft = item.draft, entry = journal.entry(direction, hash, in: targetCalendarID)
-        // Our copy, or the same thing at the same time: the server has taken the mark out of it and may have given it another
-        // name, or the owner has emptied the notes.
-        let unmarked = entry.flatMap { entry in
-            target.first { event in
-                !event.isMirror && Self.isSameStart(event, item.source) && (entry.ids.contains(event.id)
-                    || event.title == draft.title && abs(event.end.timeIntervalSince(draft.end)) <= 1)
-            }
+    /// Our copies that have lost their marks, or the same thing at the same time. All of them: there may be twins.
+    private func unmarked(_ item: Wanted, _ entry: Journal.Entry, _ hash: String, _ target: [CalendarEvent]) -> [CalendarEvent] {
+        let mark = Marker.make(direction, hash: hash), draft = item.draft
+        return target.filter { event in
+            !event.isMirror && Self.isSameStart(event, item.source) && (entry.isCopy(event, without: mark)
+                || event.title == draft.title && abs(event.end.timeIntervalSince(draft.end)) <= 1)
         }
-        if let unmarked {
-            plan.unmarkedIDs.insert(unmarked.id)
+    }
+
+    private func create(_ item: Wanted, _ hash: String, _ target: [CalendarEvent], _ plan: inout Plan) {
+        let entry = journal.entry(direction, hash, in: targetCalendarID)
+        let unmarked = entry.map { self.unmarked(item, $0, hash, target) } ?? []
+        if !unmarked.isEmpty {
+            plan.unmarkedKeys.formUnion(unmarked.map(\.key))
+            plan.letGo.append((hash, unmarked.map(\.id)))
             if entry?.isLetGo == true { plan.skipped += 1 } else { plan.unmarked.append(hash) }
             return
         }
-        plan.creates.append(Plan.Create(hash: hash, draft: draft, source: fnv1a(item.source.id)))
-        // A copy that was read back is deleted by its owner every now and then, and just comes back.
-        if let entry, !entry.wasSeen, !target.contains(where: { $0.id == entry.ids.last }) { plan.gone += 1 }
+        plan.creates.append(Plan.Create(hash: hash, draft: item.draft, source: fnv1a(item.source.id)))
+        // A copy that was read back is deleted by its owner every now and then, and just comes back. So does one let go.
+        if let entry, !entry.wasSeen, entry.isLetGo != true, !target.contains(where: { $0.id == entry.ids.last }) { plan.gone += 1 }
     }
 
     /// Nobody has changed anything in it since we wrote it or found it right.
     private func isUntouched(_ copy: MirrorCopy, _ entry: Journal.Entry?) -> Bool {
-        MirrorCheck.isPlain(copy.event) && entry?.kept?.isKept(in: Fingerprint(copy.event)) == true
+        MirrorCheck.isPlain(copy.event) && entry?.kept?.isKept(in: copy.event) == true
     }
 
     /// One of the untouched copies at the right time is the mirror: the one we know, or one that is right already, or the first.
     /// When there is none the event has a copy all the same, only that it is the owner's now.
-    private func keep(_ copies: [MirrorCopy], _ item: Wanted, _ plan: inout Plan) {
+    private func keep(_ copies: [MirrorCopy], _ item: Wanted, _ target: [CalendarEvent], _ plan: inout Plan) {
         let entry = journal.entry(direction, copies[0].hash, in: targetCalendarID), wanted = Fingerprint(item.draft)
-        func isRight(_ copy: MirrorCopy) -> Bool { MirrorCheck.isPlain(copy.event) && wanted.isKept(in: Fingerprint(copy.event)) }
+        func isRight(_ copy: MirrorCopy) -> Bool { MirrorCheck.isPlain(copy.event) && wanted.isKept(in: copy.event) }
         let ours = copies.filter { isRight($0) || isUntouched($0, entry) }
         plan.left += copies.filter { !ours.contains($0) }.map { ($0, .changed) }
+        if let entry, entry.isLetGo == true {
+            let unmarked = unmarked(item, entry, copies[0].hash, target)
+            if !unmarked.isEmpty {
+                // It could not be read for a while, and another one was made. The one that was let go is enough.
+                plan.letGo.append((copies[0].hash, unmarked.map(\.id)))
+                plan.unmarkedKeys.formUnion(unmarked.map(\.key))
+                return plan.deletes += ours
+            }
+        }
         guard let kept = ours.firstIndex(where: { $0.event.id == entry?.ids.last }) ?? ours.firstIndex(where: isRight) ?? ours.indices.first else {
             return
         }
         // The server may have made something else of what we have written. That is no reason to write it again.
-        let isWritten = entry?.written.map(wanted.hasSameText) == true && isUntouched(ours[kept], entry), isOld = !isWritten && !isRight(ours[kept])
+        let isWritten = entry?.written?.isSame(as: item.draft) == true && isUntouched(ours[kept], entry), isOld = !isWritten && !isRight(ours[kept])
         plan.found.append(Plan.Found(
             mirror: ours[kept], draft: item.draft, source: fnv1a(item.source.id), isOld: isOld, written: isOld ? entry?.written ?? wanted : wanted
         ))
@@ -174,14 +190,20 @@ struct Planner {
     /// Nobody deletes most of a calendar in a moment, but an account that is being set up again looks like that. What is
     /// over does not count: some servers keep only what is ahead, and every weekend would bring a question. Nor does a date
     /// that has only been moved.
-    private func hasLostSources(_ plan: Plan, wanted: [String: Wanted]) -> Bool {
+    private func countLosses(_ plan: inout Plan, wanted: [String: Wanted]) {
         var moved = Dictionary(plan.creates.map { ($0.source, 1) }, uniquingKeysWith: +), lost = 0
-        for mirror in plan.deletes where wanted[mirror.hash] == nil && mirror.event.end > now {
+        let orphans = plan.deletes.filter { wanted[$0.hash] == nil }, ahead = orphans.filter { $0.event.end > now }
+        for (index, mirror) in (ahead + orphans.filter { $0.event.end <= now }).enumerated() {
             let source = journal.entry(direction, mirror.hash, in: targetCalendarID)?.source ?? ""
-            if let count = moved[source], count > 0 { moved[source] = count - 1 } else { lost += 1 }
+            if let count = moved[source], count > 0 {
+                moved[source] = count - 1
+                plan.moved += 1
+            } else if index < ahead.count {
+                lost += 1
+            }
         }
         let rest = plan.found.filter { $0.mirror.event.end > now }.count
-        return lost > settings.usualLosses && lost > rest
+        plan.hasLostSources = lost > settings.usualLosses && lost > rest
     }
 
     // MARK: - Drafts
