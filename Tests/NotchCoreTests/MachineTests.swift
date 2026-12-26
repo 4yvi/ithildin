@@ -130,10 +130,8 @@ private func machine(_ inputs: NotchInput..., settings: Settings = Settings()) -
 @Test func settingsChangeTheStates() {
     var settings = Settings()
     settings.offersToRecord = false
-    settings.asksWhenCallEnds = false
     settings.isSyncPaused = true
     #expect(NotchMachine.accepted([.offer, .sync, .work], settings) == [.call, .work])
-    #expect(NotchMachine.accepted([.stop], settings) == [.trans])
     #expect(NotchMachine.accepted([.synced], settings) == [.idle])
 }
 

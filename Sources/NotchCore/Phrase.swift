@@ -39,6 +39,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case noSoundRecorded, noSpeechFound, writtenByModel, me, others, recorderNeedsAccess, cannotRecord, cannotTranscribe
     case switchRecorderOn, oldSettingsUnreadable
     case recordingStopped, recordAgain, recordingCutOff, diskIsFull, diskIsFullStopped, microphoneIsLost, callIsLost
+    case callIsOverTitle, stillRecordingTitle, stopsWithoutAnswer
     case nothingIsHeard, transcriptReady, writeSummaryAgain
     case yesterday, todaySmall, transcribingNow, closeSettings, minimize
     case zoomWindow, notchAtRest, edit, window, undo
@@ -329,6 +330,9 @@ public enum Phrase: String, CaseIterable, Sendable {
     switchRecorderOn|Switch the Meeting Recorder on first|Сначала включи запись встреч
     oldSettingsUnreadable|The settings of Meeting Reporter could not be read. All sound is kept until you choose for how long.|Настройки Meeting Reporter не прочитались. Весь звук хранится, пока не выбран срок.
     recordingStopped|The recording has stopped|Запись остановилась
+    callIsOverTitle|The call is over. Stop recording?|Звонок закончился. Остановить запись?
+    stillRecordingTitle|Still recording. Stop?|Запись всё ещё идёт. Остановить?
+    stopsWithoutAnswer|Without an answer it stops in 30 seconds|Без ответа остановится через 30 секунд
     recordAgain|Record again|Записать снова
     recordingCutOff|The file could not be written any further. What had been recorded before is kept.|Дальше записывать в файл не получилось. Записанное до этого сохранено.
     diskIsFull|Not recording: less than 500 MB are free on the disk|Запись не идёт: на диске меньше 500 МБ

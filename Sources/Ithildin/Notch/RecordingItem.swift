@@ -65,14 +65,16 @@ final class RecordingItem: NSObject {
     }
 
     func makeMenu() -> NSMenu {
-        let menu = NSMenu(), lang = model.settings.language
+        let menu = NSMenu(), lang = model.settings.language, isAsking = if case .askingStop = model.services.recorder.phase { true } else { false }
+        let items = [(Phrase.stopRecording, #selector(stop))] + (isAsking ? [(.keepRecording, #selector(keep))] : []) + [(.settings, #selector(settings))]
         if let trouble = model.services.recorder.recordingTrouble { menu.addItem(withTitle: trouble(lang), action: nil, keyEquivalent: "") }
-        for (title, action) in [(Phrase.stopRecording, #selector(stop)), (.settings, #selector(settings))] {
+        for (title, action) in items {
             menu.addItem(withTitle: title(lang), action: action, keyEquivalent: "").target = self
         }
         return menu
     }
 
     @objc private func stop() { model.services.recorder.stop() }
+    @objc private func keep() { model.services.recorder.keepRecording() }
     @objc private func settings() { onSettings() }
 }

@@ -17,7 +17,8 @@ public struct RetryPlan: Equatable, Sendable {
         self.longest = longest
     }
 
-    public mutating func works(at time: TimeInterval) { worksSince = time }
+    /// May be said again and again: only the first time after a trouble counts.
+    public mutating func works(at time: TimeInterval) { worksSince = worksSince ?? time }
 
     /// Seconds until the next try. Nil: there is no use.
     public mutating func pause(at time: TimeInterval) -> TimeInterval? {

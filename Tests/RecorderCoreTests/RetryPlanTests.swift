@@ -18,7 +18,8 @@ struct RetryPlanTests {
         #expect(plan.pause(at: 31) == nil)
         plan.reset()
         #expect(plan.pause(at: 32) == 1)
-        plan.works(at: 40)
+        // Told every second, as the microphone does.
+        for time in 40...100 { plan.works(at: Double(time)) }
         #expect(plan.pause(at: 101) == 1 && plan.failures == 1)
     }
 }

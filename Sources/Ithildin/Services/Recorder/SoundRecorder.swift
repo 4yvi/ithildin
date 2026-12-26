@@ -73,6 +73,8 @@ private final class MicrophoneTrack: @unchecked Sendable {
     private var onEvent: @Sendable (SoundEvent) -> Void = { _ in }
     private var plan = RetryPlan(limit: nil)
     private var isWaiting = false, isLost = false
+    /// It is heard, but in a format nobody knows.
+    private var isUnclear = false
     private var listensSince = 0.0
     private let lastSound = Moment()
 
@@ -92,7 +94,7 @@ private final class MicrophoneTrack: @unchecked Sendable {
         try queue.sync {
             self.began = began
             self.onEvent = onEvent
-            writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000) { onEvent(.cannotWrite) }
+            writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000) { [weak self] in self?.told($0) }
             try listen()
             let watch = DispatchSource.makeTimerSource(queue: queue)
             watch.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(200))
@@ -143,9 +145,20 @@ private final class MicrophoneTrack: @unchecked Sendable {
         if Self.now - last > Self.longestSilence { return giveUp("nothing comes from it") }
         if last == listensSince { return }
         plan.works(at: Self.now)
-        if isLost {
-            isLost = false
-            onEvent(.back(.microphone))
+        setLost(isUnclear)
+    }
+
+    private func setLost(_ now: Bool) {
+        if isLost == now { return }
+        isLost = now
+        onEvent(now ? .lost(.microphone) : .back(.microphone))
+    }
+
+    private func told(_ trouble: TrackWriter.Trouble) {
+        queue.async {
+            if trouble == .cannotWrite { return self.onEvent(.cannotWrite) }
+            self.isUnclear = trouble == .notUnderstood
+            if self.isUnclear { self.setLost(true) }
         }
     }
 
@@ -160,10 +173,7 @@ private final class MicrophoneTrack: @unchecked Sendable {
         silence()
         NSLog("Ithildin has lost the microphone: %@", why)
         guard let pause = plan.pause(at: Self.now) else { return }
-        if plan.failures > Self.quietTries && !isLost {
-            isLost = true
-            onEvent(.lost(.microphone))
-        }
+        if plan.failures > Self.quietTries { setLost(true) }
         isWaiting = true
         queue.asyncAfter(deadline: .now() + pause) { [weak self] in
             self?.isWaiting = false
@@ -181,7 +191,7 @@ private final class MicrophoneTrack: @unchecked Sendable {
 }
 
 /// Everything the Mac plays, but not this app. macOS hands it over together with the screen; the pictures are not taken.
-private final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     enum Problem: LocalizedError {
         case noDisplay
         var errorDescription: String? { "No display" }
@@ -194,7 +204,7 @@ private final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @un
     private var began = 0.0
     private var onEvent: @Sendable (SoundEvent) -> Void = { _ in }
     private var plan = RetryPlan(limit: 3)
-    private var isOpening = false, isWaiting = false, isLost = false
+    private var isOpening = false, isWaiting = false, isLost = false, isUnclear = false
     /// It has ended before it was known here that it had begun.
     private var early: (stream: ObjectIdentifier, error: any Error)?
 
@@ -210,7 +220,7 @@ private final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @un
         try queue.sync {
             self.began = began
             self.onEvent = onEvent
-            writer = try TrackWriter(url: url, channels: 2, bitRate: 96_000) { onEvent(.cannotWrite) }
+            writer = try TrackWriter(url: url, channels: 2, bitRate: 96_000) { [weak self] in self?.told($0) }
             // A screen has come or gone, or the Mac has slept: what has been given up may work again.
             observe(.default, NSApplication.didChangeScreenParametersNotification)
             observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)
@@ -219,9 +229,21 @@ private final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @un
     }
 
     func stop() async {
-        let stream = queue.sync { self.stream }
-        try? await stream?.stopCapture()
+        let old = queue.sync { stream.map { Opened(stream: $0, display: display ?? 0) } }
+        // This may hang. The file must be closed all the same.
+        if let old { await Self.wait(atMost: 3) { try? await old.stream.stopCapture() } }
         close()
+    }
+
+    /// Goes on when the work is done or the time is over, whatever comes first.
+    static func wait(atMost seconds: Double, for work: @escaping @Sendable () async -> Void) async {
+        let (ends, end) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await work()
+            end.finish()
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { end.finish() }
+        for await _ in ends {}
     }
 
     func close() {
@@ -300,9 +322,20 @@ private final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @un
         defer { early = nil }
         if let early, early.stream == ObjectIdentifier(new.stream) { return ended(early.error) }
         plan.works(at: Self.now)
-        if isLost {
-            isLost = false
-            onEvent(.back(.call))
+        setLost(isUnclear)
+    }
+
+    private func setLost(_ now: Bool) {
+        if isLost == now { return }
+        isLost = now
+        onEvent(now ? .lost(.call) : .back(.call))
+    }
+
+    private func told(_ trouble: TrackWriter.Trouble) {
+        queue.async {
+            if trouble == .cannotWrite { return self.onEvent(.cannotWrite) }
+            self.isUnclear = trouble == .notUnderstood
+            self.setLost(self.isUnclear || self.stream == nil)
         }
     }
 
@@ -312,9 +345,7 @@ private final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @un
         if (error as? SCStreamError)?.code == .userStopped { return onEvent(.stoppedByOwner) }
         NSLog("Ithildin has lost the sound of the call: %@", error.localizedDescription)
         guard let pause = plan.pause(at: Self.now) else {
-            if !isLost { onEvent(.lost(.call)) }
-            isLost = true
-            return
+            return setLost(true)
         }
         isWaiting = true
         queue.asyncAfter(deadline: .now() + pause) { [weak self] in
@@ -324,7 +355,7 @@ private final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @un
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .audio, sample.isValid, self.stream == nil || self.stream === stream, let writer, let buffer = Self.buffer(sample) else { return }
+        guard type == .audio, sample.isValid, self.stream === stream, let writer, let buffer = Self.buffer(sample) else { return }
         writer.append(buffer, end: ProcessInfo.processInfo.systemUptime - began)
     }
 

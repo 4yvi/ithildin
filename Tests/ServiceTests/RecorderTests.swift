@@ -136,6 +136,8 @@ private final class Stage {
         while now < end {
             now += 1
             signals.look()
+            // Instead of its timer.
+            recorder.lookAtQuestion()
         }
     }
 
@@ -349,8 +351,8 @@ struct RecorderTests {
         #expect(stage.sound.isRunning)
     }
 
-    /// The owner has said to go on, and that holds while it is the same program.
-    @Test func goingOnHoldsForTheSameProgram() async throws {
+    /// "Keep recording" answers to silence. The end of the program is another question.
+    @Test func goingOnHoldsUntilTheProgramIsGone() async throws {
         let stage = try Stage()
         defer { stage.end() }
         stage.call()
@@ -359,8 +361,10 @@ struct RecorderTests {
         #expect(stage.states.active == [.stop])
         stage.model.perform(.keepRecording)
         stage.call()
-        stage.sound(nil, seconds: 3600)
-        #expect(stage.states.active == [.rec] && stage.sound.isRunning)
+        stage.sound(nil, seconds: 62)
+        #expect(stage.states.active == [.stop] && stage.recorder.stopReason == .callIsOver)
+        #expect(stage.model.builder.content(of: .stop).title == "The call is over. Stop recording?")
+        stage.model.perform(.keepRecording)
         // Another program is another call: its end counts again.
         stage.call("com.google.Chrome")
         stage.sound("com.google.Chrome", seconds: 12)
@@ -424,12 +428,23 @@ struct RecorderTests {
         stage.sound(nil, seconds: 12)
         #expect(stage.states.active == [.stop])
         stage.model.perform(.keepRecording)
-        stage.sound(nil, seconds: 3600)
-        #expect(stage.states.active == [.rec] && stage.sound.isRunning)
+        stage.sound(nil, seconds: 50)
+        #expect(stage.states.active == [.stop])
+        stage.model.perform(.keepRecording)
+        // Two hours later it is asked again, and nobody is there.
+        stage.now += 7100
+        stage.recorder.lookAtQuestion()
+        #expect(stage.states.active == [.rec])
+        stage.now += 100
+        stage.recorder.lookAtQuestion()
+        #expect(stage.states.active == [.stop] && stage.recorder.stopReason == .stillOn)
+        stage.now += 31
+        stage.recorder.lookAtQuestion()
+        try await wait { !stage.sound.isRunning && stage.manifest?.endedAt != nil }
     }
 
     /// Something that is not a call may be recorded too, a call in between does not end it.
-    @Test func aRecordingWithoutACallNeverStopsByItself() async throws {
+    @Test func aRecordingWithoutACallIsAskedAboutEveryFourHours() async throws {
         let stage = try Stage()
         defer { stage.end() }
         try await stage.record()
@@ -437,7 +452,15 @@ struct RecorderTests {
         stage.call()
         #expect(stage.states.active == [.rec] && stage.manifest?.appName == "Zoom")
         stage.sound(nil, seconds: 3600)
-        #expect(stage.sound.isRunning && stage.states.active == [.stop])
+        #expect(stage.sound.isRunning && stage.states.active == [.stop] && stage.recorder.stopReason == .silence)
+        stage.model.perform(.keepRecording)
+        for _ in 0..<2 {
+            stage.now += 4 * 3600
+            stage.recorder.lookAtQuestion()
+            #expect(stage.sound.isRunning && stage.recorder.stopReason == .stillOn)
+            stage.model.perform(.keepRecording)
+        }
+        #expect(stage.states.active == [.rec])
     }
 
     @Test func aDeclinedCallIsNotOfferedAgain() throws {
@@ -525,8 +548,15 @@ struct RecorderTests {
         #expect(stage.states.active.contains(.stop) && stage.recorder.phase == .idle)
         let content = stage.model.builder.content(of: .stop)
         #expect(content.title == "The recording has stopped" && content.detail == Phrase.recordingCutOff(.en))
-        if answers { stage.model.perform(content.buttons[1].action) } else { stage.model.timedOut(.stop) }
-        #expect(!stage.states.active.contains(.stop) && stage.recorder.recorderNote == .recordingCutOff)
+        if !answers {
+            // The card goes, the mark stays.
+            stage.model.timedOut(.stop)
+            #expect(stage.states.active.contains(.call) && stage.model.builder.content(of: .call) == content)
+            stage.recorder.declineOffer()
+            #expect(stage.states.active.contains(.call))
+        }
+        stage.model.perform(content.buttons[1].action)
+        #expect(!stage.states.active.contains(.stop) && !stage.states.active.contains(.call))
         try await stage.record()
         #expect(stage.recorder.recorderNote == nil && stage.states.active.contains(.rec))
     }
@@ -770,6 +800,42 @@ struct SoundFileTests {
         let samples = try AudioLoader.samples(url)[4000..<12_000], power = samples.reduce(0) { $0 + $1 * $1 } / 8000
         // A sine of 0.9. Cut off at 1 the sum would have a power of 0.8.
         #expect(abs(power - 0.405) < 0.04, "\(power)")
+    }
+
+    /// As when the microphone was away, or the Mac was silent. The end of the sound must not be lost either.
+    @Test func aPauseOfAQuarterOfAnHour() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a"), failures = Shared(0)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000) { _ in failures.value += 1 }
+        writer.append(try tone(48_000, 1, seconds: 1), end: 1)
+        writer.append(try tone(48_000, 1, seconds: 1), end: 902)
+        writer.finish()
+        let samples = try AudioLoader.samples(url), rate = 16_000
+        #expect(failures.value == 0 && abs(Double(samples.count) / Double(rate) - 902) < 0.2)
+        #expect((samples[(2 * rate)..<(900 * rate)].map(abs).max() ?? 1) < 0.01)
+        #expect((samples[(901 * rate + 2000)..<(902 * rate - 2000)].map(abs).max() ?? 0) > 0.3)
+    }
+
+    /// The other track goes on, and this one too as soon as it can be understood again.
+    @Test func anUnknownFormatDoesNotEndTheFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a"), troubles = Shared<[TrackWriter.Trouble]>([])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000) { trouble in troubles.value += [trouble] }
+        let format = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 10_000_000, channels: 1, interleaved: false))
+        let odd = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1000))
+        odd.frameLength = 1000
+        for piece in 1...12 { writer.append(odd, end: Double(piece) / 10) }
+        #expect(troubles.value == [.notUnderstood])
+        writer.append(try tone(48_000, 1, seconds: 1), end: 3)
+        writer.finish()
+        #expect(troubles.value == [.notUnderstood, .understoodAgain])
+        #expect(abs(Double(try AudioLoader.samples(url).count) / 16_000 - 3) < 0.2)
+    }
+
+    @Test func aStreamThatDoesNotStopIsNotWaitedFor() async {
+        let begun = Date()
+        await SystemTrack.wait(atMost: 0.2) { try? await Task.sleep(for: .seconds(20)) }
+        #expect(Date().timeIntervalSince(begun) < 5)
     }
 
     /// Another microphone in the middle and a pause before it: the time stays right.

@@ -193,21 +193,18 @@ struct ContentBuilder {
             }
             content.buttons = [StateButton(Phrase.stopRecording(lang), .stopRecording)]
         case .call:
+            if let why = services.recorder.cutOffNote { return cutOff(why) }
             content.text = (event.flatMap { day.isNow($0) ? $0 : nil } ?? day.current).map { texts.minutes($0.end - time.minute) }
             content.title = Phrase.callTitle(lang)
             // Record has been pressed, and here is why nothing has come of it.
             content.detail = services.recorder.recorderNote?(lang) ?? title + left
             content.buttons = [StateButton(Phrase.record(lang), .record)]
         case .stop:
-            if let why = services.recorder.cutOffNote {
-                content.mark = .bang
-                (content.title, content.detail) = (Phrase.recordingStopped(lang), why(lang))
-                content.buttons = [StateButton(Phrase.recordAgain(lang), .record), StateButton(Phrase.dismiss(lang), .notNow)]
-                return content
-            }
+            if let why = services.recorder.cutOffNote { return cutOff(why) }
+            let reason = services.recorder.stopReason
             content.mark = .ask
-            content.title = Phrase.stopTitle(lang)
-            content.detail = texts.recorded(recordedSeconds)
+            content.title = [.callIsOver: Phrase.callIsOverTitle, .stillOn: .stillRecordingTitle][reason, default: .stopTitle](lang)
+            content.detail = texts.recorded(recordedSeconds) + (reason == .silence ? "" : ". " + Phrase.stopsWithoutAnswer(lang))
             content.buttons = [
                 StateButton(Phrase.stop(lang), .stopRecording), StateButton(Phrase.keepRecording(lang), .keepRecording)
             ]
@@ -228,6 +225,14 @@ struct ContentBuilder {
                 StateButton(Phrase.open(lang), .openSummary(row?.id ?? "")), StateButton(Phrase.later(lang), .later)
             ]
         }
+        return content
+    }
+
+    /// A recording has ended by itself.
+    private func cutOff(_ why: Phrase) -> StateContent {
+        var content = StateContent(mark: .bang)
+        (content.title, content.detail) = (Phrase.recordingStopped(lang), why(lang))
+        content.buttons = [StateButton(Phrase.recordAgain(lang), .record), StateButton(Phrase.dismiss(lang), .dismissCutOff)]
         return content
     }
 

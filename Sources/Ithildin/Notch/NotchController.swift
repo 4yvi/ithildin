@@ -272,7 +272,9 @@ final class NotchController {
     /// What stays even there: nobody may be recorded without a sign of it.
     private static let alwaysSeen: Set<StateID> = [.rec, .stop, .offer]
     /// What the closed notch shows, the main one first.
-    var visibleInBar: [StateID] { isCovered ? visible.filter(Self.alwaysSeen.contains) : visible }
+    var visibleInBar: [StateID] { isCovered ? visible.filter(isAlwaysSeen) : visible }
+    /// The news of a recording that has ended by itself too.
+    private func isAlwaysSeen(_ id: StateID) -> Bool { Self.alwaysSeen.contains(id) || id == .call && content(id).mark == .bang }
     private var isHidden: Bool { isCovered && visibleInBar.isEmpty }
 
     /// Takes the states and the mode to the windows. The size moves there by itself.

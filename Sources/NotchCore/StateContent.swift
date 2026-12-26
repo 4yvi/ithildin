@@ -8,6 +8,8 @@ public enum StateAction: Hashable, Sendable {
     /// Brings the program with the session to the front.
     case openHost(String)
     case record, notNow, stopRecording, keepRecording
+    /// The owner has read why the recording has stopped.
+    case dismissCutOff
     /// By recording.
     case openSummary(String), later
     /// An address from an event.

@@ -67,6 +67,14 @@ struct RecorderTakeoverPlan: Equatable {
     var losingSound: Int
 }
 
+/// Why it is asked whether to stop the recording.
+enum StopReason {
+    /// The microphone is not used any more. No answer means to go on.
+    case silence
+    /// The program of the call is gone, or the recording has run for hours. No answer means to stop.
+    case callIsOver, stillOn
+}
+
 @MainActor
 protocol RecorderProviding: Provider {
     var phase: RecorderPhase { get }
@@ -104,6 +112,8 @@ protocol RecorderProviding: Provider {
     var recordingTrouble: Phrase? { get }
     /// Why the recording has just ended by itself, until the owner has seen it.
     var cutOffNote: Phrase? { get }
+    func dismissCutOff()
+    var stopReason: StopReason { get }
     /// Nobody has answered whether to stop.
     func leaveStopUnanswered()
     /// Shows the recordings in the Finder.
@@ -115,6 +125,8 @@ extension RecorderProviding {
     var recorderNote: Phrase? { nil }
     var recordingTrouble: Phrase? { nil }
     var cutOffNote: Phrase? { nil }
+    func dismissCutOff() {}
+    var stopReason: StopReason { .silence }
     var takeoverPlan: RecorderTakeoverPlan? { nil }
     func planTakeover() {}
     func leaveStopUnanswered() { keepRecording() }

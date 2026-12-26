@@ -154,6 +154,7 @@ final class IslandModel {
             onLeave()
         case .record: services.recorder.start()
         case .notNow: services.recorder.declineOffer()
+        case .dismissCutOff: services.recorder.dismissCutOff()
         case .stopRecording: services.recorder.stop()
         case .keepRecording: services.recorder.keepRecording()
         case .openSummary(let id): services.recorder.openSummary(id)

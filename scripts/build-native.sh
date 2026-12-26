@@ -21,10 +21,10 @@ COMMON=(-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_OSX_ARCHITECT
         # Apple clang 14 (Xcode 14) does not know -mcpu=native.
         -DGGML_NATIVE=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_METAL_USE_BF16=OFF)
 
-# The commits the tags stood for when the libraries in use were built, as these tell it themselves. A tag can be moved.
+# The commits the tags stand for, the same as in the libraries in use. A tag can be moved.
 # With other tags give their commits too.
-WHISPER_COMMIT="${WHISPER_COMMIT:-96ec4d9}"
-LLAMA_COMMIT="${LLAMA_COMMIT:-1579b02}"
+WHISPER_COMMIT="${WHISPER_COMMIT:-96ec4d9823e9d0211944172da35f9f29134af990}"
+LLAMA_COMMIT="${LLAMA_COMMIT:-1579b02545274244eb159d204218d8dfab37baf0}"
 
 clone() { # name repo tag commit
     if [ ! -d "$WORK/$1/.git" ]; then
