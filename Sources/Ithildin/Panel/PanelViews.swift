@@ -145,9 +145,10 @@ struct OtherRow: View {
             StateIcon(item: item, size: 18)
             HStack(spacing: 0) {
                 Line(item.content.title + " ").layoutPriority(1)
-                Line(item.content.detail).foregroundStyle(Ink.dim)
+                Line(item.content.detail).foregroundStyle(Ink.dim).layoutPriority(0.5)
                 if let link = item.content.link {
-                    LinkLine(link: link, isShort: true).fixedSize().padding(.leading, item.content.detail.isEmpty ? 0 : 8)
+                    // A long title leaves room for the beginning of the address.
+                    LinkLine(link: link).frame(minWidth: 110, alignment: .leading).padding(.leading, item.content.detail.isEmpty ? 0 : 8)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
