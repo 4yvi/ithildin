@@ -4,6 +4,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.1.5]
+
 ### Changed
 
 - In the panel a lone button of the main card, such as **Stop recording**, stands on the right, and the percentage of a transcription stands after its progress bar.
