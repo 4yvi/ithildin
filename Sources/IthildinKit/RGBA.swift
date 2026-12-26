@@ -9,6 +9,11 @@ public struct RGBA: Hashable, Sendable, Codable {
         self.a = a
     }
 
+    /// `part` of the way to the other colour.
+    public func mixed(with other: RGBA, _ part: Double) -> RGBA {
+        RGBA(r: r + (other.r - r) * part, g: g + (other.g - g) * part, b: b + (other.b - b) * part, a: a + (other.a - a) * part)
+    }
+
     public init(hex: UInt32, alpha: Double = 1) {
         self.init(
             r: Double((hex >> 16) & 0xff) / 255,

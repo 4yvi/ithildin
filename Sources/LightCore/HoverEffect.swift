@@ -3,7 +3,7 @@ import IthildinKit
 
 /// What the notch does while the pointer rests on it.
 public enum HoverEffect: String, CaseIterable, Codable, Sendable {
-    case grow, spring, glow, follow, ripple, glint, stars, magnet, meet, dashes, rainbow, crabs
+    case grow, spring, glow, follow, ripple, glint, stars, magnet, meet, dashes, rainbow, silk
 
     /// How much the whole notch grows.
     public var magnification: Double { self == .grow || self == .spring ? 1.14 : 1 }
@@ -11,10 +11,11 @@ public enum HoverEffect: String, CaseIterable, Codable, Sendable {
     public var isDrawn: Bool { ![.grow, .spring, .glow].contains(self) }
 
     /// The outline steps back where the effect draws along it.
-    var dimsOutline: Bool { [.follow, .glint, .magnet, .meet, .rainbow].contains(self) }
+    var dimsOutline: Bool { [.follow, .glint, .magnet, .meet, .rainbow, .silk].contains(self) }
 
-    /// `pointer` goes from -1 at the left edge of the notch to 1 at the right.
-    public func draw(into pen: inout Pen, ms: Double, pointer: Double, seed: [Double]) {
+    /// `pointer` goes from -1 at the left edge of the notch to 1 at the right. `end` is where the light along the edge of
+    /// the screen has died away.
+    public func draw(into pen: inout Pen, ms: Double, pointer: Double, seed: [Double], end: Double? = nil) {
         switch self {
         case .grow, .spring, .glow: break
         case .follow: pen.spotlight(pointer)
@@ -24,8 +25,8 @@ public enum HoverEffect: String, CaseIterable, Codable, Sendable {
         case .magnet: pen.magnet(ms, pointer)
         case .meet: pen.meeting(ms)
         case .dashes: pen.dashes(ms)
-        case .rainbow: pen.rainbow(ms)
-        case .crabs: pen.crabs(ms)
+        case .rainbow: pen.rainbow(ms, end ?? pen.geometry.near)
+        case .silk: pen.silk(ms, end ?? pen.geometry.near)
         }
     }
 }
@@ -110,24 +111,55 @@ extension Pen {
         }
     }
 
-    /// All the colours of the app flow along the outline.
-    mutating func rainbow(_ t: Double) {
-        let colors = [Palette.blue, Palette.teal, Palette.green, Palette.yellow, Palette.claude, Palette.red], count = 24
-        for i in 0..<count {
-            let a = -contour + 2 * contour * Double(i) / Double(count), b = a + 2 * contour / Double(count)
-            let place = Double(i) / Double(count) * 6 + t / 420, index = place.floorInt, part = place - place.rounded(.down)
-            let from = colors.cycled(-index), to = colors.cycled(-index - 1)
-            let color = RGBA(
-                r: from.r + (to.r - from.r) * part, g: from.g + (to.g - from.g) * part, b: from.b + (to.b - from.b) * part
-            )
-            one(a, b, y: 2 * scale, width: 7 * scale, color, 0.25)
-            one(a, b, y: 0, width: 2.6 * scale, color, 1)
+    /// All the colours of the app flow along the outline and on along the edge of the screen.
+    mutating func rainbow(_ t: Double, _ near: Double) {
+        let colors = [Palette.blue, Palette.teal, Palette.green, Palette.yellow, Palette.claude, Palette.red]
+        // Whole pixels, so that nothing shows between two pieces.
+        let step = max(12 * scale, (near / 18).rounded(.up) / 2), count = Int((near / step).rounded(.up))
+        // The middle of the glow. It has to fit into the inner corner at the edge of the screen.
+        let under = min(5.5 * scale, geometry.fillet)
+        for i in -count..<count {
+            let a = Double(i) * step, b = a + step, s = abs(a + step / 2)
+            let place = a / (62 * scale) - t / 420, part = place - place.rounded(.down)
+            let color = colors.cycled(place.floorInt).mixed(with: colors.cycled(place.floorInt + 1), part)
+            let alpha = s <= contour ? 1 : max(0, 1 - (s - contour) / (near - contour))
+            let from = max(-near, a), to = min(near, b)
+            band(from, to, y: under, width: 7 * scale, color, 0.25 * alpha)
+            band(from, to, y: 1.3 * scale, width: 2.6 * scale, color, alpha)
         }
     }
 
-    /// A crab on each side takes a few steps away and comes back.
-    mutating func crabs(_ t: Double) {
-        let size = 13 * scale, way = 0.5 - 0.5 * cos(t / 900)
-        crab(contour + 14 * scale + way * 30 * scale, size, Palette.claude, step: (t / 130).floorInt)
+    /// A piece of a coloured line. Its ends are cut square to the path, or gaps would show between the pieces in the
+    /// round corners.
+    private mutating func band(_ a: Double, _ b: Double, y: Double, width: Double, _ color: RGBA, _ alpha: Double) {
+        let inner = Array(stride(from: a + 0.2, to: b - 0.2, by: 2)) + [b - 0.2]
+        thread(([a] + inner + [b]).map { (s: $0, y: y) }, width: width, color, alpha)
+    }
+
+    /// Three thin threads wind round each other under the notch and along the edge of the screen.
+    mutating func silk(_ t: Double, _ near: Double) {
+        // Round the notch the light is even, so there it takes pieces only while it spreads.
+        let around = spread == nil ? 2 : 12, along = near > contour ? 16 : 0
+        func cut(_ from: Double, _ to: Double, _ count: Int) -> [(from: Double, to: Double)] {
+            let step = (to - from) / Double(max(1, count))
+            return (0..<count).map { (from: from + Double($0) * step, to: from + Double($0 + 1) * step) }
+        }
+        let cuts = cut(-near, -contour, along) + cut(-contour, contour, around) + cut(contour, near, along)
+        for (index, color) in [Palette.white, Palette.teal, Palette.blue].enumerated() {
+            let phase = Double(index) * 2.1, pace = 520 + Double(index) * 130
+            func offset(_ s: Double) -> Double {
+                let wave = sin(s / (30 * scale) - t / pace + phase) * sin(s / (71 * scale) + t / 1900 + phase)
+                // The inner corner at the edge of the screen has no room for them.
+                let room = 1 - 0.85 * exp(-pow((abs(s) - contour + 5) / (16 * scale), 2))
+                return (2 + (6 + 5.5 * wave) * room) * scale
+            }
+            for cut in cuts {
+                let middle = abs(cut.from + cut.to) / 2, bend = (middle <= contour ? 3.5 : 7) * scale
+                let knots = max(3, Int(((cut.to - cut.from) / bend).rounded(.up)))
+                let alpha = middle <= contour ? 1 : max(0, 1 - (middle - contour) / (near - contour))
+                let line = (0...knots).map { cut.from + (cut.to - cut.from) * Double($0) / Double(knots) }.map { (s: $0, y: offset($0)) }
+                thread(line, width: 1.3 * scale, color, alpha * (index == 0 ? 0.9 : 0.65))
+            }
+        }
     }
 }

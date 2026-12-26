@@ -11,7 +11,7 @@ struct LaunchOptions: Equatable {
         case run
         case demo
         case snapshot(path: String)
-        case bench(isAboutWork: Bool)
+        case bench(BenchCommand.Subject)
         /// The rest with the real services, in a home of its own only.
         case benchLive
     }
@@ -42,7 +42,8 @@ struct LaunchOptions: Equatable {
     var event: Int?
     /// For a picture: a flash in it.
     var burst: BurstEffect?
-    var isHovering = false
+    /// How much of the answer to the pointer is there. Nil without a pointer.
+    var hovering: Double?
 
     // Pictures only.
     var screenWidth = 1440.0
@@ -58,7 +59,7 @@ struct LaunchOptions: Equatable {
     var tick = 1
 
     static let usage = """
-    Ithildin [--demo | --snapshot <file.png> | --bench | --bench-work | --bench-live]
+    Ithildin [--demo | --snapshot <file.png> | --bench | --bench-work | --bench-hover | --bench-live]
       --state <id,id>       states, the newest first: \(StateID.allCases.map(\.rawValue).joined(separator: " "))
       --mix <n>             several things at once, 1…\(DemoMix.all.count)
       --mode shut|card|full
@@ -74,7 +75,7 @@ struct LaunchOptions: Equatable {
       --reader summary|transcript, --recording <id>, --no-sound
       --no-hooks, --old-programs, --failed-recordings, --no-services
       --zoom 1|1.4
-      --work, --hover, --burst <effect>, --reach c|n|e, --hovering
+      --work, --hover, --burst <effect>, --reach c|n|e, --hovering [<part that has come, 0…1>]
     Pictures:
       --screen <width> --height <points> --notch <width>x<height> --scale <n>
       --backdrop color|dark|light|black|none|<hex>|<picture>
@@ -116,8 +117,9 @@ struct LaunchOptions: Equatable {
     private mutating func readCommand(_ name: String, _ reader: inout ArgumentReader) throws -> Bool {
         switch name {
         case "--demo": command = .demo
-        case "--bench": command = .bench(isAboutWork: false)
-        case "--bench-work": command = .bench(isAboutWork: true)
+        case "--bench": command = .bench(.usual)
+        case "--bench-work": command = .bench(.work)
+        case "--bench-hover": command = .bench(.hover)
         case "--bench-live": command = .benchLive
         case "--snapshot": command = .snapshot(path: try reader.value(name))
         default: return false
@@ -155,7 +157,7 @@ struct LaunchOptions: Equatable {
             let effect: BurstEffect = try reader.choice(name)
             (burst, settings.burst) = (effect, effect)
         case "--reach": settings.reach = try reader.choice(name)
-        case "--hovering": isHovering = true
+        case "--hovering": hovering = try reader.share(name) ?? 1
         case "--country": scene.country = try reader.value(name).uppercased()
         default: return false
         }
@@ -197,7 +199,7 @@ struct LaunchOptions: Equatable {
 
     /// What the app begins with. A demo keeps to itself unless it has a home of its own.
     static func startingSettings(_ arguments: [String], home: HomeFolder, store: SettingsStore) -> Settings {
-        let isMadeUp = !Set(arguments).isDisjoint(with: ["--demo", "--snapshot", "--bench", "--bench-work"])
+        let isMadeUp = !Set(arguments).isDisjoint(with: ["--demo", "--snapshot", "--bench", "--bench-work", "--bench-hover"])
         if isMadeUp && !home.isOverridden { return DemoWorld.settings }
         return store.load() ?? (isMadeUp ? DemoWorld.settings : Settings())
     }
@@ -263,6 +265,12 @@ private struct ArgumentReader {
             throw LaunchOptions.Problem(message: "\(name): \(text) will not do")
         }
         return number
+    }
+
+    /// From 0 to 1, nil when no number follows.
+    mutating func share(_ name: String) throws -> Double? {
+        if rest.first.flatMap(Double.init) == nil { return nil }
+        return try number(name, orZero: true, upTo: 1)
     }
 
     mutating func choice<T: RawRepresentable & CaseIterable>(_ name: String) throws -> T where T.RawValue == String {

@@ -5,18 +5,21 @@ import NotchCore
 /// Measures the cost of the light on the real screen. The limits are those the project has promised.
 @MainActor
 enum BenchCommand {
+    enum Subject { case usual, work, hover }
+
     private struct Case {
         var name: String
         var states: [StateID]
         var mode = NotchMode.shut
         var work = WorkEffect.spark
         var burst: BurstEffect?
+        var hover: HoverEffect?
         var seconds = 4.0
         /// Percent of one core. Nil only reports.
         var limit: Double?
 
         /// The glow of a recording and some work effects stand still or are moved by the system, the others need frames.
-        var moves: Bool { burst != nil || states[0].spec.motion == .run && work.isDrawn }
+        var moves: Bool { burst != nil || hover?.isDrawn == true || states[0].spec.motion == .run && work.isDrawn }
     }
 
     /// The states of a usual day and all the bursts.
@@ -36,7 +39,12 @@ enum BenchCommand {
         Case(name: "work \($0.rawValue)", states: [.work], work: $0, limit: 3)
     }
 
-    static func run(_ controller: NotchController, world: DemoWorld, settings: SettingsWindowController, isAboutWork: Bool) async -> Bool {
+    /// The pointer resting on the notch.
+    private static let hover = HoverEffect.allCases.map {
+        Case(name: "hover \($0.rawValue)", states: [.idle], hover: $0, limit: 20)
+    }
+
+    static func run(_ controller: NotchController, world: DemoWorld, settings: SettingsWindowController, subject: Subject) async -> Bool {
         #if DEBUG
         print("This is a debug build, its numbers mean nothing. Use: swift build -c release")
         return false
@@ -53,13 +61,15 @@ enum BenchCommand {
         print("takes than at rest, noisy, everything else on the screen is in it too.")
         print("case                 cpu %  ticks missed   film missed  server")
         var isGood = true, burstFrames = 0, burstMissed = 0
-        for item in isAboutWork ? work : usual {
+        for item in subject == .work ? work : subject == .hover ? hover : usual {
             // From the same place every time. The end of the last case is not a part of this one.
             controller.set([.idle], mode: .shut)
             try? await Task.sleep(for: .milliseconds(800))
             controller.settings.work = item.work
+            if let hover = item.hover { controller.settings.hover = hover }
             world.set(item.states)
             controller.set(item.states, mode: item.mode)
+            controller.send(.showHint(item.hover != nil))
             // Opening and making the pictures are not what is measured.
             try? await Task.sleep(for: .milliseconds(900))
             controller.clock?.resetCounters()
@@ -75,8 +85,9 @@ enum BenchCommand {
             var problems: [String] = []
             if let limit = item.limit, share > limit { problems.append("more than \(limit) %") }
             if max(lost, filmLost) >= (item.burst == nil ? 2 : 10) { problems.append("misses frames") }
-            if item.states == [.idle] ? ticks + film > 0 : item.moves && ticks + film == 0 {
-                problems.append(item.states == [.idle] ? "moves at rest" : "does not move")
+            let isStill = item.states == [.idle] && !item.moves
+            if isStill ? ticks + film > 0 : item.moves && ticks + film == 0 {
+                problems.append(isStill ? "moves at rest" : "does not move")
             }
             if item.burst != nil {
                 burstFrames += ticks
@@ -94,7 +105,7 @@ enum BenchCommand {
             print(String(format: "all bursts together: %d frames, %.1f%% missed  %@", burstFrames, lost, lost < 2 ? "ok" : "misses frames"))
             isGood = isGood && lost < 2
         }
-        if !isAboutWork { isGood = await measure(settings, controller) && isGood }
+        if subject == .usual { isGood = await measure(settings, controller) && isGood }
         return isGood
         #endif
     }

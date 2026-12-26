@@ -4,6 +4,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Changed
+
+- The answer to the pointer comes and goes softly: the light spreads from the middle of the notch and flows back.
+- The rainbow goes on along the edge of the screen.
+- Silk, three threads winding round each other, instead of the crabs on hover.
+
 ## [0.1.2]
 
 ### Added

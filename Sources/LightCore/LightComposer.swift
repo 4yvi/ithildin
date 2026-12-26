@@ -11,18 +11,26 @@ public struct Contour: Equatable, Sendable {
     /// Dies away towards the end, or goes on to the edge of the screen.
     public var fades: Bool
     public var thickness, glow: Double
+    /// How much of it is there while it spreads from the middle.
+    public var spread = 1.0
 
     private static let glowPasses: [(width: Double, alpha: Double)] =
         [(24, 0.02), (19, 0.025), (15, 0.03), (11, 0.04), (8, 0.05), (5, 0.09), (3, 0.14)]
 
     /// The glow, then the shape of the notch over it, then the line.
     public func primitives(level: Double = 1) -> [Primitive] {
-        var pen = Pen(geometry)
+        var pen = pen
         for pass in Self.glowPasses { stroke(&pen, width: pass.width, alpha: pass.alpha * level * glow) }
         let under = pen.list
-        pen = Pen(geometry)
+        pen = self.pen
         stroke(&pen, width: thickness, alpha: level)
         return under + [.island(geometry)] + pen.list
+    }
+
+    private var pen: Pen {
+        var pen = Pen(geometry)
+        pen.spread = Pen.Spread(spread, end: end)
+        return pen
     }
 
     private func stroke(_ pen: inout Pen, width: Double, alpha: Double) {
@@ -111,40 +119,47 @@ public enum LightComposer {
         if calm { bursts.removeAll() }
         bursts.prune(nowMs: nowMs, speed: settings.speed)
         let active = bursts.bursts.filter { nowMs >= $0.startMs }
-        let hovering = scene.isHovering && !scene.isOpen
+        let hover = scene.hover
         let motion = scene.isHidden ? .idle : scene.motion
         let isRunning = motion == .run && active.isEmpty
 
         var frame = LightFrame(geometry: geometry)
-        frame.shades = shades(active, settings, isLit: motion != .idle || scene.isHovering, nowMs: nowMs)
+        frame.shades = shades(active, settings, lit: max(hover, motion == .idle ? 0 : scene.seen), nowMs: nowMs)
         frame.level = level(scene, settings, motion: motion, isRunning: isRunning, active: active, nowMs: nowMs)
-
-        frame.isLevelChanging = active.contains { nowMs - $0.startMs < 600 }
+        let isHot = active.contains { nowMs - $0.startMs < 600 }
+        frame.isLevelChanging = isHot || [hover, scene.outline].contains { $0 > 0 && $0 < 1 }
 
         let limit = settings.reach.limit(in: geometry)
-        let glow = settings.glow * (hovering && settings.hover == .glow ? 2.6 : 1)
+        let glow = settings.glow * hoverGlow(scene, settings)
         if frame.level.curve != .steady(0) || frame.level.floor > 0 {
-            let near = settings.reach == .notch
-                ? geometry.contour
-                : geometry.contour + min(320, (geometry.length - geometry.contour) * 0.6)
+            let near = settings.reach == .notch ? geometry.contour : geometry.near
             frame.contour = Contour(
                 geometry: geometry, colors: scene.colors, end: isRunning ? limit : near,
                 fades: !(isRunning && limit == geometry.length), thickness: settings.thickness, glow: glow
             )
+            if !isHot && !calm { frame.contour?.spread = motion == .idle ? scene.outline : scene.seen }
         }
 
         var pen = Pen(geometry)
-        if isRunning { drawWork(scene, settings, into: &pen, nowMs: nowMs) }
-        if hovering && !calm {
-            settings.hover.draw(into: &pen, ms: nowMs, pointer: scene.pointer, seed: hoverSeed)
+        if isRunning {
+            pen.spread = Pen.Spread(scene.seen, end: limit)
+            drawWork(scene, settings, into: &pen, nowMs: nowMs)
         }
+        if hover > 0 && !calm {
+            let end = settings.reach == .notch ? geometry.contour : geometry.near
+            pen.spread = Pen.Spread(hover, end: end)
+            settings.hover.draw(
+                into: &pen, ms: max(0, nowMs - scene.hoverSinceMs), pointer: scene.pointer, seed: hoverSeed, end: end
+            )
+        }
+        pen.spread = nil
         for burst in active {
             burst.effect.draw(
                 into: &pen, ms: burst.effect.visibleMs((nowMs - burst.startMs) * settings.speed), colors: burst.colors, seed: burst.seed
             )
         }
         frame.moving = pen.list
-        let isWorking = !calm && isRunning && settings.work.isDrawn, isAnswering = !calm && hovering && settings.hover.isDrawn
+        let isWorking = !calm && isRunning && settings.work.isDrawn, isAnswering = !calm && hover > 0 && settings.hover.isDrawn
         frame.needsNextFrame = !bursts.isEmpty || isWorking || isAnswering
         frame.isLoop = bursts.isEmpty && isWorking && !isAnswering
         return frame
@@ -158,20 +173,23 @@ public enum LightComposer {
     }
 
     private static func drawWork(_ scene: LightScene, _ settings: LightSettings, into pen: inout Pen, nowMs: Double) {
-        let hoverGlow = scene.isHovering && !scene.isOpen && settings.hover == .glow ? 2.6 : 1
         let context = WorkContext(
-            limit: settings.reach.limit(in: pen.geometry), thickness: settings.thickness, glow: settings.glow * hoverGlow,
+            limit: settings.reach.limit(in: pen.geometry), thickness: settings.thickness, glow: settings.glow * hoverGlow(scene, settings),
             progress: scene.progress
         )
         let ms = settings.reduceMotion ? 900 : nowMs * settings.speed
         settings.work.draw(into: &pen, ms: ms, colors: scene.colors, context: context)
     }
 
+    private static func hoverGlow(_ scene: LightScene, _ settings: LightSettings) -> Double {
+        settings.hover == .glow ? 1 + 1.6 * scene.hover : 1
+    }
+
     private static func shades(
-        _ active: [Burst], _ settings: LightSettings, isLit: Bool, nowMs: Double
+        _ active: [Burst], _ settings: LightSettings, lit: Double, nowMs: Double
     ) -> [Primitive] {
         if !settings.hasShade { return [] }
-        if active.isEmpty { return isLit ? [.shade(height: 16, topAlpha: 0.6, alpha: 1)] : [] }
+        if active.isEmpty { return lit > 0 ? [.shade(height: 16, topAlpha: 0.6, alpha: lit)] : [] }
         let rise = active.map { (nowMs - $0.startMs) / 150 }.max() ?? 0
         let fall = active.map { ($0.effect.durationMs - (nowMs - $0.startMs) * settings.speed) / 400 }.max() ?? 0
         // The veil comes with the first burst and leaves with the last.
@@ -182,10 +200,8 @@ public enum LightComposer {
         _ scene: LightScene, _ settings: LightSettings, motion: Motion, isRunning: Bool, active: [Burst], nowMs: Double
     ) -> Level {
         var floor = active.map { 1 - (nowMs - $0.startMs) / 600 }.reduce(0, max)
-        if scene.isHovering && !scene.isOpen {
-            floor = max(floor, settings.hover.dimsOutline ? 0.45 : 0.9)
-        }
-        if scene.isOpen && motion == .idle { floor = max(floor, 0.45) }
+        floor = max(floor, scene.hover * (settings.hover.dimsOutline ? 0.45 : 0.9))
+        if motion == .idle { floor = max(floor, 0.45 * scene.outline) }
         if settings.reduceMotion { return Level(.steady(max(motion == .idle ? 0 : 0.8, floor))) }
         let curve: Level.Curve = switch motion {
         case .run where isRunning && settings.work == .breath: .workBreath(speed: settings.speed)

@@ -6,9 +6,27 @@ public struct LightScene: Equatable, Sendable {
     /// The height of the notch at rest.
     public var barHeight: Double
     public var isOpen = false
-    public var isHovering = false
-    /// Nothing but bursts, over a full-screen app.
-    public var isHidden = false
+    /// How much of the answer to the pointer is there, from 0 to 1.
+    public var hover = 0.0
+    /// When it has begun.
+    public var hoverSinceMs = 0.0
+    public var isHovering: Bool {
+        get { hover > 0 }
+        set { hover = newValue ? 1 : 0 }
+    }
+    /// How much of the outline of a notch without news is there: it comes with the pointer and with the panel.
+    public var outline: Double {
+        get { givenOutline ?? max(hover, isOpen ? 1 : 0) }
+        set { givenOutline = newValue }
+    }
+    private var givenOutline: Double?
+    /// How much of the light of a state is there. Over a full-screen app it goes, and comes back with the pointer.
+    public var seen = 1.0
+    /// Nothing but bursts and the answer to the pointer.
+    public var isHidden: Bool {
+        get { seen <= 0 }
+        set { seen = newValue ? 0 : 1 }
+    }
     /// From -1 to 1 along the notch.
     public var pointer = 0.0
     public var progress = 0.5

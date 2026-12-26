@@ -55,6 +55,8 @@ final class NotchController {
     private var queue = BurstQueue()
     private var pointer = 0.0
     private let hoverSeed = BurstQueue.randomSeed()
+    /// The answer to the pointer, the outline of a notch without news, the light of a state.
+    private var hover = HoverFade(), outline = HoverFade(), seen = HoverFade()
     private var timers: [NotchTimer: Task<Void, Never>] = [:]
     private var clockwork: Timer?
     private var settle: Task<Void, Never>?
@@ -430,6 +432,18 @@ final class NotchController {
 
     // MARK: - Light
 
+    /// What comes and goes softly. True while something is on its way.
+    private func fade(_ scene: inout LightScene, nowMs: Double) -> Bool {
+        // An open panel does not answer to the pointer.
+        let isAnswering = presentation.isHovering && !scene.isOpen
+        hover.move(to: isAnswering, nowMs: nowMs, isStill: reduceMotion)
+        outline.move(to: isAnswering || scene.isOpen, nowMs: nowMs, isStill: reduceMotion)
+        seen.move(to: !isHidden, nowMs: nowMs, isStill: reduceMotion)
+        (scene.hover, scene.hoverSinceMs) = (hover.value(nowMs: nowMs), hover.sinceMs)
+        (scene.outline, scene.seen) = (outline.value(nowMs: nowMs), seen.value(nowMs: nowMs))
+        return [hover, outline, seen].contains { $0.isRunning(nowMs: nowMs) }
+    }
+
     private func tick(nowMs: Double) {
         guard let stage else { return }
         let light = light, size = stage.animator.size(nowMs: nowMs), main = visibleInBar.first ?? machine.main, metrics = stage.metrics
@@ -437,12 +451,14 @@ final class NotchController {
             screenWidth: metrics.screenWidth, islandWidth: size.width, islandHeight: size.height, barHeight: metrics.barHeight
         )
         scene.isOpen = presentation.mode != .shut
-        scene.isHovering = presentation.isHovering
-        scene.isHidden = isHidden
+        let isFading = fade(&scene, nowMs: nowMs)
         scene.pointer = pointer
         scene.motion = main.spec.motion
         scene.progress = content(main).progress ?? 0.5
-        scene.colors = main == .idle && scene.isHovering ? [Palette.white] : colors(of: main)
+        scene.colors = colors(of: main)
+        if main == .idle && scene.isHovering {
+            scene.colors = scene.colors.map { $0.mixed(with: Palette.white, scene.hover / max(scene.hover, scene.outline)) }
+        }
 
         if tracker.isAsleep {
             stage.lightWindow.light.film.stop()
@@ -454,7 +470,7 @@ final class NotchController {
             queue.fire(count: 1, effect: settings.burst(for: .cal), colors: colors(of: .last), nowMs: nowMs)
         }
         let frame = LightComposer.frame(scene, light, bursts: &queue, nowMs: nowMs, hoverSeed: hoverSeed)
-        let target = stage.animator.target, isMoving = stage.animator.isRunning(nowMs: nowMs) || isAlarm
+        let target = stage.animator.target, isMoving = stage.animator.isRunning(nowMs: nowMs) || isFading || isAlarm
         let film = stage.lightWindow.light.film
         if frame.isLoop && !isMoving {
             film.play(LightFilm.Take(scene: scene, settings: light))

@@ -119,7 +119,7 @@ Settings are one JSON value under `settings.v1` in the defaults of the app. Read
 - `--demo` runs the app with an invented day, `--state`, `--mix`, `--mode` and others choose the moment. An unknown option prints the full list.
 - `--snapshot <file.png>` paints the same into a file with the code that paints the screen, without any permission.
 - `scripts/snapshots.sh` makes the whole set: 17 states, 22 combinations, 8 calendars, 8 pages of settings and 5 of the window with the texts in both languages, 242 pictures in `dist/snapshots`, about 260 MB. `SCALE=1` makes it smaller. `--readme` renews `docs/screenshots`.
-- `--bench` and `--bench-work` measure processor time and late frames on the real screen; use a release build.
+- `--bench`, `--bench-work` and `--bench-hover` measure processor time and late frames on the real screen; use a release build.
 
 ## Release
 

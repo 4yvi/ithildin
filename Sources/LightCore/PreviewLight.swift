@@ -32,16 +32,22 @@ public enum PreviewLight {
         return pen.list
     }
 
+    /// The pointer comes, stays and leaves, every 4 seconds.
     public static func hover(_ effect: HoverEffect, width: Double, seed: [Double], nowMs: Double) -> [Primitive] {
         var pen = pen(width, magnification: magnification(effect, nowMs: nowMs))
-        let level = effect == .glow ? 0.4 + 0.6 * abs(sin(nowMs / 600)) : 0.6
+        let ms = nowMs.mod(4000)
+        var fade = HoverFade()
+        fade.move(to: true, nowMs: 0)
+        if ms > 3300 { fade.move(to: false, nowMs: 3300) }
+        let hover = effect.magnification > 1 ? 1 : fade.value(nowMs: ms), level = 0.25 + (effect.dimsOutline ? 0.2 : 0.45) * hover
+        pen.bar(0, pen.contour, y: 0, width: 1, Palette.white, level)
+        pen.spread = Pen.Spread(hover, end: pen.geometry.near, tip: 24)
         if effect == .glow {
             for (width, alpha) in [(14.0, 0.08), (9, 0.12), (5, 0.2)] {
-                pen.bar(0, pen.contour, y: 0, width: width, Palette.white, alpha * level)
+                pen.bar(0, pen.contour, y: 0, width: width, Palette.white, alpha * hover)
             }
         }
-        pen.bar(0, pen.contour, y: 0, width: 1, Palette.white, level)
-        effect.draw(into: &pen, ms: nowMs, pointer: sin(nowMs / 900), seed: seed)
+        if hover > 0 { effect.draw(into: &pen, ms: ms, pointer: sin(nowMs / 900), seed: seed) }
         return pen.list
     }
 

@@ -67,9 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = MainMenu.make(model.settings.language, settings: settings)
 
         switch options.command {
-        case .bench(let isAboutWork):
+        case .bench(let subject):
             Task {
-                let isGood = await BenchCommand.run(controller, world: world, settings: settings, isAboutWork: isAboutWork)
+                let isGood = await BenchCommand.run(controller, world: world, settings: settings, subject: subject)
                 exit(isGood ? 0 : 1)
             }
         case .benchLive:

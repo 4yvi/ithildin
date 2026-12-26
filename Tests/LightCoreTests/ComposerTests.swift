@@ -64,8 +64,38 @@ private func frame(
     #expect(followed.needsNextFrame && !followed.isLoop && !followed.moving.isEmpty)
     settings.hover = .glow
     #expect(frame(scene(.calm) { $0.isHovering = true }, settings).contour?.glow == 2.6)
-    // An open panel does not answer to the pointer.
-    #expect(frame(scene(.calm) { $0.isHovering = true; $0.isOpen = true }, settings).contour?.glow == 1)
+}
+
+/// The light comes softly, flows from the middle outwards, and turns back from where it is.
+@Test func theAnswerToThePointerIsSoft() throws {
+    var fade = HoverFade()
+    fade.move(to: true, nowMs: 1000)
+    let steps = stride(from: 1000.0, through: 1500, by: 1000 / 60).map { fade.value(nowMs: $0) }
+    #expect(steps.first == 0 && steps.last == 1 && zip(steps, steps.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < 0.06 })
+    let turning = fade.value(nowMs: 1200)
+    fade.move(to: false, nowMs: 1200)
+    #expect(abs(fade.value(nowMs: 1200) - turning) < 1e-9 && fade.isRunning(nowMs: 1300))
+    #expect(fade.value(nowMs: 1600) == 0 && !fade.isRunning(nowMs: 1600))
+
+    for effect in HoverEffect.allCases {
+        var settings = LightSettings()
+        settings.hover = effect
+        func light(_ hover: Double) -> Double {
+            let list = frame(scene(.idle) { $0.hover = hover }, settings).flattened(ms: 0)
+            return list.reduce(0) { sum, item in if case .stroke(_, let width, _, let alpha) = item { sum + width * alpha } else { sum } }
+        }
+        #expect(light(0) == 0 && light(0.02) < 0.05 * light(1), "\(effect)")
+        #expect(frame(scene(.idle) { $0.hover = 0.5 }, settings).isLevelChanging)
+    }
+}
+
+/// Work goes on under a full-screen app: its light comes with the pointer. An open panel keeps the outline it has got.
+@Test func theLightOfAStateIsSoftToo() {
+    let half = frame(scene(.run) { $0.seen = 0.5 })
+    #expect(half.contour?.spread == 0.5 && !half.moving.isEmpty)
+    #expect(frame(scene(.run)).contour?.spread == 1 && frame(scene(.run) { $0.seen = 0 }).contour == nil)
+    let opening = frame(scene(.idle) { ($0.isOpen, $0.hover, $0.outline) = (true, 0.2, 0.6) })
+    #expect(opening.contour?.spread == 0.6 && abs(opening.level.value(ms: 0) - 0.27) < 1e-9)
 }
 
 @Test func openPanelHasAQuietContour() {

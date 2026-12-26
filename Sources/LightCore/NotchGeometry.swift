@@ -26,6 +26,9 @@ public struct NotchGeometry: Hashable, Sendable {
         length = contour + max(0, screenWidth / 2 - width / 2 - fillet)
     }
 
+    /// Where a light that dies away along the edge of the screen ends.
+    public var near: Double { contour + min(320, (length - contour) * 0.6) }
+
     public func point(at s: Double, offset y: Double) -> (x: Double, y: Double) {
         var d = s
         if d <= bottom { return (d, height + y) }

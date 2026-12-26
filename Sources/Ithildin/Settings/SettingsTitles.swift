@@ -45,7 +45,7 @@ extension HoverEffect {
         case .meet: .hoverMeet
         case .dashes: .hoverDashes
         case .rainbow: .hoverRainbow
-        case .crabs: .hoverCrabs
+        case .silk: .hoverSilk
         }
         return phrase(lang)
     }

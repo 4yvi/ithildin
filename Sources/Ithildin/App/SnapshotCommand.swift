@@ -32,7 +32,7 @@ enum SnapshotCommand {
         bar.show(Ordering.bar(visible, content: builder.content), isPlaying: false)
         bar.freeze(tick: options.tick)
 
-        let hovering = options.isHovering && !isOpen
+        let hover = isOpen ? 0 : options.hovering ?? 0
         let width = SizeRules.openWidth(
             mode: mode, sideWidth: bar.sideWidth, cameraWidth: metrics.cameraWidth, screenWidth: metrics.screenWidth
         )
@@ -40,7 +40,7 @@ enum SnapshotCommand {
         let highest = options.height.map { $0 / zoom } ?? (PixelSize.limit / metrics.pictureScale).rounded(.down) - 17, limit = max(0, highest - metrics.barHeight - 40)
         let panelHeight = isOpen ? panel.height(mode: mode, width: width, limit: limit) : 0
         let size = SizeRules.island(
-            mode: mode, magnification: hovering ? options.settings.hover.magnification : 1, sideWidth: bar.sideWidth,
+            mode: mode, magnification: 1 + (options.settings.hover.magnification - 1) * hover, sideWidth: bar.sideWidth,
             cameraWidth: metrics.cameraWidth, barHeight: metrics.barHeight, screenWidth: metrics.screenWidth, panelHeight: panelHeight
         )
 
@@ -48,11 +48,11 @@ enum SnapshotCommand {
             screenWidth: metrics.screenWidth, islandWidth: size.width, islandHeight: size.height, barHeight: metrics.barHeight
         )
         scene.isOpen = isOpen
-        scene.isHovering = hovering
+        scene.hover = hover
         scene.motion = main.spec.motion
         scene.progress = builder.content(of: main).progress ?? 0.5
         let colors = builder.content(of: main).lightColors ?? [main.spec.color]
-        scene.colors = main == .idle && hovering ? [Palette.white] : colors
+        scene.colors = main == .idle && hover > 0 ? [Palette.white] : colors
         // The same picture every time.
         let seed = (0..<120).map { (Double($0) * 0.618034).truncatingRemainder(dividingBy: 1) }
         var queue = BurstQueue()

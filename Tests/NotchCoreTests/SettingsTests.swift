@@ -42,6 +42,8 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     synced.reset()
     #expect(synced.enabledParts.contains(.mirror) && !Settings().enabledParts.contains(.mirror))
     #expect(try decode("[1, 2]") == Settings())
+    // The crabs on hover are gone.
+    #expect(try decode(#"{"hint": "crabs"}"#) == Settings())
     let mixed = try decode(#"{"lang": "xx", "th": 7, "warn": "soon", "glow": 900, "speed": 60, "fx_cal": "none", "cal": "road", "new": 1}"#)
     var expected = Settings()
     expected.speed = 60
