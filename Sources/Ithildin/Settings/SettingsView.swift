@@ -73,10 +73,20 @@ private struct HeaderBar: View {
 
     private func light(_ color: UInt32, _ sign: String, _ name: Phrase, _ action: @escaping () -> Void) -> some View {
         Press(name: name(lang), radius: 6, action: action) {
-            Circle().fill(Color(hex: color)).frame(width: 12, height: 12).overlay {
+            LightDisc(color: Color(hex: color)).overlay {
                 if isHovering { Image(systemName: sign).font(.system(size: 7, weight: .heavy)).foregroundStyle(.black.opacity(0.55)) }
             }
         }
+    }
+}
+
+/// Darker while it is pressed, like the buttons of the system.
+private struct LightDisc: View {
+    var color: Color
+    @Environment(\.touch) private var touch
+
+    var body: some View {
+        Circle().fill(color).overlay { if touch == .down { Circle().fill(.black.opacity(0.28)) } }.frame(width: 12, height: 12)
     }
 }
 

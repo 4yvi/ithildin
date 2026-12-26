@@ -36,7 +36,7 @@ Each core module depends only on `IthildinKit`, except `NotchCore`, which also u
 - `IslandWindow` holds the bar and the panel. It takes the keyboard only when the panel was opened by a click, so hovering never takes the focus away.
 
 - `GlassWindow` is the base of the settings (`SettingsWindow`) and of the window with the texts of a recording (`ReaderWindow`). Both may be open together. It fills the screen on a double click on its header and remembers the frame it came from.
-- `DockPresence` counts these windows. The app is in the Dock and in Cmd+Tab from the first one to the last, also while one is minimised; then the keyboard goes back to the program that had it. The demo, the pictures and the measurements never get there.
+- `DockPresence` counts these windows. The app is in the Dock and in Cmd+Tab from the first one to the last, also while one is minimised; then the keyboard goes back to the program that had it, or to the next one if that has quit. The window about the app counts too. The demo, the pictures and the measurements never get there.
 
 `ScreenTracker` finds the screen with a notch. Without one there are no windows.
 

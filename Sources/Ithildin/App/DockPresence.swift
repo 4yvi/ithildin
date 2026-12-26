@@ -6,39 +6,86 @@ import AppKit
 final class DockPresence {
     private let setPolicy: (NSApplication.ActivationPolicy) -> Void
     /// The last used one at the end.
-    private var windows: [GlassWindow] = []
+    private var windows: [NSWindow] = []
     /// The program that gets the keyboard back.
     private var previous: NSRunningApplication?
-    private var watch: (any NSObjectProtocol)?
+    private var watch, aboutWatch: (any NSObjectProtocol)?
 
     init(setPolicy: @escaping (NSApplication.ActivationPolicy) -> Void = { NSApp.setActivationPolicy($0) }) { self.setPolicy = setPolicy }
 
-    var lastWindow: GlassWindow? { windows.last }
+    var lastWindow: NSWindow? { windows.last }
 
-    /// Before the window comes to the front: only a program of the Dock may have the menu bar.
-    func opened(_ window: GlassWindow) {
-        if windows.isEmpty {
+    /// Before the window comes to the front: only a program of the Dock may have the menu bar. True for the first window:
+    /// the system needs a turn of the run loop to give the place, and whoever becomes active before that may be left with
+    /// the menu of another program.
+    @discardableResult
+    func opened(_ window: NSWindow) -> Bool {
+        let isFirst = windows.isEmpty
+        if isFirst {
             setPolicy(.regular)
             watchOthers()
         }
         windows.removeAll { $0 === window }
         windows.append(window)
+        return isFirst
     }
 
-    func used(_ window: GlassWindow) {
+    /// Calls when becoming active brings the menu bar along. A program that is active already, as after a start from the
+    /// Finder, would keep the menu of the one before: it has to stop being active first.
+    func whenReady(for window: NSWindow, _ show: @escaping () -> Void) {
+        let show = { [weak self] in if self?.windows.contains(where: { $0 === window }) == true { show() } }
+        guard NSApp.isActive else { return DispatchQueue.main.async { show() } }
+        NSApp.hide(nil)
+        Task {
+            // A few hundredths of a second. Whatever happens, the window comes.
+            for _ in 0..<30 where NSApp.isActive { try? await Task.sleep(for: .milliseconds(10)) }
+            show()
+        }
+    }
+
+    /// The window of the system about the app, a window like the others.
+    func showAbout() {
+        let before = NSApp.windows.filter(\.isVisible)
+        NSApp.orderFrontStandardAboutPanel(nil)
+        guard let about = NSApp.windows.first(where: { $0.isVisible && !before.contains($0) }) else { return }
+        opened(about)
+        aboutWatch.map(NotificationCenter.default.removeObserver)
+        aboutWatch = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: about, queue: .main) { [weak self, weak about] _ in
+            MainActor.assumeIsolated { about.map { self?.closed($0) } ?? () }
+        }
+    }
+
+    /// False when there is none.
+    func bringLastForward() -> Bool {
+        guard let last = windows.last else { return false }
+        if let window = last as? GlassWindow {
+            window.comeForward()
+        } else {
+            NSApp.activate()
+            last.makeKeyAndOrderFront(nil)
+        }
+        return true
+    }
+
+    func used(_ window: NSWindow) {
         if windows.contains(where: { $0 === window }) { opened(window) }
     }
 
-    func closed(_ window: GlassWindow) {
+    func closed(_ window: NSWindow) {
         guard windows.contains(where: { $0 === window }) else { return }
         windows.removeAll { $0 === window }
         guard windows.isEmpty else { return }
         if let watch { NSWorkspace.shared.notificationCenter.removeObserver(watch) }
         watch = nil
         // First the keyboard, then the place: without windows the system would leave the keyboard with nobody.
-        if NSApp.isActive, let previous, !previous.isTerminated {
-            NSApp.yieldActivation(to: previous)
-            previous.activate(from: .current)
+        if NSApp.isActive {
+            if let previous, !previous.isTerminated {
+                NSApp.yieldActivation(to: previous)
+                previous.activate(from: .current)
+            } else {
+                // The system chooses the next one. The notch cannot be hidden.
+                NSApp.hide(nil)
+            }
         }
         previous = nil
         setPolicy(.accessory)

@@ -7,7 +7,11 @@ class GlassWindow: NSWindow {
     /// Nil for a window that leaves the Dock alone.
     var dock: DockPresence?
     /// Set while it fills the screen: the frame it came from and the size it got.
-    private var filled: (before: CGRect, size: CGSize)?
+    private var filled: (before: CGRect, area: CGRect, size: CGSize)?
+    /// Where it will rest, while it is on its way.
+    private var destination: CGRect?
+    /// The part of its screen between the menu bar and the Dock.
+    lazy var area: () -> CGRect? = { [weak self] in (self?.screen ?? NSScreen.main)?.visibleFrame }
 
     init(size: CGSize, minSize: CGSize) {
         super.init(
@@ -96,11 +100,17 @@ class GlassWindow: NSWindow {
     }
 
     func comeForward() {
-        dock?.opened(self)
+        let isFirst = dock?.opened(self) == true
         listInMenu()
-        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         if isMiniaturized { deminiaturize(nil) }
-        NSApp.activate()
+        guard isFirst, let dock else { return appear(activates: true) }
+        if !NSApp.isActive { appear(activates: false) }
+        dock.whenReady(for: self) { [weak self] in self?.appear(activates: true) }
+    }
+
+    private func appear(activates: Bool) {
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        if activates { NSApp.activate() }
         makeKeyAndOrderFront(nil)
         // Another copy may have called, then the system does not let this one become the active program.
         orderFrontRegardless()
@@ -111,22 +121,26 @@ class GlassWindow: NSWindow {
     /// One that has been moved since is still as large as the screen.
     private var isFilling: Bool { filled?.size == frame.size }
     /// What is worth remembering: never the size of the screen.
-    var restingFrame: CGRect { if isFilling, let filled { filled.before } else { frame } }
+    var restingFrame: CGRect { if let destination { destination } else if isFilling, let filled { filled.before } else { frame } }
 
-    /// Between the menu bar and the Dock, and back to the same place. That of the system takes the size of the screen for
-    /// the usual one as soon as the window is moved.
+    /// Over the whole screen and back, on the screen where the window is now. That of the system takes the size of the
+    /// screen for the usual one as soon as the window is moved.
     override func zoom(_ sender: Any?) {
-        if isFilling, let before = filled?.before {
+        guard let area = area() else { return }
+        let before = restingFrame
+        if isFilling && filled?.area == area {
+            let usual = Self.reachable(before, on: [area])
             filled = nil
-            glide(to: Self.reachable(before, on: NSScreen.screens.map(\.visibleFrame)))
-        } else if let area = (screen ?? NSScreen.main)?.visibleFrame {
-            let before = frame
-            glide(to: area)
-            filled = (before, frame.size)
+            glide(to: usual, rest: usual)
+        } else {
+            glide(to: area, rest: before)
+            filled = (before, area, frame.size)
         }
     }
 
-    private func glide(to frame: CGRect) {
+    private func glide(to frame: CGRect, rest: CGRect) {
+        destination = rest
+        defer { destination = nil }
         setFrame(frame, display: true, animate: isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 

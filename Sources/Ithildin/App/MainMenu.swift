@@ -36,9 +36,10 @@ enum MainMenu {
             return item
         }
         let open = item(.settings, #selector(SettingsWindowController.showFromMenu), ",")
-        open.target = settings
+        let about = item(.about, #selector(SettingsWindowController.showAbout), "")
+        (open.target, about.target) = (settings, settings)
         add("Ithildin", [
-            item(.about, #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), .separator(), open, .separator(),
+            about, .separator(), open, .separator(),
             item(.hideApp, #selector(NSApplication.hide), "h"),
             item(.hideOthers, #selector(NSApplication.hideOtherApplications), "h", [.command, .option]),
             item(.showAll, #selector(NSApplication.unhideAllApplications), ""), .separator(),

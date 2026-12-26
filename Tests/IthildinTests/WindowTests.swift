@@ -60,6 +60,26 @@ import Testing
     #expect(window.frame == usual)
 }
 
+/// Dragged to another screen while it is large, it fills that one, and then gets its usual size there.
+@MainActor
+@Test func theWindowGrowsOnTheScreenWhereItIs() {
+    _ = NSApplication.shared
+    let first = CGRect(x: 0, y: 0, width: 1400, height: 800), usual = CGRect(x: 100, y: 80, width: 860, height: 420)
+    // One of another size, and one just as large.
+    for second in [CGRect(x: 1400, y: 0, width: 1900, height: 1000), CGRect(x: 1400, y: 0, width: 1400, height: 800)] {
+        let window = SettingsWindow(size: SettingsWindowController.size)
+        window.setFrame(usual, display: false)
+        window.area = { first }
+        window.zoom(nil)
+        window.setFrameOrigin(CGPoint(x: 1500, y: 20))
+        window.area = { second }
+        window.zoom(nil)
+        #expect(window.frame == second && window.restingFrame == usual)
+        window.zoom(nil)
+        #expect(second.contains(window.frame) && window.frame.size == usual.size && window.restingFrame == window.frame)
+    }
+}
+
 @MainActor
 @Test func theSizeOfTheScreenIsNotRemembered() throws {
     _ = NSApplication.shared
@@ -72,6 +92,9 @@ import Testing
     window.setFrame(usual, display: false)
     window.zoom(nil)
     #expect(window.frame == area)
+    // As when the app quits.
+    reader.remember()
+    #expect(defaults.string(forKey: "reader.frame").map(NSRectFromString) == usual)
     window.close()
     #expect(reader.window == nil && defaults.string(forKey: "reader.frame").map(NSRectFromString) == usual)
     #expect(reader.makeWindow().frame == usual)

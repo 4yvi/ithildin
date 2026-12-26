@@ -89,7 +89,8 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
         return window
     }
 
-    private func remember() {
+    /// Also when the app quits with the window open.
+    func remember() {
         guard let window else { return }
         let frame = window.restingFrame
         place = frame
@@ -99,6 +100,8 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
     // The files may have changed while the owner was in the Finder. A window that has just opened is reading them already.
     func windowDidBecomeKey(_ notification: Notification) { if !model.isLoading { model.reload() } }
     func windowDidEndLiveResize(_ notification: Notification) { remember() }
+    // Before it is seen it is only being put in its place.
+    func windowDidMove(_ notification: Notification) { if window?.isVisible == true { remember() } }
 
     func windowWillClose(_ notification: Notification) {
         remember()
