@@ -8,6 +8,8 @@ public enum Motion: String, Codable, Sendable {
     case blink
     /// Something has settled.
     case calm
+    /// The outline shines evenly, whatever else lights up around it.
+    case steady
     /// A recording is on.
     case breath
 }

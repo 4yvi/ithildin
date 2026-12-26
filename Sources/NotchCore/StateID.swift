@@ -106,7 +106,7 @@ public struct StateSpec: Equatable, Sendable {
         .done: StateSpec(.claude, 44, .crab, "done", .calm, Palette.green, iconColor: Palette.claude, bursts: 2),
         .err: StateSpec(.claude, 75, .crab, "err", .blink, Palette.red, iconColor: Palette.claude, bursts: 1),
         .soon: StateSpec(.cal, 60, .cal, "", .calm, Palette.blue, bursts: 1),
-        .last: StateSpec(.cal, 88, .cal, "", .blink, Palette.blue, bursts: 1),
+        .last: StateSpec(.cal, 88, .cal, "", .steady, Palette.blue, bursts: 1),
         .offer: StateSpec(
             .meet, 95, .tel, "", .blink, Palette.red,
             bursts: 1, repeats: 5, opensCard: true, cardSeconds: 30, onTimeout: .call

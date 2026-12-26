@@ -38,6 +38,8 @@ private func frame(
 @Test func levelsFollowTheMotion() {
     #expect(frame(scene(.calm)).level.value(ms: 0) == 0.7)
     #expect(frame(scene(.run)).level.value(ms: 0) == 0.36)
+    // The flashes of the last minute do not make it flicker.
+    #expect([0, 300, 900].map { frame(scene(.steady)).level.value(ms: $0) } == [1, 1, 1])
     let blink = frame(scene(.blink)).level
     #expect([0, 260, 520, 780].map { blink.value(ms: $0 + 1) } == [0.3, 1, 1, 0.3])
     let breath = frame(scene(.breath)).level

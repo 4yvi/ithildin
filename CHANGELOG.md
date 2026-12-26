@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Changed
+
+- In the last minute before a meeting the outline shines evenly instead of blinking, only the effect repeats.
+
 ## [0.1.1]
 
 ### Added

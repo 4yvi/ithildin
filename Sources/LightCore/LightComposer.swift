@@ -194,6 +194,7 @@ public enum LightComposer {
         case .breath: .breath
         case .blink: .blink
         case .calm: .steady(0.7)
+        case .steady: .steady(1)
         case .idle: .steady(0)
         }
         if case .steady(let value) = curve { return Level(.steady(max(value, floor))) }

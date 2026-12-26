@@ -19,7 +19,8 @@ private func fixture(_ name: String) throws -> Any {
         #expect(spec.order == golden["order"] as? Int, "\(id)")
         #expect(spec.art.rawValue == golden["art"] as? String, "\(id)")
         if id != .flag { #expect(spec.artMode == golden["artMode"] as? String, "\(id)") }
-        #expect(spec.motion.rawValue == golden["motion"] as? String, "\(id)")
+        // Blinking spoilt the effect that repeats all the last minute.
+        #expect(spec.motion.rawValue == (id == .last ? "steady" : golden["motion"] as? String), "\(id)")
         #expect(spec.color == RGBA(hexString: golden["color"] as? String ?? ""), "\(id)")
         #expect(spec.iconColor == (golden["iconColor"] as? String).flatMap { RGBA(hexString: $0) }, "\(id)")
         #expect(spec.bursts == golden["rays"] as? Int, "\(id)")
