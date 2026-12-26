@@ -94,6 +94,7 @@ final class SpyStore: CalendarStore, @unchecked Sendable {
 func paired() -> NotchCore.Settings {
     var settings = NotchCore.Settings()
     (settings.personalCalendarID, settings.workCalendarID) = ("personal", "work")
+    settings.enabledParts.insert(.mirror)
     return settings
 }
 

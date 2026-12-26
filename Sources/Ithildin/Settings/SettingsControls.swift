@@ -11,7 +11,7 @@ enum Look {
     static let on = Color.white.opacity(0.2), edge = Color.white.opacity(0.16), green = Color(hex: 0x4fae60)
     static let accent = Color(Palette.claude), link = Color(hex: 0x7dbdff)
     static let tint = RGBA(hex: 0x05080a, alpha: 0.62)
-    static let windowRadius = 22.0, sideRadius = 22.0, panelRadius = 20.0, sideWidth = 200.0
+    static let windowRadius = 22.0, sideRadius = 22.0, panelRadius = 20.0, sideWidth = 264.0
     static let rowRadius = 14.0
     /// A thing of this width fits into the page three times.
     static let cardWidth = 146.0, gap = 9.0

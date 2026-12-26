@@ -40,6 +40,7 @@ func newsDoWhatTheMockupDoes(file: String) throws {
         for result in try #require(item["results"] as? [[String: Any]]) {
             func isOn(_ key: String) -> Bool { result[key] as? Bool ?? true }
             var settings = Settings()
+            settings.enabledParts.insert(.mirror)
             settings.quiet = isOn("quiet")
             settings.opensWhenAsked = isOn("askopen")
             settings.lightsUpWhenDone = isOn("donefx")

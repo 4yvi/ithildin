@@ -359,8 +359,8 @@ private final class Neighbour: CountryProviding {
 @Test(arguments: [Lang.en, .ru])
 func titlesFit(lang: Lang) {
     func width(_ text: String) -> Double { (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width }
-    for section in SettingsSection.allCases { #expect(width(section.title(lang)) <= 130, "\(section.title(lang))") }
-    let card = ((790.0 - 272 - 18) / 3).rounded(.down)
+    for section in SettingsSection.allCases { #expect(width(section.title(lang)) <= 180, "\(section.title(lang))") }
+    let card = ((854.0 - 336 - 18) / 3).rounded(.down)
     let titles = BurstEffect.allCases.map { $0.title(lang) } + WorkEffect.allCases.map { $0.title(lang) }
         + HoverEffect.allCases.map { $0.title(lang) } + CalendarStyle.allCases.map { $0.title(lang) } + [Phrase.sameAsAll(lang)]
     for title in titles { #expect(width(title) <= card - 26, "\(title)") }

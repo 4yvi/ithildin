@@ -358,9 +358,9 @@ struct SyncPage: View {
         let lang = model.lang, settings = model.settings, facts = model.facts
         let isOn = settings.enabledParts.contains(.mirror), isAble = facts.hasSync && isOn && facts.syncTakeover == nil
         PageTitle(title: .calendarSync, note: .syncNote, lang: lang)
-        if let takeover = facts.syncTakeover {
+        if isOn, let takeover = facts.syncTakeover {
             VStack(alignment: .leading, spacing: 0) {
-                TakeoverRow(takeover: takeover, lang: lang, isSure: model.isSureOfTakeover) { model.takeOverSync() }.disabled(!isOn)
+                TakeoverRow(takeover: takeover, lang: lang, isSure: model.isSureOfTakeover) { model.takeOverSync() }
                 if model.notice == .askTakeover { NoticeLine(text: model.noticeText) }
             }
             .padding(.bottom, 14)

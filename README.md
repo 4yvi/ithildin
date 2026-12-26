@@ -54,7 +54,7 @@ xattr -dr com.apple.quarantine /Applications/Ithildin.app
 1. Open Ithildin. The first time it shows its settings; later hover over the notch and press **Settings**, or open Ithildin again.
 2. **General**: allow the calendars and, if you want to record, the microphone and call audio. When it is opened from Applications for the first time, Ithildin adds itself to the programs that start at login; switch that off here or in System Settings. From another folder it does not start at login.
 3. **Claude Code**: press **Connect**, see below.
-4. **Calendar Sync**: choose the personal and the work calendar, press **Turn on**, look at what the first sync would do, and confirm. Until then nothing is written.
+4. **Calendar Sync** is off at first. If you want it, switch it on, choose the personal and the work calendar, press **Turn on**, look at what the first sync would do, and confirm. Until then nothing is written.
 5. If you use Meeting Reporter, CalMirror or FlagSentry, read [Moving from the older apps](#moving-from-the-older-apps) first.
 
 ## Claude Code

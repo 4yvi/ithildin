@@ -72,6 +72,8 @@ final class ServiceMemory {
               let kept = defaults.persistentDomain(forName: domain), !kept.isEmpty else { return nil }
         var new = settings
         Migration.calMirror(kept, isRussian: isRussian, into: &new)
+        // Whoever has used CalMirror wants a sync. It still writes nothing before it is taken over.
+        new.enabledParts.insert(.mirror)
         return new
     }
 }

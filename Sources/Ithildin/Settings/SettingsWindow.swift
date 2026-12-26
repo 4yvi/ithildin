@@ -19,7 +19,7 @@ final class SettingsWindow: NSWindow {
         tabbingMode = .disallowed
         collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         // The notes under the titles need this width.
-        minSize = CGSize(width: 790, height: 400)
+        minSize = CGSize(width: 854, height: 400)
         appearance = NSAppearance(named: .darkAqua)
         autorecalculatesKeyViewLoop = true
     }
@@ -61,7 +61,7 @@ private final class GlassBackdrop: NSGlassEffectView {
 /// Opens the window and takes it down again: a closed one keeps no memory and no clock.
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
-    static let size = CGSize(width: 840, height: 590)
+    static let size = CGSize(width: 904, height: 590)
 
     let model: SettingsModel
     let clock = PreviewClock()

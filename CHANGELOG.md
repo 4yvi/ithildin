@@ -7,6 +7,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ### Changed
 
 - In the last minute before a meeting the outline shines evenly instead of blinking, only the effect repeats.
+- Calendar sync is off until you switch it on. Whoever has it on keeps it.
 - The shade under the light is off unless you switch it on.
 
 ## [0.1.1]

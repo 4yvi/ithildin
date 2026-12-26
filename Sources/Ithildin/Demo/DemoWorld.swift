@@ -84,6 +84,7 @@ final class DemoWorld {
     nonisolated static var settings: Settings {
         var settings = Settings()
         (settings.personalCalendarID, settings.workCalendarID) = ("personal", "work")
+        settings.enabledParts.insert(.mirror)
         return settings
     }
 

@@ -39,7 +39,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var hasShade = false
 
     /// The parts that show up in the notch.
-    public var enabledParts = Set(Part.allCases)
+    /// The sync writes to calendars, so nobody gets it unasked.
+    public var enabledParts = Set(Part.allCases).subtracting([.mirror])
 
     // Claude Code
     public var opensWhenAsked = true
@@ -109,7 +110,7 @@ public struct Settings: Codable, Equatable, Sendable {
         (personalCalendarID, workCalendarID, isSyncPaused) = (old.personalCalendarID, old.workCalendarID, old.isSyncPaused)
         (mirrorsPersonalToWork, mirrorsWorkToPersonal) = (old.mirrorsPersonalToWork, old.mirrorsWorkToPersonal)
         (skipsAllDay, skipsFree, excludedWords) = (old.skipsAllDay, old.skipsFree, old.excludedWords)
-        if !old.enabledParts.contains(.mirror) { enabledParts.remove(.mirror) }
+        if old.enabledParts.contains(.mirror) { enabledParts.insert(.mirror) }
         keepsBlockTitle = old.keepsBlockTitle
         if keepsBlockTitle || old.blockName != Phrase.busy(old.language) { blockTitle = old.blockName }
     }
@@ -182,7 +183,9 @@ public struct Settings: Codable, Equatable, Sendable {
         read(.speed, &speed, if: Self.speedRange.contains)
         read(.hasShade, &hasShade)
         for keys in Self.partKeys {
-            if (try? box.decode(Bool.self, forKey: keys.isOn)) == false { enabledParts.remove(keys.part) }
+            if let isOn = try? box.decode(Bool.self, forKey: keys.isOn) {
+                if isOn { enabledParts.insert(keys.part) } else { enabledParts.remove(keys.part) }
+            }
             partBursts[keys.part] = try? box.decode(BurstEffect.self, forKey: keys.burst)
         }
         read(.opensWhenAsked, &opensWhenAsked)

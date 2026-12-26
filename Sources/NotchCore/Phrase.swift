@@ -83,7 +83,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     stopRecordingQuestion|Stop recording?|Остановить запись?
     transcript|Transcript|Расшифровка
     summaryReady|Summary ready|Конспект готов
-    calendarSync|Calendar Sync|Синхронизация
+    calendarSync|Calendar Sync|Синхронизация календарей
     calendarsInSync|Calendars in sync|Календари совпали
     countryChanged|Country changed|Сменилась страна
     claudeIsWorking|Claude is working|Claude работает
@@ -195,7 +195,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     transcribe|Transcribe|Расшифровать
     startRecording|Start recording|Начать запись
     syncNote|Keeps your personal and work calendars in step.|Держит личный и рабочий календари в согласии.
-    keepCalendarsInSync|Calendar sync|Синхронизация календарей
+    keepCalendarsInSync|Keep calendars in sync|Синхронизировать календари
     pause|Pause|Пауза
     notSelected|Not selected|Не выбран
     rules|Rules|Правила
@@ -379,7 +379,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     selectAll|Select All|Выбрать всё
     largePassNote|Nothing has been written yet. That many at once need your word.|Пока ничего не записано. Столько за раз только с твоего согласия.
     allowOnce|Go ahead|Выполнить
-    syncIsOff|Calendar sync is off|Синхронизация выключена
+    syncIsOff|Calendar sync is off|Синхронизация календарей выключена
     syncIsOffNote|Nothing is written until you turn it on|Ничего не пишется, пока не включить
     turnOn|Turn on|Включить
     turnOnConfirm|Yes, turn on|Да, включить
