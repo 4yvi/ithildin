@@ -138,13 +138,23 @@ struct EffectsPage: View {
 
     var body: some View {
         let lang = model.lang, isWork = model.tab == .work
-        PageTitle(title: .effects, note: isWork ? .workEffectNote : .burstEffectNote, lang: lang)
+        PageTitle(title: .effects, note: .burstEffectNote, lang: lang)
         Flow {
             ForEach(EffectTab.allCases, id: \.self) { tab in
                 Chip(icon: tab.icon, title: tab.title(lang), isOn: tab == model.tab) { model.select(tab) }
             }
         }
         .padding(.bottom, 12)
+        // As high as the longest one, so that the pictures stay where they are.
+        ZStack(alignment: .topLeading) {
+            ForEach(EffectTab.allCases, id: \.self) { tab in
+                let isShown = tab == model.tab
+                Line(PageTitle.lines(tab.note(lang)), limit: nil).fixedSize().opacity(isShown ? 1 : 0)
+                    .accessibilityLabel(tab.note(lang)).accessibilityHidden(!isShown)
+            }
+        }
+        .foregroundStyle(Look.dim)
+        .padding(.bottom, 14)
         Cards { if isWork { work } else { bursts } }.id(model.tab)
         Rows {
             if isWork {

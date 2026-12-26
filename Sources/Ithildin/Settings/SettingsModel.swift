@@ -68,6 +68,19 @@ enum EffectTab: Hashable, CaseIterable, Sendable {
         }
     }
 
+    /// When the light of this tab is seen.
+    var note: Phrase {
+        switch self {
+        case .all: .allEffectNote
+        case .part(.claude): .claudeEffectNote
+        case .part(.cal): .calendarEffectNote
+        case .part(.meet): .meetingEffectNote
+        case .part(.mirror): .syncEffectNote
+        case .part(.flag): .countryEffectNote
+        case .work: .workEffectNote
+        }
+    }
+
     var icon: SettingsIcon {
         switch self {
         case .all: .spark

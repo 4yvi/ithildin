@@ -13,6 +13,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case calendarAccessNote, microphoneAndCallAudio, recorderAccessNote, reset, restoreDefaultSettings, resetButton
     case notchNote, hover, click, openOn, openOnHoverNote, openOnClickNote, hoverHint, outline, thickness, glow
     case actual, larger, size, fullScreen, hideInFullScreen, fullScreenNote, workEffectNote, burstEffectNote
+    case allEffectNote, claudeEffectNote, calendarEffectNote, meetingEffectNote, syncEffectNote, countryEffectNote
     case sameAsAll, reachContour, reachNearby, reachEdge, reach, differentEveryTime, randomEffectNote, shade
     case shadeNote, speed, calendarNote, showMeetingsInTheNotch, workCalendar, personalCalendar, remindBefore
     case recorderNote, offerToRecord, offerNote, askWhenCallEnds, askStopNote, writeSummary, keepAudio
@@ -124,7 +125,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     hoverGlow|Lights up|Загорается
     allEvents|All events|Все события
     recordingPart|Recording|Запись
-    whileWorking|While working|Пока идёт работа
+    whileWorking|While Claude works|Пока Claude работает
     allowed|Allowed|Разрешено
     generalNote|Meeting recording, calendar sync and country are parts of this app. Nothing else to install.|Запись встреч, синхронизация и страна это части одной программы, отдельно их ставить не нужно.
     language|Language|Язык
@@ -155,9 +156,15 @@ public enum Phrase: String, CaseIterable, Sendable {
     fullScreen|Full screen|Полный экран
     hideInFullScreen|Hide in full screen|Прятаться в полном экране
     fullScreenNote|Light effects and important questions still show|Останутся лучи и важные вопросы
-    workEffectNote|How the light moves while Claude works, or a transcript or sync is running.|Движение света, пока работает Claude, идёт расшифровка или синхронизация.
-    burstEffectNote|A burst of light when something happens. One effect for everything, or one for each part.|Вспышка света, когда что-то произошло. Один эффект на всё или свой для каждой части.
-    sameAsAll|Same as all|Как у всех
+    workEffectNote|Not a flash: the light keeps moving for as long as Claude Code works. It moves the same way while a meeting is being transcribed and calendars are being synced.|Это не вспышка: свет движется всё время, пока Claude Code работает. Так же он движется, пока расшифровывается встреча и синхронизируются календари.
+    burstEffectNote|How the notch lights up. Choose what the light is about, then an effect for it.|Как светится вырез. Выбери, о чём сообщает свет, а потом эффект для него.
+    allEffectNote|A flash for any event. It works in every tab where “Same as All events” is chosen.|Вспышка на любое событие. Действует во всех вкладках, где выбрано «Как во всех событиях».
+    claudeEffectNote|A flash when Claude Code asks for permission, has finished or has stopped with an error.|Вспышка, когда Claude Code просит разрешение, закончил или остановился с ошибкой.
+    calendarEffectNote|A flash when a meeting is near. In the last minute the light goes on until it starts.|Вспышка, когда скоро встреча. В последнюю минуту свет идёт до самого её начала.
+    meetingEffectNote|A flash when a call can be recorded, the recording starts or should stop, and the summary is ready.|Вспышка, когда можно записать звонок, запись началась или её пора остановить и когда готов конспект.
+    syncEffectNote|A flash when the sync has changed something in the calendars.|Вспышка, когда синхронизация что-то изменила в календарях.
+    countryEffectNote|A flash when the country of your IP address has changed.|Вспышка, когда сменилась страна твоего IP-адреса.
+    sameAsAll|Same as All events|Как во всех событиях
     reachContour|Notch only|Только вырез
     reachNearby|Nearby|Рядом
     reachEdge|Screen edge|До края экрана
