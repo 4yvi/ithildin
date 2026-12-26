@@ -26,7 +26,7 @@ export APP OUT ITHILDIN_HOME
 # One picture: its name, then the options.
 add() { printf '%s\n' "$*" >> "$JOBS"; }
 
-STATES="idle work ask done err soon last offer rec call also stop trans ready sync synced flag"
+STATES="idle work ask done err soon last begun offer rec call also stop trans ready sync synced flag"
 CALENDARS="list road board tape radio sound city space"
 SECTIONS="gen notch fx sounds cal meet mirror flag claude"
 MIXES=22

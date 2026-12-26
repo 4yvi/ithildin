@@ -29,7 +29,7 @@ Each core module depends only on `IthildinKit`, except `NotchCore`, which also u
 4. `NotchMachine` decides what is open. It is a pure state machine: an input goes in, effects come out.
 5. `NotchController` carries the effects out: it moves the windows, starts the light and the clock.
 
-`StateSpec` in `StateID.swift` lists for each of the 17 states its importance, colour, icon, motion and whether it opens the card by itself. The place of a part in the bar never changes.
+`StateSpec` in `StateID.swift` lists for each of the 18 states its importance, colour, icon, motion and whether it opens the card by itself. The place of a part in the bar never changes.
 
 ## Windows
 
@@ -78,7 +78,7 @@ The list has those that ask first, then errors, work, and the finished ones by t
 
 ## Calendar and sync
 
-One service reads events through EventKit and sets a single timer for the next moment that matters. Mirrored events carry a marker at the end of their notes, in the form CalMirror used: `[calmirror:…]`. The marker tells a mirror from a real event, links it to its source, and only events with it are ever changed or deleted.
+One service reads events through EventKit and sets a single timer for the next moment that matters. `Agenda.beginning` decides whether a meeting that has just begun is told about, brightly or calmly, from the clicks of the owner and the calls that are on. `RecorderService.call` gives the real beginning of a call: a microphone that is switched off does not change it, eight seconds without any sound do. Mirrored events carry a marker at the end of their notes, in the form CalMirror used: `[calmirror:…]`. The marker tells a mirror from a real event, links it to its source, and only events with it are ever changed or deleted.
 
 The mark alone proves nothing: people copy events together with their notes, and change the copies themselves. `mirrors.v1.json` in the folder of the app is a journal of our mirrors: mark, calendar, identifiers, start and a fingerprint of the contents, no titles. A copy is updated or deleted only when it is at the time of its source, has no people, does not repeat, and holds what we have put there, apart from what servers do to it (white space, HTML, a dropped link). Copies of CalMirror have no fingerprint, they are taken over when they agree with their source.
 
@@ -128,7 +128,7 @@ Settings are one JSON value under `settings.v1` in the defaults of the app. Read
 
 - `--demo` runs the app with an invented day, `--state`, `--mix`, `--mode` and others choose the moment. An unknown option prints the full list.
 - `--snapshot <file.png>` paints the same into a file with the code that paints the screen, without any permission.
-- `scripts/snapshots.sh` makes the whole set: 17 states, 22 combinations, 8 calendars, 8 pages of settings and 5 of the window with the texts in both languages, 242 pictures in `dist/snapshots`, about 260 MB. `SCALE=1` makes it smaller. `--readme` renews `docs/screenshots`.
+- `scripts/snapshots.sh` makes the whole set: 18 states, 22 combinations, 8 calendars, 8 pages of settings and 5 of the window with the texts in both languages, 246 pictures in `dist/snapshots`, about 260 MB. `SCALE=1` makes it smaller. `--readme` renews `docs/screenshots`.
 - `--bench`, `--bench-work` and `--bench-hover` measure processor time and late frames on the real screen; use a release build.
 
 ## Release

@@ -168,3 +168,12 @@ private func machine(_ inputs: NotchInput..., settings: Settings = hovering) -> 
     var off = machine(.activity([.ask], byUser: false), settings: settings)
     #expect(off.handle(.repeated(.ask), settings: settings).isEmpty)
 }
+
+/// Whoever joins in the last minute needs no other light, the beginning is news.
+@Test func joiningIsNoNews() {
+    var machine = NotchMachine()
+    _ = machine.handle(.activity([.last], byUser: false), settings: Settings())
+    #expect(machine.handle(.activity([.soon], byUser: false), settings: Settings()).isEmpty)
+    _ = machine.handle(.activity([.last], byUser: false), settings: Settings())
+    #expect(machine.handle(.activity([.begun], byUser: false), settings: Settings()) == [.fire(count: 1, .begun)])
+}

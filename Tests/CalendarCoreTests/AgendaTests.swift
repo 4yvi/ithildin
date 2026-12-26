@@ -34,12 +34,12 @@ private func meeting(_ id: String, _ start: Date, minutes: Double = 30) -> Meeti
 @Test func looksAtTheClockOnlyWhenNeeded() throws {
     let calendar = try amsterdam(), start = try utc(5, 6, 10), agenda = Agenda([meeting("a", start), meeting("b", try utc(5, 7, 10))])
     var now = try utc(5, 6, 6), moments: [Date] = []
-    while let next = agenda.nextMoment(after: now, warnMinutes: 15, hasLastMinute: true, calendar: calendar), moments.count < 7 {
+    while let next = agenda.nextMoment(after: now, warnMinutes: 15, hasLastMinute: true, calendar: calendar), moments.count < 8 {
         moments.append(next)
         now = next
     }
     #expect(moments == [
-        try utc(5, 6, 9, 45), try utc(5, 6, 9, 59), start, try utc(5, 6, 10, 30),
+        try utc(5, 6, 9, 45), try utc(5, 6, 9, 59), start, try utc(5, 6, 10, 3), try utc(5, 6, 10, 30),
         // Midnight in Amsterdam, then the next day.
         try utc(5, 6, 22), try utc(5, 7, 9, 45), try utc(5, 7, 9, 59)
     ])

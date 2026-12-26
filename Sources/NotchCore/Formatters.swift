@@ -19,6 +19,9 @@ public struct Formatters: Equatable, Sendable {
     /// "0:59", for the last minute.
     public func countdown(_ seconds: Int) -> String { String(format: "0:%02d", max(0, min(59, seconds))) }
 
+    /// "0:24", then "2:05": since the beginning of a meeting.
+    public func elapsed(_ seconds: Int) -> String { String(format: "%d:%02d", max(0, seconds) / 60, max(0, seconds) % 60) }
+
     public func minutes(_ minutes: Int) -> String { "\(minutes) " + pick("min", "мин") }
 
     /// "1 h 15 min"

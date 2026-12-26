@@ -164,7 +164,10 @@ final class IslandModel {
         case .openLink(let text):
             pressedAt = .distantPast
             // An event comes from other people: only addresses of web pages are opened.
-            if let link = URL(string: text), ["http", "https"].contains(link.scheme?.lowercased()) { services.states.open(link) }
+            guard let link = URL(string: text), ["http", "https"].contains(link.scheme?.lowercased()) else { return }
+            services.states.open(link)
+            services.calendar.linkOpened(text)
+        case .alreadyHere(let id): services.calendar.alreadyHere(id)
         case .askForCalendarAccess:
             pressedAt = .distantPast
             services.calendar.requestAccess()

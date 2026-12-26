@@ -40,6 +40,13 @@ struct CalendarChoice: Equatable, Identifiable {
     var title: String
 }
 
+/// The meeting a state of the calendar is about.
+struct CalendarNews: Equatable {
+    var event: DayEvent
+    /// It is said once, without a light that repeats.
+    var isCalm = false
+}
+
 @MainActor
 protocol CalendarProviding: Provider {
     var access: AccessState { get }
@@ -48,6 +55,18 @@ protocol CalendarProviding: Provider {
     func requestAccess()
     /// What may be chosen as the calendar of this kind.
     func choices(for source: DayEvent.Source) -> [CalendarChoice]
+    /// Nil when only the day can tell.
+    func news(of state: StateID) -> CalendarNews?
+    /// The owner has opened this address.
+    func linkOpened(_ address: String)
+    /// He says that he is in this meeting.
+    func alreadyHere(_ id: String)
+}
+
+extension CalendarProviding {
+    func news(of state: StateID) -> CalendarNews? { nil }
+    func linkOpened(_ address: String) {}
+    func alreadyHere(_ id: String) {}
 }
 
 /// Another program that does the work of a part. Until the owner takes over, the part keeps still.

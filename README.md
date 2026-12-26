@@ -14,7 +14,7 @@ A macOS app that lives in the notch and lights up when something needs you: Clau
 ## Features
 
 - **Claude Code**: see whether it works, waits, is done or has stopped, and answer permission requests with Allow, Always or Deny. The open sessions are listed by name, with the time they were last at work.
-- **Calendar**: minutes to the next meeting, its link, and the days ahead in one of eight views.
+- **Calendar**: minutes to the next meeting, a button to join it, a light that goes on for three minutes after the start until you are in, and the days ahead in one of eight views.
 - **Meeting recorder**: notices a call, offers to record it, then writes a transcript and a summary on your Mac.
 - **Calendar sync**: personal events become "Busy" blocks in the work calendar, work events are copied to the personal one.
 - **Country**: the flag of the country your IP address belongs to, and a signal when it changes.

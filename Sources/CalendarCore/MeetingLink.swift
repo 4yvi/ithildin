@@ -24,8 +24,9 @@ public struct MeetingLink: Equatable, Hashable, Sendable {
     public var isCall: Bool {
         guard let host = url.host()?.lowercased() else { return true }
         let names = host.split(separator: "."), isGoogle = names.contains("google")
-        if host == "maps.apple.com" || host == "maps.app.goo.gl" || names.contains("2gis") { return false }
-        if isGoogle && names.first == "maps" { return false }
+        if ["maps.apple.com", "maps.apple", "maps.app.goo.gl"].contains(host) || names.contains("2gis") { return false }
+        if ["waze.com", "openstreetmap.org"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return false }
+        if (isGoogle || names.contains("yandex")) && names.first == "maps" { return false }
         return !(url.path().hasPrefix("/maps") && (isGoogle || names.contains("yandex") || host == "goo.gl"))
     }
 

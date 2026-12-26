@@ -207,8 +207,13 @@ struct ButtonRow: View {
         }
     }
 
-    /// Going to another program answers nothing, so it does not call for a click.
-    private static func isQuiet(_ button: StateButton) -> Bool { if case .openHost = button.action { true } else { false } }
+    /// Going to another program answers nothing, and neither does being there already: they do not call for a click.
+    private static func isQuiet(_ button: StateButton) -> Bool {
+        switch button.action {
+        case .openHost, .alreadyHere: true
+        default: false
+        }
+    }
 }
 
 /// A lighter ground under the pointer.

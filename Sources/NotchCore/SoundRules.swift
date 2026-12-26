@@ -3,8 +3,7 @@ import SoundCore
 extension SoundAction {
     /// The states that are heard when they come up. An error is told by the services: it has more places than one state.
     static let ofStates: [StateID: SoundAction] = [
-        .soon: .soon, .last: .last, .offer: .offer, .ready: .ready, .flag: .country
-        // The state "the meeting has begun" goes here with `.begun`. Nothing else is needed for its sound.
+        .soon: .soon, .last: .last, .begun: .begun, .offer: .offer, .ready: .ready, .flag: .country
     ]
 
     public init?(_ state: StateID) {
