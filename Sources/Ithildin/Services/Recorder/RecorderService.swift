@@ -63,7 +63,6 @@ final class RecorderService: RecorderProviding {
     private static let pause: TimeInterval = 2
     /// A pause in a call. After a longer one it is a new call.
     static let longestPause: TimeInterval = 300
-    private nonisolated static let rowLimit = 30
     /// An hour takes about 80 MB. The rest of the Mac needs some room too.
     static let spaceToBegin: Int64 = 500_000_000, spaceToGoOn: Int64 = 150_000_000
     private static let spaceLook: TimeInterval = 30
@@ -676,15 +675,18 @@ final class RecorderService: RecorderProviding {
     }
 
     private func readRows() {
-        let root = folder
+        let root = folder, known = Set(rows.map(\.name))
         Task { [weak self] in
-            let rows = await Task.detached(priority: .utility) { SessionStore.rows(in: root, limit: Self.rowLimit) }.value
-            self?.received(rows, from: root)
+            let rows = await Task.detached(priority: .utility) { SessionStore.rows(in: root) }.value
+            self?.received(rows, from: root, known: known)
         }
     }
 
-    private func received(_ rows: [SessionRow], from root: URL) {
-        if root == folder && isAllowed { change { self.rows = rows } }
+    /// A recording that has ended since the reading began may be missing in it. `known`: what was in the list then.
+    private func received(_ rows: [SessionRow], from root: URL, known: Set<String>) {
+        guard root == folder && isAllowed else { return }
+        let read = known.union(rows.map(\.name))
+        change { self.rows = self.rows.filter { !read.contains($0.name) } + rows }
     }
 
     private func upkeep(in seconds: TimeInterval) {
@@ -700,16 +702,17 @@ final class RecorderService: RecorderProviding {
         guard isAllowed else { return }
         upkeep(in: Self.day)
         let root = folder, days = settings.keepAudioDays, now = world.now(), runID = transcriber.runID, log = world.dueLog
+        let known = Set(rows.map(\.name))
         let busy = Set([recording, starting].compactMap { $0?.folder.lastPathComponent }).union(closing)
         Task { [weak self] in
             let (pending, rows) = await Task.detached(priority: .utility) {
                 SessionStore.closeUnfinished(in: root, except: busy, now: now)
                 RetentionCleaner.run(root: root, retentionDays: days, now: now, log: log)
                 let infos = SessionStore.sessionFolders(in: root).map(SessionStore.info)
-                return (SessionScanner.pending(infos, currentRunID: runID), SessionStore.rows(in: root, limit: Self.rowLimit))
+                return (SessionScanner.pending(infos, currentRunID: runID), SessionStore.rows(in: root))
             }.value
             guard let self, self.isAllowed, root == self.folder else { return }
-            self.received(rows, from: root)
+            self.received(rows, from: root, known: known)
             guard self.world.engines.canTranscribe else { return }
             for name in pending where !busy.contains(name) { self.transcriber.enqueue(root.appendingPathComponent(name, isDirectory: true)) }
         }
@@ -798,13 +801,13 @@ final class RecorderService: RecorderProviding {
         case .queued, nil: .waiting
         }
         // What this app has worked on is newer than the list.
-        let folder = folder.appendingPathComponent(session.name, isDirectory: true)
+        let place = live.map { _ in folder.appendingPathComponent(session.name, isDirectory: true) }
         return RecordingRow(
             id: session.name, title: manifest.eventTitle ?? manifest.appName, eventID: manifest.eventID, startedAt: manifest.startedAt,
             minutes: Int(((manifest.duration ?? 0) / 60).rounded()), stage: stage,
             summaryProblem: status?.state == .done ? status?.error : nil,
-            hasTranscript: live == nil ? session.hasTranscript : SessionStore.hasText(SessionStore.transcriptFile, in: folder),
-            hasSummary: live == nil ? session.hasSummary : SessionStore.hasText(SessionStore.summaryFile, in: folder)
+            hasTranscript: place.map { SessionStore.hasText(SessionStore.transcriptFile, in: $0) } ?? session.hasTranscript,
+            hasSummary: place.map { SessionStore.hasText(SessionStore.summaryFile, in: $0) } ?? session.hasSummary
         )
     }
 

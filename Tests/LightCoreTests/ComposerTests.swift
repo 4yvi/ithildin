@@ -98,6 +98,31 @@ private func frame(
     #expect(opening.contour?.spread == 0.6 && abs(opening.level.value(ms: 0) - 0.27) < 1e-9)
 }
 
+/// The pointer comes while the notch still glows after a burst: the contour gives way to the answer without a jump.
+@Test func aBurstGivesWayToThePointer() throws {
+    var queue = BurstQueue(), fade = HoverFade()
+    queue.fire(count: 1, effect: .rays, colors: [Palette.red], nowMs: 10_000)
+    fade.move(to: true, nowMs: 10_350)
+    let spreads = try stride(from: 10_340.0, through: 10_820, by: 10).map { ms in
+        try #require(frame(scene(.idle) { $0.hover = fade.value(nowMs: ms) }, bursts: queue, nowMs: ms).contour).spread
+    }
+    #expect(spreads.first == 1 && spreads.last == 1)
+    #expect(zip(spreads, spreads.dropFirst()).allSatisfy { abs($1 - $0) < 0.06 }, "\(spreads)")
+}
+
+/// With the light on the notch only, the last piece of the rainbow is as bright as the others.
+@Test func theRainbowGoesToTheEndOfTheNotch() {
+    for width in 249...284 {
+        let geometry = NotchGeometry(screenWidth: 1512, width: Double(width), height: 33, radius: 12)
+        var pen = Pen(geometry)
+        HoverEffect.rainbow.draw(into: &pen, ms: 900, pointer: 0, seed: [], end: geometry.contour)
+        let ends = pen.list.compactMap { item -> Double? in
+            if case .stroke(let lines, 2.6, _, 1) = item { lines[0].enumerated().filter { $0.offset % 2 == 0 }.map(\.element).max() } else { nil }
+        }
+        #expect(abs((ends.max() ?? 0) - 756 - geometry.point(at: geometry.contour, offset: 1.3).x) < 1e-6, "\(width)")
+    }
+}
+
 @Test func openPanelHasAQuietContour() {
     #expect(frame(scene(.idle) { $0.isOpen = true }).level.value(ms: 0) == 0.45)
 }

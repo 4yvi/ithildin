@@ -48,4 +48,10 @@ public enum SizeRules {
     public static func openWidth(mode: NotchMode, sideWidth: Double, cameraWidth: Double, screenWidth: Double) -> Double {
         max(cameraWidth + 2 * sideWidth, min(panelWidth(mode), screenWidth - screenMargin))
     }
+
+    /// How much of a list is seen when the `rest` of the panel stays in its place. Under `least` it does not go: then the
+    /// whole panel is scrolled.
+    public static func listHeight(whole: Double, rest: Double, limit: Double, least: Double) -> Double {
+        min(whole, max(least, (limit - rest).rounded(.down)))
+    }
 }

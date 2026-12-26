@@ -126,8 +126,7 @@ public enum LightComposer {
         var frame = LightFrame(geometry: geometry)
         frame.shades = shades(active, settings, lit: max(hover, motion == .idle ? 0 : scene.seen), nowMs: nowMs)
         frame.level = level(scene, settings, motion: motion, isRunning: isRunning, active: active, nowMs: nowMs)
-        let isHot = active.contains { nowMs - $0.startMs < 600 }
-        frame.isLevelChanging = isHot || [hover, scene.outline].contains { $0 > 0 && $0 < 1 }
+        frame.isLevelChanging = heat(active, nowMs: nowMs) > 0 || [hover, scene.outline].contains { $0 > 0 && $0 < 1 }
 
         let limit = settings.reach.limit(in: geometry)
         let glow = settings.glow * hoverGlow(scene, settings)
@@ -137,7 +136,7 @@ public enum LightComposer {
                 geometry: geometry, colors: scene.colors, end: isRunning ? limit : near,
                 fades: !(isRunning && limit == geometry.length), thickness: settings.thickness, glow: glow
             )
-            if !isHot && !calm { frame.contour?.spread = motion == .idle ? scene.outline : scene.seen }
+            if !calm { frame.contour?.spread = spread(motion == .idle ? scene.outline : scene.seen, heat: heat(active, nowMs: nowMs)) }
         }
 
         var pen = Pen(geometry)
@@ -196,10 +195,21 @@ public enum LightComposer {
         return [.shade(height: 48, topAlpha: 0.75, alpha: max(0, min(1, rise)) * min(1, fall))]
     }
 
+    /// A burst lights the whole contour up, and it cools down.
+    private static func heat(_ active: [Burst], nowMs: Double) -> Double {
+        active.map { 1 - (nowMs - $0.startMs) / 600 }.reduce(0, max)
+    }
+
+    /// The light of a burst is everywhere, the other one only as far as it has come. The brighter of them has more say,
+    /// so that the contour does not jump when one of them begins or ends.
+    private static func spread(_ part: Double, heat: Double) -> Double {
+        heat > 0 ? part + (1 - part) * heat / (heat + part) : part
+    }
+
     private static func level(
         _ scene: LightScene, _ settings: LightSettings, motion: Motion, isRunning: Bool, active: [Burst], nowMs: Double
     ) -> Level {
-        var floor = active.map { 1 - (nowMs - $0.startMs) / 600 }.reduce(0, max)
+        var floor = heat(active, nowMs: nowMs)
         floor = max(floor, scene.hover * (settings.hover.dimsOutline ? 0.45 : 0.9))
         if motion == .idle { floor = max(floor, 0.45 * scene.outline) }
         if settings.reduceMotion { return Level(.steady(max(motion == .idle ? 0 : 0.8, floor))) }

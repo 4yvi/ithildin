@@ -80,6 +80,7 @@ final class IslandView: NSView {
         bar.arrange(viewWidth: size.width, barWidth: size.barWidth, scale: size.barScale)
         let frame = CGRect(x: (size.width - panelSize.width) / 2, y: barHeight, width: panelSize.width, height: panelSize.height)
         if isOpen && panel.view.frame != frame { panel.view.frame = frame }
+        if isOpen { panel.edgeMoved(to: size.height - barHeight) }
         refreshPointer()
     }
 

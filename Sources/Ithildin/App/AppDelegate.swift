@@ -103,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Hooks that wait get no answer, the questions stay in the terminal.
     func applicationWillTerminate(_ notification: Notification) {
+        reader?.remember()
         instance?.leave()
         live?.stop()
     }
@@ -112,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A click on the icon in the Dock brings the last window back, also one that was put away there. Without a window the
     /// app was opened again from the Finder: there is nothing else to show.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if let window = dock?.lastWindow { window.comeForward() } else { settings?.show() }
+        if dock?.bringLastForward() != true { settings?.show() }
         return false
     }
 

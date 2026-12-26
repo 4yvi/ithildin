@@ -119,11 +119,10 @@ extension Pen {
         // The middle of the glow. It has to fit into the inner corner at the edge of the screen.
         let under = min(5.5 * scale, geometry.fillet)
         for i in -count..<count {
-            let a = Double(i) * step, b = a + step, s = abs(a + step / 2)
+            let a = Double(i) * step, from = max(-near, a), to = min(near, a + step), s = abs(from + to) / 2
             let place = a / (62 * scale) - t / 420, part = place - place.rounded(.down)
             let color = colors.cycled(place.floorInt).mixed(with: colors.cycled(place.floorInt + 1), part)
             let alpha = s <= contour ? 1 : max(0, 1 - (s - contour) / (near - contour))
-            let from = max(-near, a), to = min(near, b)
             band(from, to, y: under, width: 7 * scale, color, 0.25 * alpha)
             band(from, to, y: 1.3 * scale, width: 2.6 * scale, color, alpha)
         }
@@ -132,7 +131,7 @@ extension Pen {
     /// A piece of a coloured line. Its ends are cut square to the path, or gaps would show between the pieces in the
     /// round corners.
     private mutating func band(_ a: Double, _ b: Double, y: Double, width: Double, _ color: RGBA, _ alpha: Double) {
-        let inner = Array(stride(from: a + 0.2, to: b - 0.2, by: 2)) + [b - 0.2]
+        let end = min(0.2, (b - a) / 3), inner = Array(stride(from: a + end, to: b - end, by: 2)) + [b - end]
         thread(([a] + inner + [b]).map { (s: $0, y: y) }, width: width, color, alpha)
     }
 

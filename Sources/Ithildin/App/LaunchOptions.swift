@@ -46,6 +46,8 @@ struct LaunchOptions: Equatable {
     var hovering: Double?
 
     // Pictures only.
+    /// In the open panel.
+    var recordingsShown = ContentBuilder.recordingLimit
     var screenWidth = 1440.0
     var height: Double?
     /// Of the window with a text, or of the settings.
@@ -73,12 +75,14 @@ struct LaunchOptions: Equatable {
       --tab \(EffectTab.allCases.map(\.name).joined(separator: "|")), --find <country>
       --sessions \(DemoWorld.History.allCases.map(\.rawValue).joined(separator: "|"))
       --reader summary|transcript, --recording <id>, --no-sound
+      --recordings <n>      how many there are, 13 without it
       --no-hooks, --old-programs, --failed-recordings, --no-services
       --zoom 1|1.4
       --work, --hover, --burst <effect>, --reach c|n|e, --hovering [<part that has come, 0…1>]
     Pictures:
       --screen <width> --height <points> --notch <width>x<height> --scale <n>
       --backdrop color|dark|light|black|none|<hex>|<picture>
+      --recordings-shown <n> as many as after clicks on the arrow under them
       --time <ms> --tick <n>, with --reader and --settings also --width <points>
     """
 
@@ -192,6 +196,8 @@ struct LaunchOptions: Equatable {
         case "--reader": reader = try arguments.choice(name)
         case "--recording": recording = try arguments.value(name)
         case "--no-sound": scene.hasNoSound = true
+        case "--recordings": scene.recordings = Int(try arguments.number(name, orZero: true, upTo: 1000))
+        case "--recordings-shown": recordingsShown = max(ContentBuilder.recordingLimit, Int(try arguments.number(name, upTo: 1000)))
         default: return false
         }
         return true

@@ -8,9 +8,18 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 - Short sounds for ten actions: Claude asks or is done, an error, a meeting comes closer, a call can be recorded, a recording begins, a summary is ready, the country has changed. On by default, switched off all at once or one by one.
 - **Settings > Sounds**: 24 sounds in eight sets (Wood by default), a sound and a set of its own for every action, the volume, and a preview that shows the shape of what is heard. During a call and a recording there are no sounds, except for the offer to record and the beginning of the recording, which is over before the microphone is on.
+- Earlier meetings in the panel, five at a time.
+- While the summary or the settings are open, Ithildin is in the Dock and among the programs of ⌘Tab.
+- A double click on the top of a window fills the screen, another one brings the old size back.
+
+### Fixed
+
+- A recording that ended while the folder was being read could be missing from the list for a while.
+- The calendar turns sideways over its whole height.
 
 ### Changed
 
+- Buttons of the windows light up clearly under the pointer.
 - The answer to the pointer comes and goes softly: the light spreads from the middle of the notch and flows back.
 - The rainbow goes on along the edge of the screen.
 - Silk, three threads winding round each other, instead of the crabs on hover.

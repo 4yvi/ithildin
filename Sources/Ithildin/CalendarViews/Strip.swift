@@ -127,7 +127,7 @@ struct Strip<Content: View>: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 4).onChanged { strip.drag(by: $0.translation.width) }.onEnded { _ in strip.endDrag() }
             )
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { strip.frame = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(RecordingsScroll.space)) } action: { strip.frame = $0 }
             .padding(.horizontal, -PanelRoot.side)
     }
 }

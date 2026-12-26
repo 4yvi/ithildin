@@ -28,6 +28,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc func showFromMenu() { show() }
+    @objc func showAbout() { if let dock { dock.showAbout() } else { NSApp.orderFrontStandardAboutPanel(nil) } }
 
     func show(_ section: SettingsSection? = nil) {
         if let section { model.open(section) }

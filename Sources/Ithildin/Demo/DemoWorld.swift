@@ -31,6 +31,8 @@ final class DemoWorld {
         var history = History.some
         /// The recordings of the days before have long names and have failed.
         var hasFailedRecordings = false
+        /// How many recordings there are.
+        var recordings = 13
         /// The sound of all recordings has been deleted.
         var hasNoSound = false
         /// Pictures stand still.
@@ -282,7 +284,7 @@ extension DemoWorld: RecorderProviding {
 
     var recent: [RecordingRow] {
         let events = events(dayOffset: 0)
-        return events.indices.reversed().compactMap { index -> RecordingRow? in
+        let today = events.indices.reversed().compactMap { index -> RecordingRow? in
             let event = events[index], isNewest = event.id == transcribed
             let stage: RecordingRow.Stage = isNewest && active.contains(.trans) && !isRetrying ? .transcribing(0.64) : .ready
             let isDone = event.end <= minute && event.link != nil
@@ -291,7 +293,8 @@ extension DemoWorld: RecorderProviding {
                 id: event.id, title: event.title, eventID: event.id, startedAt: midnight.addingTimeInterval(Double(event.start * 60)),
                 minutes: event.end - event.start, stage: stage, hasTranscript: stage == .ready, hasSummary: stage == .ready
             )
-        }.sorted { $0.id == transcribed && $1.id != transcribed } + older
+        }.sorted { $0.id == transcribed && $1.id != transcribed }
+        return Array((today + older).prefix(scene.recordings))
     }
 
     /// Recordings of the days before.
@@ -308,7 +311,26 @@ extension DemoWorld: RecorderProviding {
                 id: "call", title: nil, startedAt: midnight.addingTimeInterval(-(48 - 12) * 3600 + 600), minutes: 8,
                 stage: isRetrying ? .transcribing(0.64) : .waiting
             )
-        ]
+        ] + longAgo
+    }
+
+    private static let topics = [
+        ("Weekly planning", "План на неделю"), ("Star map: first look", "Карта звёзд: первый взгляд"),
+        ("Interview with a cartographer", "Собеседование с картографом"), ("Budget of the moon base", "Бюджет лунной базы"),
+        ("Sync of the calendars", "Синхронизация календарей"), ("Review of the queue", "Разбор очереди"),
+        ("Call with the printers", "Созвон с типографией"), ("Spring release", "Весенний релиз"), ("Plans for the year", "Планы на год")
+    ]
+
+    /// The same meetings again and again, each time further back. The tenth of them was in another year.
+    private var longAgo: [RecordingRow] {
+        (0..<scene.recordings).map { index in
+            let topic = Self.topics[index % Self.topics.count], days = Double(3 + index * (index + 5) * 3)
+            return RecordingRow(
+                id: "old \(index)", title: isRussian ? topic.1 : topic.0,
+                startedAt: midnight.addingTimeInterval(-days * 86_400 + Double(10 + index % 7) * 3600), minutes: 25 + index % 4 * 10,
+                stage: .ready, hasTranscript: true, hasSummary: true
+            )
+        }
     }
 
     func start() { step(from: first(of: .offer, .call) ?? .idle, to: .rec) }
