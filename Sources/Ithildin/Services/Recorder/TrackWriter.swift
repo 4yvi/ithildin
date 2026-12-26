@@ -220,13 +220,16 @@ final class TrackWriter: @unchecked Sendable {
         guard let converter, let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames) + 4096) else {
             return source == nil || isBad("the format of the sound is unknown")
         }
-        var left = source
+        let isLast = source == nil
+        // The converter asks for it right here, on this thread.
+        nonisolated(unsafe) var left = source
         while true {
             var problem: NSError?
             let status = converter.convert(to: out, error: &problem) { _, state in
-                defer { left = nil }
-                state.pointee = left != nil ? .haveData : source == nil ? .endOfStream : .noDataNow
-                return left
+                let piece = left
+                left = nil
+                state.pointee = piece != nil ? .haveData : isLast ? .endOfStream : .noDataNow
+                return piece
             }
             if let problem { return source == nil || isBad(problem.localizedDescription) }
             if out.frameLength > 0 { append(out) }
