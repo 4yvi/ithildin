@@ -181,6 +181,9 @@ struct LaunchOptions: Equatable {
         return store.load() ?? (isMadeUp ? DemoWorld.settings : Settings())
     }
 
+    /// Whether the real services run.
+    var isLive: Bool { command == .run && !hasNoServices || command == .benchLive }
+
     /// Whether what is changed in the window outlives the app.
     func keepsSettings(home: HomeFolder) -> Bool { command == .run || command == .demo && home.isOverridden }
 

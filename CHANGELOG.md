@@ -15,6 +15,8 @@ The first version, 0.1.0. Only for a Mac with a notch.
 - Meeting recorder with a local transcript and summary.
 - Sync of a personal and a work calendar with a dry run.
 - The country of the IP address and a signal when it changes.
-- Settings in English and Russian.
+- Settings in English and Russian. They open by themselves at the first start and show which permissions are given.
+- Start at login, switched on at the first start from Applications. The switch shows what the system says.
+- Only one Ithildin runs at a time: opening another copy shows the settings of the first.
 - Taking over from Meeting Reporter and CalMirror: their settings, recordings, models and mirrored events are used as they are.
 - `--demo`, `--snapshot` and `scripts/snapshots.sh` for looking at everything on invented data.

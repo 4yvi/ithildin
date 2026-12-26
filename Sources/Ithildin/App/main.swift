@@ -3,6 +3,7 @@ import AppKit
 // Thin letters, as in the design: the system would thicken light ones on black.
 UserDefaults.standard.register(defaults: ["AppleFontSmoothing": 0])
 let options: LaunchOptions
+var instance: SingleInstance?
 do {
     let arguments = Array(CommandLine.arguments.dropFirst()), home = SettingsStore.home
     options = try LaunchOptions(
@@ -13,6 +14,15 @@ do {
         try SnapshotCommand.run(options, path: path)
         exit(0)
     }
+    if options.isLive {
+        switch SingleInstance.claim(home: home.url) {
+        case .ours(let claimed): instance = claimed
+        case .taken where options.command == .benchLive: throw LaunchOptions.Problem(message: "another Ithildin uses this ITHILDIN_HOME")
+        // The first one shows its settings.
+        case .taken: exit(0)
+        case .unclear(let error): NSLog("Ithildin cannot tell whether it runs already: %@", error.localizedDescription)
+        }
+    }
 } catch {
     let message = (error as? LaunchOptions.Problem)?.message ?? error.localizedDescription
     FileHandle.standardError.write(Data("\(message)\n\(LaunchOptions.usage)\n".utf8))
@@ -21,6 +31,7 @@ do {
 
 let app = NSApplication.shared
 let delegate = AppDelegate(options: options)
+delegate.instance = instance
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()

@@ -21,7 +21,17 @@ for argument in "$@"; do
     fi
 done
 
+INSTALLED=/Applications/Ithildin.app
+# New files under a running app can crash it, and it may be recording. It is up to the owner to quit it.
+stop_if_running() {
+    if [[ -n "$(/usr/sbin/lsof -t -- "$INSTALLED/Contents/MacOS/Ithildin" 2>/dev/null || true)" ]]; then
+        echo "Ithildin from /Applications is running. Quit it (right-click the notch, Quit Ithildin) and try again." >&2
+        exit 1
+    fi
+}
+
 cd "$ROOT"
+if $INSTALL; then stop_if_running; fi
 swift build -c release
 BIN_DIR="$(swift build -c release --show-bin-path)"
 rm -rf "$APP_DIR"
@@ -51,11 +61,12 @@ codesign --force --sign "$SIGN_IDENTITY" "$APP_DIR"
 codesign --verify --strict "$APP_DIR"
 
 if $INSTALL; then
-    # Removed first: writing over the files of a running app can crash it.
-    rm -rf /Applications/Ithildin.app
-    ditto "$APP_DIR" /Applications/Ithildin.app
+    # It may have been opened during the build.
+    stop_if_running
+    rm -rf "$INSTALLED"
+    ditto "$APP_DIR" "$INSTALLED"
     # One copy only, or Spotlight may start the one in the build folder.
     rm -rf "$APP_DIR"
-    APP_DIR=/Applications/Ithildin.app
+    APP_DIR="$INSTALLED"
 fi
 echo "Built: $APP_DIR"

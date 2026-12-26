@@ -11,6 +11,8 @@ final class LiveServices {
     let country: CountryService
     let programs: OtherPrograms
     let states: LiveStates
+    /// Nil with a home of its own: a debug run must not get into the list of the system.
+    let login: LoginService?
     let services: Services
 
     /// The settings of the owner. They have to be passed on whenever they change.
@@ -35,7 +37,9 @@ final class LiveServices {
             LiveStates.Source(states: { [weak sync] in sync?.states ?? [:] }, expire: { [weak sync] in if $0 == .synced { sync?.forgetSynced() } }),
             LiveStates.Source(states: { [weak country] in country?.states ?? [:] }, expire: { [weak country] in if $0 == .flag { country?.forgetNews() } })
         ])
-        var services = NoServices.make()
+        login = home.isOverridden ? nil : LoginService()
+        var services = NoServices.make(sound: home.isOverridden ? nil : SystemSoundPermissions())
+        if let login { services.login = login }
         (services.states, services.claude) = (states, claude)
         (services.calendar, services.sync, services.country) = (calendar, sync, country)
         (self.claude, self.services) = (claude, services)

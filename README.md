@@ -51,8 +51,8 @@ xattr -dr com.apple.quarantine /Applications/Ithildin.app
 
 ## First start
 
-1. Open Ithildin, hover over the notch and press **Settings**.
-2. **General**: allow the calendars and, if you want to record, the microphone and call audio. Ithildin starts at login unless you switch it off here.
+1. Open Ithildin. The first time it shows its settings; later hover over the notch and press **Settings**, or open Ithildin again.
+2. **General**: allow the calendars and, if you want to record, the microphone and call audio. When it is opened from Applications for the first time, Ithildin adds itself to the programs that start at login; switch that off here or in System Settings. From another folder it does not start at login.
 3. **Claude Code**: press **Connect**, see below.
 4. **Calendar Sync**: choose the personal and the work calendar, press **Dry run** to see what would change, then **Sync now**.
 5. If you use Meeting Reporter, CalMirror or FlagSentry, read [Moving from the older apps](#moving-from-the-older-apps) first.
@@ -149,7 +149,7 @@ git clone https://github.com/4yvi/ithildin.git
 cd ithildin
 scripts/build-native.sh        # whisper.cpp and llama.cpp into Vendor/, once
 swift test
-scripts/package.sh --install   # /Applications/Ithildin.app
+scripts/package.sh --install   # /Applications/Ithildin.app, quit a running one first
 ```
 
 Look around without touching anything real:

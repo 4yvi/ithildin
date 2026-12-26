@@ -7,6 +7,7 @@ import NotchCore
 @MainActor
 final class ServiceMemory {
     enum Mark: String {
+        case wasStarted = "first.start"
         case syncIsOurs = "takeover.sync"
         /// What the owner has seen at the takeover has been done to the end.
         case firstSyncIsDone = "takeover.sync.done"
@@ -33,6 +34,13 @@ final class ServiceMemory {
         } catch {
             NSLog("Ithildin cannot remember %@: %@", mark.rawValue, error.localizedDescription)
         }
+    }
+
+    /// True only once, whatever happens after that.
+    func isFirstStart() -> Bool {
+        if has(.wasStarted) { return false }
+        set(.wasStarted)
+        return true
     }
 
     private var marks: [String: Bool] { (try? JSONDecoder().decode([String: Bool].self, from: Data(contentsOf: file))) ?? [:] }

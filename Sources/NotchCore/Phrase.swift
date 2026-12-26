@@ -35,6 +35,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case claudeCode, connection, hooksInstalled, hooksPartial, hooksMissing, hooksNote
     case hooksInstalledNote, hooksPartialNote, connect, disconnect, demoNothingWritten
     case backupAt, notAllowed, notYet, partNotReady, loginNotReady
+    case loginNeedsApproval, loginWrongFolder, loginFailed, systemSettings, notAsked, microphoneOnly, noNotch
     case takeOver, takeOverReady, takeOverConfirm, recentEmpty, moviesFolder
     case yesterday, todaySmall, transcribingNow, closeSettings, minimize
     case zoomWindow, notchAtRest, edit, window, undo
@@ -309,7 +310,14 @@ public enum Phrase: String, CaseIterable, Sendable {
     notAllowed|Not allowed|Нет доступа
     notYet|Not in this build yet|Пока не работает
     partNotReady|This build cannot do it yet. The choices are kept, the buttons will come alive in a later one.|Эта сборка так пока не умеет. Выбор сохраняется, кнопки заработают в следующих.
-    loginNotReady|The choice is kept, but this build does not start by itself yet|Выбор сохранится, но сама эта сборка пока не запускается
+    loginNotReady|Not in a debug run|В отладочном запуске недоступно
+    loginNeedsApproval|macOS does not allow it yet. Switch Ithildin on in Login Items.|macOS пока не разрешает. Включи Ithildin в разделе «Объекты входа».
+    loginWrongFolder|Only from the Applications folder. Move Ithildin there, open it and switch this on.|Только из папки «Программы». Перенеси туда Ithildin, открой и включи здесь.
+    loginFailed|The start at login could not be changed.|Не удалось изменить запуск при входе.
+    systemSettings|System Settings|Системные настройки
+    notAsked|Not asked yet|Ещё не спрашивали
+    microphoneOnly|Microphone only|Только микрофон
+    noNotch|There is no screen with a notch now. This version shows nothing without one.|Сейчас нет экрана с вырезом. Без него эта версия ничего не показывает.
     takeOver|Take over|Перенять
     takeOverReady|Ithildin does nothing here until you take over|Ithildin ничего не делает, пока не перенять
     takeOverConfirm|Yes, take over|Да, перенять

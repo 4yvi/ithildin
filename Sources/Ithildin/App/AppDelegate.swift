@@ -4,6 +4,8 @@ import NotchCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let options: LaunchOptions
+    /// Kept for as long as the app runs. Nil when nothing real is behind it.
+    var instance: SingleInstance?
     private var controller: NotchController?
     private var model: IslandModel?
     private var settings: SettingsWindowController?
@@ -16,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         world.isRussian = options.settings.language == .ru
         let home = SettingsStore.home
         // The demo, the pictures and the measurements touch nothing real.
-        let isLive = options.command == .run && !options.hasNoServices || options.command == .benchLive
+        let isLive = options.isLive
         let migrated = isLive ? ServiceMemory(home: home).migrated(options.settings) : nil
         let start = migrated ?? options.settings
         let live = isLive ? LiveServices(home: home, settings: start) : nil
@@ -26,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = NotchController(panel: panel, settings: model.settings)
         let preview = NotchPreview(model: model, panel: panel, controller: controller)
         let settings = SettingsWindowController(model: SettingsModel(island: model, preview: preview))
+        settings.model.hasNotch = { NSScreen.screens.contains { NotchMetrics($0) != nil } }
         settings.model.tab = options.effectTab
         settings.model.search = options.search
         (self.model, self.controller, self.settings, self.live) = (model, controller, settings, live)
@@ -63,7 +66,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .run:
             model.servicesChanged()
             live?.start()
-            if let section = options.section { settings.show(section) }
+            let isFirst = live != nil && ServiceMemory(home: home).isFirstStart()
+            if isFirst && start.launchesAtLogin { live?.login?.switchOnAtFirstStart() }
+            // There is no icon anywhere, so the first time the window tells that the app runs and what can be switched on.
+            if let section = options.section ?? (isFirst ? .general : nil) { settings.show(section) }
+            instance?.watch { [weak settings] in settings?.show() }
         case .snapshot:
             break
         }
@@ -71,6 +78,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Hooks that wait get no answer, the questions stay in the terminal.
     func applicationWillTerminate(_ notification: Notification) { live?.stop() }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) { settings?.model.refresh() }
 
     /// Opened again from the Finder: there is nothing else to show.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

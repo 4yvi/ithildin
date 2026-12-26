@@ -82,6 +82,14 @@ A request to `ip-api.com` every 30 seconds and after a change of the network. Ne
 
 While CalMirror or Meeting Reporter still does the work of a part, that part is on standby: sync allows only a dry run, the recorder neither listens for calls nor touches recordings. "Take over" ends that and works only after the other program has quit.
 
+## Start
+
+`main.swift` reads the arguments and, when the real services are to run, claims `instance.lock` in the home folder (`SingleInstance`) before anything else is made. The lock is an `flock`, so the system frees it however the process ends. A second copy adds a byte to the file and exits with 0; the first one watches the file and shows its settings. `--demo`, `--snapshot`, `--bench` and `--no-services` take no lock, and a folder of its own in `ITHILDIN_HOME` has a lock of its own.
+
+At the very first start (`first.start` in `ServiceMemory`) the settings open on General and `LoginService` registers the app with `SMAppService`, only from `/Applications` or `~/Applications`. After that only a click changes it: the switch shows the state of the system, which is read again whenever the window comes to the front. With `ITHILDIN_HOME` there is no `LoginService` at all.
+
+General shows the permissions as the system has them. Looking never asks, only the buttons do. `SystemSoundPermissions` reads those of the microphone and of the sound of calls.
+
 ## Settings and files
 
 Settings are one JSON value under `settings.v1` in the defaults of the app. Reading never fails: a broken value becomes the default one, and unknown keys are kept for the version that wrote them. `ITHILDIN_HOME=<folder>` moves settings, socket, helper and the Claude Code settings into that folder, so a debug run stays away from the real ones.

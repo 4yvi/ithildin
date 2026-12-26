@@ -85,6 +85,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        // Another copy may have called, then the system does not let this one become the active program.
+        window.orderFrontRegardless()
         visibilityChanged()
     }
 
@@ -157,6 +159,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) { visibilityChanged() }
+
+    func windowDidBecomeKey(_ notification: Notification) { model.windowOpened() }
 
     func windowDidMiniaturize(_ notification: Notification) {
         visibilityChanged()

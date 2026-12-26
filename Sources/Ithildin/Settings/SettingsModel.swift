@@ -87,7 +87,9 @@ final class SettingsModel {
     /// What the services say, as plain values: the pages are drawn again only when something is different.
     struct Facts: Equatable {
         var isDemo = false
-        var calendarAccess = AccessState.unknown, soundAccess = AccessState.unknown
+        var hasNotch = true
+        var login = LoginState.off, loginProblem: String?
+        var calendarAccess = AccessState.unknown, soundAccess = AccessState.unknown, lacksOnlyCallAudio = false
         var hasCalendar = false, hasRecorder = false, hasSync = false, hasClaude = false, hasLogin = false, hasCountry = false
         var personal: [CalendarChoice] = [], work: [CalendarChoice] = []
         var recent: [RecordingRow] = []
@@ -126,6 +128,9 @@ final class SettingsModel {
     /// Asks for a folder. The answer comes later or not at all.
     @ObservationIgnored var askForFolder: (@escaping (String) -> Void) -> Void = { _ in }
 
+    /// Whether there is a screen to show anything on.
+    @ObservationIgnored var hasNotch: () -> Bool = { true }
+
     @ObservationIgnored private let island: IslandModel
     @ObservationIgnored private let preview: NotchPreview?
 
@@ -144,7 +149,9 @@ final class SettingsModel {
     /// The services have changed, or the settings have.
     func refresh() {
         if settings != island.settings { settings = island.settings }
-        var new = Facts(isDemo: services.isDemo)
+        var new = Facts(isDemo: services.isDemo, hasNotch: hasNotch())
+        (new.login, new.loginProblem) = (services.login.loginState, services.login.loginProblem)
+        new.lacksOnlyCallAudio = services.recorder.lacksOnlyCallAudio
         (new.calendarAccess, new.soundAccess) = (services.calendar.access, services.recorder.soundAccess)
         (new.hasCalendar, new.hasRecorder, new.hasSync) = (services.calendar.isReady, services.recorder.isReady, services.sync.isReady)
         (new.hasClaude, new.hasLogin, new.hasCountry) = (services.claude.isReady, services.login.isReady, services.country.isReady)
@@ -183,9 +190,11 @@ final class SettingsModel {
         endTrial()
     }
 
-    /// The window comes to the front. Other programs may have written to the settings of Claude Code.
+    /// The window comes to the front. Other programs may have written to the settings of Claude Code, and the owner may be
+    /// coming back from the settings of the system.
     func windowOpened() {
         services.claude.readHookStatus()
+        services.login.readLoginState()
         refresh()
     }
 
@@ -215,10 +224,13 @@ final class SettingsModel {
 
     func setLanguage(_ lang: Lang) { change { $0.speak(lang) } }
 
+    /// The setting keeps only the wish, the switch shows what the system says.
     func setLaunchesAtLogin(_ isOn: Bool) {
         change { $0.launchesAtLogin = isOn }
         services.login.setLaunchesAtLogin(isOn)
     }
+
+    func openLoginSettings() { services.login.openLoginSettings() }
 
     func reset() { change { $0.reset() } }
 

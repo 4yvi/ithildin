@@ -78,12 +78,18 @@ protocol RecorderProviding: Provider {
     func putSummaryOff()
     /// The microphone and the sound of the calls.
     var soundAccess: AccessState { get }
+    /// The microphone is allowed, the sound of the calls is not.
+    var lacksOnlyCallAudio: Bool { get }
     func requestSoundAccess()
     /// Where the recordings lie while the owner has not chosen a place.
     var usualFolder: String { get }
     /// Nil once it is done, or when there is nothing to take over.
     var recorderTakeover: Takeover? { get }
     func takeOverRecording()
+}
+
+extension RecorderProviding {
+    var lacksOnlyCallAudio: Bool { false }
 }
 
 /// How a removal has ended.
@@ -130,9 +136,24 @@ protocol CountryProviding: Provider {
     var otherProgram: String? { get }
 }
 
+enum LoginState: Equatable {
+    case off, on
+    /// Registered, but the owner has to allow it in the settings of the system, or has forbidden it there.
+    case needsApproval
+    /// Off, and cannot be switched on: the app is not in the folder Applications.
+    case wrongFolder
+}
+
 /// Starting together with the Mac.
 @MainActor
 protocol LoginProviding: Provider {
+    /// As the system has it, not as it was once wished.
+    var loginState: LoginState { get }
+    /// Why the last click has done nothing, in the words of the system.
+    var loginProblem: String? { get }
+    /// Looks again: the system does not tell when it changes.
+    func readLoginState()
+    func openLoginSettings()
     func setLaunchesAtLogin(_ isOn: Bool)
 }
 

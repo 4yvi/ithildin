@@ -13,21 +13,32 @@ struct GeneralPage: View {
     var body: some View {
         let lang = model.lang, facts = model.facts
         PageTitle(title: .general, note: .generalNote, lang: lang)
+        if !facts.hasNotch { NoticeLine(text: Phrase.noNotch(lang)).padding(.top, -10).padding(.bottom, 14) }
         Rows {
             Row(Phrase.language(lang)) {
                 Segments(name: Phrase.language(lang), choices: [(Lang.en, "English"), (.ru, "Русский")], selected: lang) { model.setLanguage($0) }
             }
-            SwitchRow(
-                Phrase.launchAtLogin(lang), note: facts.hasLogin ? nil : Phrase.loginNotReady(lang), isOn: model.settings.launchesAtLogin
-            ) { model.setLaunchesAtLogin($0) }
+            Row(Phrase.launchAtLogin(lang), note: loginNote?(lang)) {
+                if facts.login == .needsApproval {
+                    TextButton(Phrase.systemSettings(lang), name: Phrase.systemSettings(lang) + ", " + Phrase.launchAtLogin(lang)) {
+                        model.openLoginSettings()
+                    }
+                }
+                Switch(name: Phrase.launchAtLogin(lang), isOn: facts.login == .on) { model.setLaunchesAtLogin($0) }
+                    .disabled(!facts.hasLogin || facts.login == .wrongFolder)
+            }
         }
+        NoticeLine(text: facts.loginProblem.map { Phrase.loginFailed(lang) + " " + $0 })
         Heading(Phrase.permissions(lang))
         Rows {
             Row(Phrase.calendars(lang), note: Phrase.calendarAccessNote(lang)) {
                 access(facts.calendarAccess, isReady: facts.hasCalendar, name: Phrase.calendars(lang)) { model.allowCalendars() }
             }
             Row(Phrase.microphoneAndCallAudio(lang), note: Phrase.recorderAccessNote(lang)) {
-                access(facts.soundAccess, isReady: facts.hasRecorder, name: Phrase.microphoneAndCallAudio(lang)) { model.allowSound() }
+                access(
+                    facts.soundAccess, isReady: facts.hasRecorder, lacksOnlyCallAudio: facts.lacksOnlyCallAudio,
+                    name: Phrase.microphoneAndCallAudio(lang)
+                ) { model.allowSound() }
             }
         }
         Heading(Phrase.reset(lang))
@@ -38,17 +49,34 @@ struct GeneralPage: View {
         }
     }
 
+    private var loginNote: Phrase? {
+        if !model.facts.hasLogin { return .loginNotReady }
+        return switch model.facts.login {
+        case .on, .off: nil
+        case .needsApproval: .loginNeedsApproval
+        case .wrongFolder: .loginWrongFolder
+        }
+    }
+
+    /// What the system says, and a button when there is something to do about it. Without a service nobody needs the access
+    /// yet, so nobody asks for it.
     @ViewBuilder private func access(
-        _ access: AccessState, isReady: Bool, name: String, ask: @escaping () -> Void
+        _ access: AccessState, isReady: Bool, lacksOnlyCallAudio: Bool = false, name: String, ask: @escaping () -> Void
     ) -> some View {
         let lang = model.lang
-        if !isReady {
+        if !isReady && access == .unknown && !lacksOnlyCallAudio {
             word(.notYet)
-        } else if access == .granted {
-            word(.allowed)
         } else {
-            if access == .denied { word(.notAllowed) }
-            TextButton(Phrase.allowAccess(lang), name: Phrase.allowAccess(lang) + ", " + name, action: ask)
+            switch access {
+            case .granted: word(.allowed)
+            case .denied: word(.notAllowed)
+            case .unknown: word(lacksOnlyCallAudio ? .microphoneOnly : .notAsked)
+            }
+            if isReady && access != .granted {
+                // The system asks only once, after that there is a switch.
+                let title = (access == .denied ? Phrase.systemSettings : .allowAccess)(lang)
+                TextButton(title, name: title + ", " + name, action: ask)
+            }
         }
     }
 

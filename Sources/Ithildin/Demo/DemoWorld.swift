@@ -45,6 +45,7 @@ final class DemoWorld {
     private var transcribed: String?
     private(set) var hookStatus: HookStatus
     private(set) var soundAccess: AccessState
+    private(set) var loginState = LoginState.on
     private(set) var dryRunReport: SyncReport?
     private(set) var mirrored: [SyncCopy]?
     private(set) var removal: Removal?
@@ -173,7 +174,14 @@ extension DemoWorld: StateProviding {
 }
 
 extension DemoWorld: LoginProviding {
-    func setLaunchesAtLogin(_ isOn: Bool) {}
+    var loginProblem: String? { nil }
+    func readLoginState() {}
+    func openLoginSettings() {}
+
+    func setLaunchesAtLogin(_ isOn: Bool) {
+        loginState = isOn ? .on : .off
+        onChange()
+    }
 }
 
 extension DemoWorld: ClaudeProviding {
