@@ -113,6 +113,8 @@ struct Blocks: View {
     var count: Int
     var color: Color
 
+    static func percent(_ progress: Double) -> String { "\(Int((progress * 100).rounded()))%" }
+
     var body: some View {
         let lit = max(0, min(count, Int((progress * Double(count) + 0.5).rounded(.down))))
         ZStack {
@@ -121,7 +123,7 @@ struct Blocks: View {
         }
         .frame(width: Double(count) * 7 - 2, height: 8)
         .accessibilityElement()
-        .accessibilityLabel("\(Int(progress * 100))%")
+        .accessibilityLabel(Self.percent(progress))
     }
 
     private struct BlockShape: Shape {

@@ -122,6 +122,22 @@ func calendarsScrollBothWays(style: CalendarStyle) {
     #expect(strip.offset == strip.content - 590)
 }
 
+/// A lone button and those of a meeting stand on the right, several others in a row under the text.
+/// The percentage of a transcription is left to its bar.
+@MainActor
+@Test func aLoneButtonStandsOnTheRight() {
+    func main(_ state: StateID) -> PanelState.Item {
+        var scene = DemoWorld.Scene()
+        scene.states = [state]
+        let (model, _) = model(scene)
+        return PanelState.Item(id: state, content: model.builder.content(of: state))
+    }
+    for state in [StateID.rec, .call, .done, .soon, .begun] { #expect(CardView.isBeside(main(state)), "\(state)") }
+    for state in [StateID.ask, .offer, .stop, .ready] { #expect(!CardView.isBeside(main(state)), "\(state)") }
+    let transcription = main(.trans).content
+    #expect(transcription.progress != nil && !(transcription.title + transcription.detail).contains("%"))
+}
+
 /// The three newest by their beginning, whatever the notch tells about, and none while others may see the screen.
 @MainActor
 @Test func theLatestRecordingsInThePanel() {
