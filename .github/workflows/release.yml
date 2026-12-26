@@ -18,7 +18,8 @@ jobs:
           brew list cmake >/dev/null 2>&1 || brew install cmake
           scripts/build-native.sh
       - name: Test
-        run: swift test
+        # One at a time: many tests wait for the main thread, and the machine is slow.
+        run: swift test --no-parallel
       - name: Package
         run: scripts/package.sh "${GITHUB_REF_NAME#v}"
       - name: Check the app
