@@ -43,7 +43,7 @@ public struct SessionFile: Equatable, Sendable {
             return abs(quarters) < 4 * 27 && abs(quarters - quarters.rounded()) * 900 <= 2
         }
         // In no form that is known. A process cannot be younger than its file.
-        return date(json["startedAt"]).map { begun.timeIntervalSince($0) <= startup } ?? true
+        return date(json["startedAt"]).map { begun.timeIntervalSince($0) <= startup } ?? false
     }
 
     /// Milliseconds or seconds since 1970, or a text with a time zone. Nil for what cannot be a date of our days.

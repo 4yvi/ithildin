@@ -284,7 +284,7 @@ struct ClaudeTests {
     @Test func onlyTheFilesOfSessionsAreRead() throws {
         let home = try temporaryHome(), folder = SessionFolder(url: home, processes: Processes(begun: { $0 == 19 ? nil : Date() }, host: { _ in "example.terminal" }))
         defer { try? FileManager.default.removeItem(at: home) }
-        func note(_ pid: Int) -> String { #"{"pid":\#(pid),"sessionId":"s\#(pid)","name":"Star map"}"# }
+        func note(_ pid: Int) -> String { #"{"pid":\#(pid),"sessionId":"s\#(pid)","name":"Star map","startedAt":\#(Int(Date().timeIntervalSince1970 * 1000))}"# }
         func put(_ name: String, _ text: String) throws { try Data(text.utf8).write(to: home.appendingPathComponent(name)) }
         try put("11.json", note(11))
         for name in ["12.key", "013.json", "+14.json", "1.json"] { try put(name, note(12)) }

@@ -153,11 +153,8 @@ extension ContentBuilder {
 
     /// Whether the list below says it already. An error stays above too: only there is its reason.
     private func isListed(_ id: StateID, main: StateID?, in rows: [PanelState.Session]) -> Bool {
-        switch id {
-        case .work: main != .work
-        case .done: settings.enabledParts.contains(.claude) && rows.prefix(Self.sessionLimit).contains { $0.state == .done }
-        default: false
-        }
+        guard id == .done || id == .work && main != .work else { return false }
+        return settings.enabledParts.contains(.claude) && rows.prefix(Self.sessionLimit).contains { $0.state == id }
     }
 
     private func day(offset: Int, selected: String?) -> PanelState.Day {
