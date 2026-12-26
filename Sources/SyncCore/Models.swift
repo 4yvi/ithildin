@@ -110,7 +110,7 @@ public struct DirectionReport: Equatable, Sendable {
     public var updated = 0
     public var deleted = 0
     public var skipped = 0
-    /// Copies nobody can tell the origin of. They are deleted by `removeStrays` only.
+    /// Copies left alone: changed by the owner, or of unknown origin. They are deleted by `remove` only.
     public var strays = 0
     public init() {}
     public var changes: Int { created + updated + deleted }
@@ -129,6 +129,10 @@ public struct PassReport: Equatable, Sendable {
     public var personalToCorp = DirectionReport()
     public var corpToPersonal = DirectionReport()
     public var dryRun = false
+    /// The number of exactly these changes. An answer of the owner is good for them only.
+    public var plan = ""
+    /// The copies that are left alone.
+    public var left: [SyncCopy] = []
     public init() {}
     public var changes: Int { personalToCorp.changes + corpToPersonal.changes }
 
@@ -149,8 +153,10 @@ public struct PassReport: Equatable, Sendable {
 public enum SyncError: Error, Equatable {
     case notConfigured
     case sameCalendar
-    /// Nothing has been written. The owner has to agree to these numbers first.
-    case tooMuch(SyncReport, because: HoldReason = .large)
-    /// The copies of the last run are there, but without their marks: another run would only make more of them.
-    case marksLost(Int)
+}
+
+/// Nothing has been written. The owner has to agree to exactly this plan first.
+public struct Held: Error, Equatable {
+    public var report: PassReport
+    public var reason: HoldReason
 }

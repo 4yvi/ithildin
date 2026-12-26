@@ -25,9 +25,13 @@ final class SyncEngineTests: XCTestCase {
                              end: start.addingTimeInterval(hours * 3600), location: location, notes: notes)
     }
 
-    private func sync(dryRun: Bool = false, allowed: SyncReport = SyncReport()) throws -> PassReport {
-        return try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal,
-                              now: now, dryRun: dryRun, consent: .init(allowed))
+    private func sync(dryRun: Bool = false, allowed: SyncReport? = nil) throws -> PassReport {
+        let plan = try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, dryRun: true)
+        if dryRun { return plan }
+        return try asking {
+            try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal,
+                           now: now, consent: .init(allowed == plan.total ? plan.plan : nil))
+        }
     }
 
     func testPersonalEventBecomesAnonymousBlockInCorp() throws {
@@ -88,9 +92,7 @@ final class SyncEngineTests: XCTestCase {
         store.add(event("p1", "A", hoursFromNow: 2), to: "personal")
         _ = try sync()
         store.remove(id: "p1")
-        // The calendar is empty now, so it asks.
-        XCTAssertThrowsError(try sync()) { XCTAssertEqual($0 as? SyncError, .tooMuch(SyncReport(removed: 1), because: .sourcesGone)) }
-        let report = try sync(allowed: SyncReport(removed: 1))
+        let report = try sync()
         XCTAssertEqual(report.personalToCorp.deleted, 1)
         XCTAssertEqual(store.events["corp"]?.count, 0)
     }
@@ -135,7 +137,7 @@ final class SyncEngineTests: XCTestCase {
         for i in 0..<30 { store.add(event("p\(i)", "E\(i)", hoursFromNow: Double(i + 1)), to: "personal") }
         _ = try sync(allowed: SyncReport(added: 30))
         for i in 0..<30 { store.remove(id: "p\(i)") }
-        XCTAssertThrowsError(try sync()) { XCTAssertEqual($0 as? SyncError, .tooMuch(SyncReport(removed: 30), because: .sourcesGone)) }
+        XCTAssertThrowsError(try sync()) { XCTAssertEqual($0 as? Asked, .tooMuch(SyncReport(removed: 30), because: .sourcesGone)) }
         XCTAssertEqual(store.events["corp"]?.count, 30)
         XCTAssertEqual(try sync(allowed: SyncReport(removed: 30)).personalToCorp.deleted, 30)
     }
@@ -149,8 +151,8 @@ final class SyncEngineTests: XCTestCase {
         store.add(event("p1", "A", hoursFromNow: 2), to: "personal")
         store.add(event("c1", "B", hoursFromNow: 4), to: "corp")
         _ = try sync()
-        XCTAssertEqual(try engine.removeAllMirrors(personalID: "personal", corpID: "corp",
-                                                   settings: settings, journal: &journal, now: now), 2)
+        let mirrors = try engine.mirrors(personalID: "personal", corpID: "corp", settings: settings, journal: journal, now: now)
+        XCTAssertEqual(try engine.remove(mirrors.ours, journal: &journal).count, 2)
         XCTAssertEqual(store.events["personal"]?.map { $0.id }, ["p1"])
         XCTAssertEqual(store.events["corp"]?.map { $0.id }, ["c1"])
     }

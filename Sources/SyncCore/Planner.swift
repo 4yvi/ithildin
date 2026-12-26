@@ -11,24 +11,54 @@ struct Plan {
     struct Create: Equatable {
         var hash: String
         var draft: EventDraft
+        var source: String
+    }
+
+    /// A copy next to its event.
+    struct Found {
+        var mirror: MirrorCopy
+        var draft: EventDraft
+        var source: String
+        /// It shows what we have written the last time, not what the event is now.
+        var isOld: Bool
+        /// What we wanted to be in it.
+        var written: Fingerprint
     }
 
     var direction: Direction
     var targetCalendarID: String
     var creates: [Create] = []
-    var updates: [(mirror: MirrorCopy, draft: EventDraft)] = []
     var deletes: [MirrorCopy] = []
-    /// Copies that may be ours, but nothing proves it.
-    var strays: [MirrorCopy] = []
-    /// Copies next to their events, up to date or to be updated.
-    var found: [MirrorCopy] = []
+    var found: [Found] = []
+    /// Copies the owner has changed, or that nothing proves to be ours.
+    var left: [(mirror: MirrorCopy, reason: SyncCopy.Reason)] = []
     var skipped = 0
-    /// Copies of the last run that are gone, and how many of them are still there without their marks.
-    var gone = 0, unmarked = 0
+    /// Copies of the last run that are gone.
+    var gone = 0
+    /// Copies without their marks. Nothing is made in their place.
+    var unmarked: [String] = []
+    /// The events those are now. They are not to be copied back.
+    var unmarkedIDs: Set<String> = []
     var hasLostSources = false
 
+    var updates: [Found] { found.filter(\.isOld) }
+
     func reference(_ mirror: MirrorCopy) -> MirrorReference {
-        MirrorReference(direction: direction, hash: mirror.hash, calendarID: targetCalendarID, start: mirror.event.start)
+        MirrorReference(
+            direction: direction, hash: mirror.hash, calendarID: targetCalendarID, start: mirror.event.start, content: Fingerprint(mirror.event)
+        )
+    }
+
+    func copy(_ mirror: MirrorCopy, _ reason: SyncCopy.Reason? = nil) -> SyncCopy {
+        SyncCopy(event: mirror.event, reason: reason, reference: reference(mirror))
+    }
+
+    /// Everything that would be written, down to the last letter.
+    var lines: [String] {
+        func line(_ draft: EventDraft) -> String { "\(draft)" }
+        return creates.map { "create \($0.hash) \(line($0.draft))" }
+            + updates.map { "update \($0.mirror.event) \(line($0.draft))" } + deletes.map { "delete \($0.event)" }
+            + unmarked.map { "leave \($0)" } + [direction.rawValue, targetCalendarID]
     }
 }
 
@@ -40,13 +70,16 @@ struct Planner {
     let journal: Journal
     let now: Date
 
-    func plan(source: [CalendarEvent], target: [CalendarEvent]) -> Plan {
+    private typealias Wanted = (source: CalendarEvent, draft: EventDraft)
+
+    /// - Parameter ignored: events of the source that once were copies.
+    func plan(source: [CalendarEvent], target: [CalendarEvent], ignoring ignored: Set<String> = []) -> Plan {
         var plan = Plan(direction: direction, targetCalendarID: targetCalendarID)
 
         // What the target should contain, by source hash. Mirrors are never sources (no loops).
-        var wanted: [String: (source: CalendarEvent, draft: EventDraft)] = [:]
+        var wanted: [String: Wanted] = [:]
         for event in source where !event.isMirror {
-            guard isEligible(event) else {
+            guard isEligible(event), !ignored.contains(event.id) else {
                 plan.skipped += 1
                 continue
             }
@@ -58,23 +91,17 @@ struct Planner {
         var existing: [String: [MirrorCopy]] = [:]
         for event in target {
             guard let marker = Marker.parse(event.notes), marker.direction == direction else { continue }
-            if MirrorCheck.isPlain(event) {
-                existing[marker.hash, default: []].append(MirrorCopy(event: event, hash: marker.hash))
-            } else {
-                plan.skipped += 1
-            }
+            existing[marker.hash, default: []].append(MirrorCopy(event: event, hash: marker.hash))
         }
 
         for hash in wanted.keys.sorted() {
-            guard let (source, draft) = wanted[hash] else { continue }
-            let copies = existing[hash] ?? [], real = copies.filter { Self.isSameStart($0.event, source) }
-            plan.skipped += copies.count - real.count
-            if real.isEmpty { create(draft, hash, target, &plan) } else { keep(real, draft, &plan) }
+            guard let item = wanted[hash] else { continue }
+            let copies = existing[hash] ?? [], inPlace = copies.filter { Self.isSameStart($0.event, item.source) }
+            plan.skipped += copies.count - inPlace.count
+            if inPlace.isEmpty { create(item, hash, target, &plan) } else { keep(inPlace, item, &plan) }
         }
-        var orphans: [MirrorCopy] = []
-        for hash in existing.keys.sorted() where wanted[hash] == nil { orphans += judge(existing[hash] ?? [], hash, &plan) }
-        plan.deletes += orphans
-        plan.hasLostSources = hasLostSources(orphans, plan, isEmpty: !source.contains { !$0.isMirror })
+        for hash in existing.keys.sorted() where wanted[hash] == nil { judge(existing[hash] ?? [], hash, &plan) }
+        plan.hasLostSources = hasLostSources(plan, wanted: wanted)
         return plan
     }
 
@@ -86,65 +113,75 @@ struct Planner {
         return abs(mirror.start.timeIntervalSince(source.start)) <= 1
     }
 
-    private func create(_ draft: EventDraft, _ hash: String, _ target: [CalendarEvent], _ plan: inout Plan) {
-        plan.creates.append(Plan.Create(hash: hash, draft: draft))
-        guard let entry = journal.entry(direction, hash, in: targetCalendarID) else { return }
-        // It is at the same time under the same title, only without its mark, or the server has added people to it.
-        let isThere = target.contains { event in
-            let mark = Marker.parse(event.notes)
-            return (mark == nil || mark?.hash == hash) && event.title == draft.title
-                && abs(event.start.timeIntervalSince(draft.start)) <= 1 && abs(event.end.timeIntervalSince(draft.end)) <= 1
+    private func create(_ item: Wanted, _ hash: String, _ target: [CalendarEvent], _ plan: inout Plan) {
+        let draft = item.draft, entry = journal.entry(direction, hash, in: targetCalendarID)
+        // Our copy, or the same thing at the same time: the server has taken the mark out of it and may have given it another
+        // name, or the owner has emptied the notes.
+        let unmarked = entry.flatMap { entry in
+            target.first { event in
+                !event.isMirror && Self.isSameStart(event, item.source) && (entry.ids.contains(event.id)
+                    || event.title == draft.title && abs(event.end.timeIntervalSince(draft.end)) <= 1)
+            }
         }
-        // A copy that was read back is deleted by its owner every now and then, and just comes back.
-        if entry.wasSeen && !isThere { return }
-        plan.gone += 1
-        // The mark may live until the server has had its turn, so a copy that has been read back is no proof that marks
-        // are kept. The first time it may be the owner who has emptied the notes, the second time it is not.
-        if isThere && (!entry.wasSeen || entry.ids.count > 1) { plan.unmarked += 1 }
-    }
-
-    /// One of the copies at the right time is the mirror: the one we know, or one that is right already, or the only one.
-    private func keep(_ copies: [MirrorCopy], _ draft: EventDraft, _ plan: inout Plan) {
-        let entry = journal.entry(direction, copies[0].hash, in: targetCalendarID)
-        let known = entry?.ids.last.flatMap { id in copies.firstIndex { $0.event.id == id } }
-        guard let kept = known ?? copies.firstIndex(where: { matches($0.event, draft) }) ?? (copies.count == 1 ? 0 : nil) else {
-            // Any of them may be the one somebody has made something of.
-            plan.strays += copies
+        if let unmarked {
+            plan.unmarkedIDs.insert(unmarked.id)
+            if entry?.isLetGo == true { plan.skipped += 1 } else { plan.unmarked.append(hash) }
             return
         }
-        if !matches(copies[kept].event, draft) { plan.updates.append((copies[kept], draft)) }
-        plan.found.append(copies[kept])
-        for (index, copy) in copies.enumerated() where index != kept {
-            if let entry, isOurs(copy, entry) { plan.deletes.append(copy) } else { plan.strays.append(copy) }
-        }
+        plan.creates.append(Plan.Create(hash: hash, draft: draft, source: fnv1a(item.source.id)))
+        // A copy that was read back is deleted by its owner every now and then, and just comes back.
+        if let entry, !entry.wasSeen, !target.contains(where: { $0.id == entry.ids.last }) { plan.gone += 1 }
     }
 
-    /// Nothing is lost with it: we know it by its name, or there is nothing in it but the time and the mark.
-    private func isOurs(_ copy: MirrorCopy, _ entry: Journal.Entry) -> Bool {
-        if entry.ids.contains(copy.event.id) { return true }
-        let isBare = normalize(copy.event.notes) == Marker.make(direction, hash: copy.hash) && normalize(copy.event.location).isEmpty
-        return direction == .personalToCorp && isBare && copy.event.title == settings.blockTitle && copy.event.url == nil
+    /// Nobody has changed anything in it since we wrote it or found it right.
+    private func isUntouched(_ copy: MirrorCopy, _ entry: Journal.Entry?) -> Bool {
+        MirrorCheck.isPlain(copy.event) && entry?.kept?.isKept(in: Fingerprint(copy.event)) == true
     }
 
-    /// The event these are copies of is gone. Returns those to be deleted.
-    private func judge(_ copies: [MirrorCopy], _ hash: String, _ plan: inout Plan) -> [MirrorCopy] {
-        guard let entry = journal.entry(direction, hash, in: targetCalendarID) else {
-            plan.strays += copies
-            return []
+    /// One of the untouched copies at the right time is the mirror: the one we know, or one that is right already, or the first.
+    /// When there is none the event has a copy all the same, only that it is the owner's now.
+    private func keep(_ copies: [MirrorCopy], _ item: Wanted, _ plan: inout Plan) {
+        let entry = journal.entry(direction, copies[0].hash, in: targetCalendarID), wanted = Fingerprint(item.draft)
+        func isRight(_ copy: MirrorCopy) -> Bool { MirrorCheck.isPlain(copy.event) && wanted.isKept(in: Fingerprint(copy.event)) }
+        let ours = copies.filter { isRight($0) || isUntouched($0, entry) }
+        plan.left += copies.filter { !ours.contains($0) }.map { ($0, .changed) }
+        guard let kept = ours.firstIndex(where: { $0.event.id == entry?.ids.last }) ?? ours.firstIndex(where: isRight) ?? ours.indices.first else {
+            return
         }
-        let inPlace = copies.filter { entry.isAtStart(of: $0.event) }
-        plan.skipped += copies.count - inPlace.count
-        plan.strays += inPlace.filter { !isOurs($0, entry) }
-        return inPlace.filter { isOurs($0, entry) }
+        // The server may have made something else of what we have written. That is no reason to write it again.
+        let isWritten = entry?.written.map(wanted.hasSameText) == true && isUntouched(ours[kept], entry), isOld = !isWritten && !isRight(ours[kept])
+        plan.found.append(Plan.Found(
+            mirror: ours[kept], draft: item.draft, source: fnv1a(item.source.id), isOld: isOld, written: isOld ? entry?.written ?? wanted : wanted
+        ))
+        let twins = ours.indices.filter { $0 != kept }.map { ours[$0] }
+        if entry == nil { plan.left += twins.map { ($0, .noOriginal) } } else { plan.deletes += twins }
+    }
+
+    /// The event these are copies of is gone.
+    private func judge(_ copies: [MirrorCopy], _ hash: String, _ plan: inout Plan) {
+        let entry = journal.entry(direction, hash, in: targetCalendarID)
+        for copy in copies {
+            if let entry, !entry.isAtStart(of: copy.event) {
+                plan.skipped += 1
+            } else if isUntouched(copy, entry) {
+                plan.deletes.append(copy)
+            } else {
+                plan.left.append((copy, entry?.kept == nil ? .noOriginal : .changed))
+            }
+        }
     }
 
     /// Nobody deletes most of a calendar in a moment, but an account that is being set up again looks like that. What is
-    /// over does not count: some servers keep only what is ahead, and every weekend would bring a question.
-    private func hasLostSources(_ orphans: [MirrorCopy], _ plan: Plan, isEmpty: Bool) -> Bool {
-        if isEmpty { return !orphans.isEmpty }
-        func ahead(_ mirrors: [MirrorCopy]) -> Int { mirrors.filter { $0.event.end > now }.count }
-        let lost = ahead(orphans)
-        return lost > settings.usualLosses && lost * 2 > lost + ahead(plan.found)
+    /// over does not count: some servers keep only what is ahead, and every weekend would bring a question. Nor does a date
+    /// that has only been moved.
+    private func hasLostSources(_ plan: Plan, wanted: [String: Wanted]) -> Bool {
+        var moved = Dictionary(plan.creates.map { ($0.source, 1) }, uniquingKeysWith: +), lost = 0
+        for mirror in plan.deletes where wanted[mirror.hash] == nil && mirror.event.end > now {
+            let source = journal.entry(direction, mirror.hash, in: targetCalendarID)?.source ?? ""
+            if let count = moved[source], count > 0 { moved[source] = count - 1 } else { lost += 1 }
+        }
+        let rest = plan.found.filter { $0.mirror.event.end > now }.count
+        return lost > settings.usualLosses && lost > rest
     }
 
     // MARK: - Drafts
@@ -181,22 +218,5 @@ struct Planner {
                               isAllDay: event.isAllDay, location: event.location, notes: notes,
                               url: event.url, isBusy: event.isBusy)
         }
-    }
-
-    /// Lenient comparison: servers rewrite notes (line endings, HTML) and drop URLs, so we compare
-    /// notes without whitespace and ignore the URL. Prevents endless update loops.
-    func matches(_ event: CalendarEvent, _ draft: EventDraft) -> Bool {
-        if event.title != draft.title { return false }
-        if abs(event.start.timeIntervalSince(draft.start)) > 1 { return false }
-        if abs(event.end.timeIntervalSince(draft.end)) > 1 { return false }
-        if event.isAllDay != draft.isAllDay { return false }
-        if event.isBusy != draft.isBusy { return false }
-        if normalize(event.location) != normalize(draft.location) { return false }
-        if direction == .corpToPersonal && normalize(event.notes) != normalize(draft.notes) { return false }
-        return true
-    }
-
-    private func normalize(_ text: String?) -> String {
-        return (text ?? "").components(separatedBy: .whitespacesAndNewlines).joined()
     }
 }

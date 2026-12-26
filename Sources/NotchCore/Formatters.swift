@@ -130,27 +130,44 @@ public struct Formatters: Equatable, Sendable {
 
     public func marksLost(_ count: Int) -> String {
         pick(
-            "The calendar server removes the marks from the copies (\(count)). The sync has stopped, or it would make them again and again.",
-            "Сервер календаря стирает метки у копий (\(count)). Синхронизация остановлена, иначе копии множились бы."
+            "\(count) cop\(count == 1 ? "y has" : "ies have") lost the mark of the sync",
+            "Копий без метки синхронизации: \(count)"
         )
     }
 
-    /// Marked copies whose events are not known.
-    public func strays(_ count: Int) -> String {
-        pick("\(count) mirrored event\(count == 1 ? "" : "s") without an original", "Копий без исходного события: \(count)")
+    /// Copies changed by the owner, or of unknown origin.
+    public func leftAlone(_ count: Int) -> String {
+        pick("\(count) cop\(count == 1 ? "y" : "ies") the sync does not touch", "Копий, которые синхронизация не трогает: \(count)")
+    }
+
+    /// "January 28, 14:00"
+    public func moment(_ date: Date, isAllDay: Bool, calendar: Calendar) -> String {
+        longDay(date, calendar: calendar) + (isAllDay ? "" : ", " + clock(DayMinute.of(date, calendar: calendar)))
+    }
+
+    /// The end of a removal.
+    public func removed(_ count: Int, refused: Int) -> String {
+        if count == 0 { return Phrase.nothingRemoved(lang) }
+        if refused == 0 { return Phrase.mirroredEventsRemoved(lang) }
+        return pick("\(count) removed, \(refused) changed meanwhile and left alone.", "Удалено: \(count). Изменились и остались: \(refused).")
     }
 
     public func alsoShown(by app: String) -> String {
         pick("\(app) is running and shows the country too. It does no harm, you can quit it.", "\(app) запущен и тоже показывает страну. Это не мешает, его можно закрыть.")
     }
 
-    public func removal(of count: Int) -> String {
+    /// - Parameter others: marked events that stay.
+    public func removal(of count: Int, others: Int = 0) -> String {
+        let rest = others == 0 ? "" : pick(
+            " \(others) more stay\(others == 1 ? "s" : ""): changed by you or of unknown origin.", " Останутся \(others): изменены тобой или неизвестно чьи."
+        )
+        if count == 0 { return Phrase.nothingToRemove(lang) + rest }
         let events = Self.plural(count, "перенесённое событие", "перенесённых события", "перенесённых событий")
         let verb = Self.plural(count, "Удалится", "Удалятся", "Удалятся")
         return pick(
             "This removes \(count) mirrored event\(count == 1 ? "" : "s"). Your own events stay.",
             "\(verb) \(count) \(events). Свои события останутся."
-        )
+        ) + rest
     }
 
     /// Which program still does the work of a part.

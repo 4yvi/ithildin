@@ -3,10 +3,12 @@ import Foundation
 
 /// Two calendars, the engine and its memory.
 final class Desk {
-    let store = InMemoryStore()
+    let store: InMemoryStore
     var settings = SyncSettings()
     var journal = Journal()
     var now = RandomCalendars.now
+
+    init(_ store: InMemoryStore = InMemoryStore()) { self.store = store }
 
     func event(_ id: String, hours: Double, _ edit: (inout CalendarEvent) -> Void = { _ in }) -> CalendarEvent {
         let start = RandomCalendars.now.addingTimeInterval(hours * 3600)
@@ -22,26 +24,31 @@ final class Desk {
     }
 
     @discardableResult
-    func run(_ allowed: SyncReport = SyncReport(), repeats: Bool = false, dryRun: Bool = false) throws -> SyncReport {
-        try pass(allowed, repeats: repeats, dryRun: dryRun).total
+    func run(_ allowed: SyncReport? = nil, dryRun: Bool = false) throws -> SyncReport { try pass(allowed, dryRun: dryRun).total }
+
+    /// - Parameter allowed: the owner looks at the plan and agrees when these are its numbers.
+    func pass(_ allowed: SyncReport? = nil, dryRun: Bool = false) throws -> PassReport {
+        let plan = try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, dryRun: true)
+        if dryRun { return plan }
+        return try pass(consent: .init(allowed == plan.total ? plan.plan : nil))
     }
 
-    func pass(_ allowed: SyncReport = SyncReport(), repeats: Bool = false, dryRun: Bool = false) throws -> PassReport {
-        try SyncEngine(store: store).run(
-            personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, dryRun: dryRun,
-            consent: .init(allowed, repeats: repeats)
-        )
+    func pass(consent: SyncEngine.Consent) throws -> PassReport {
+        try asking { try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, consent: consent) }
     }
 
-    func removeAll(limit: Int = .max) throws -> Int {
-        try SyncEngine(store: store).removeAllMirrors(
-            personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, limit: limit
-        )
+    /// Whatever there is to be done, the owner has seen it.
+    @discardableResult
+    func agree() throws -> PassReport { try pass(consent: .init(pass(dryRun: true).plan)) }
+
+    var engine: SyncEngine { SyncEngine(store: store) }
+
+    func mirrors() throws -> (ours: [SyncCopy], others: Int) {
+        try engine.mirrors(personalID: "personal", corpID: "corp", settings: settings, journal: journal, now: now)
     }
 
-    func removeStrays(limit: Int) throws -> Int {
-        try SyncEngine(store: store).removeStrays(personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, limit: limit)
-    }
+    func remove(_ copies: [SyncCopy]) throws -> Int { try engine.remove(copies, journal: &journal).count }
+    func removeAll() throws -> Int { try remove(mirrors().ours) }
 
     func all(_ calendar: String) -> [CalendarEvent] { store.events[calendar] ?? [] }
     var copies: [CalendarEvent] { (all("personal") + all("corp")).filter(\.isMirror) }
@@ -56,4 +63,13 @@ final class Desk {
         store.add(event, to: calendar)
         for event in rest where first { store.add(event, to: calendar) }
     }
+}
+
+/// What the owner is asked, without the details.
+enum Asked: Error, Equatable {
+    case tooMuch(SyncReport, because: HoldReason = .large)
+}
+
+func asking<Answer>(_ action: () throws -> Answer) throws -> Answer {
+    do { return try action() } catch let held as Held { throw Asked.tooMuch(held.report.total, because: held.reason) }
 }

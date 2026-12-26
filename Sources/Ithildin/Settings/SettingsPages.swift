@@ -342,31 +342,58 @@ struct SyncPage: View {
         }
         .padding(.top, 14)
         NoticeLine(text: facts.hasSync ? model.notice == .askTakeover ? nil : model.syncNoticeText : Phrase.partNotReady(lang))
+        if model.notice == .askRemoval, let mirrored = facts.mirrored, !mirrored.isEmpty { copies(mirrored) { _ in EmptyView() } }
     }
 
     /// What waits for a click.
     @ViewBuilder private func questions(isAble: Bool) -> some View {
         let lang = model.lang
         if case .blocked(let plan, let reason) = model.facts.syncState {
-            let title = model.texts.largePass(added: plan.added, changed: plan.changed, removed: plan.removed)
-            let note: Phrase = switch reason {
-            case .large: .largePassNote
-            case .sourcesGone: .sourcesGoneNote
-            case .copiesGone: .copiesGoneNote
-            }
+            let question = Self.question(reason)
             Rows {
-                Row(title, note: note(lang)) { TextButton(Phrase.allowOnce(lang)) { model.allowBlockedSync() }.disabled(!isAble) }
-            }
-            .padding(.bottom, 14)
-        }
-        if model.strays > 0 {
-            Rows {
-                Row(model.texts.strays(model.strays), note: Phrase.straysNote(lang)) {
-                    TextButton(Phrase.removeStrays(lang)) { model.removeStrays() }.disabled(!isAble)
+                if case .marksLost(let count) = reason { Row(model.texts.marksLost(count), note: Phrase.marksLostNote(lang)) {} }
+                Row(plan.isEmpty ? Phrase.nothingElse(lang) : model.texts.largePass(added: plan.added, changed: plan.changed, removed: plan.removed),
+                    note: question.note?(lang)) {
+                    TextButton(question.answer(lang)) { model.allowBlockedSync() }.disabled(!isAble)
                 }
             }
             .padding(.bottom, 14)
         }
+        let left = model.facts.leftCopies
+        if !left.isEmpty {
+            Rows {
+                Row(model.texts.leftAlone(left.count), note: Phrase.leftAloneNote(lang)) {
+                    TextButton(Phrase.removeLeft(lang)) { model.remove(left) }.disabled(!isAble || !left.contains(where: \.isRemovable))
+                }
+            }
+            copies(left) { copy in
+                if copy.isRemovable {
+                    TextButton(Phrase.removeOne(lang), name: Phrase.removeOne(lang) + ", " + copy.title) { model.remove([copy]) }.disabled(!isAble)
+                }
+            }
+            .padding(.bottom, 14)
+        }
+    }
+
+    private static func question(_ reason: HoldReason) -> (note: Phrase?, answer: Phrase) {
+        switch reason {
+        case .large: (.largePassNote, .allowOnce)
+        case .sourcesGone: (.sourcesGoneNote, .allowOnce)
+        case .copiesGone: (.copiesGoneNote, .allowOnce)
+        case .marksLost: (nil, .leaveThem)
+        case .notShown: (.notShownNote, .allowOnce)
+        }
+    }
+
+    /// Nothing is removed that has not been on the page by its name.
+    private func copies(_ copies: [SyncCopy], @ViewBuilder control: @escaping (SyncCopy) -> some View) -> some View {
+        let rows = Rows {
+            ForEach(copies.indices, id: \.self) { index in
+                Row(copies[index].title, note: model.note(copies[index])) { control(copies[index]) }
+            }
+        }
+        // A long list does not push the rest of the page away. Half a row at its end shows that there is more.
+        return Group { if copies.count > 5 { ScrollView { rows }.frame(height: 226) } else { rows } }.padding(.top, 8)
     }
 
     private var rules: some View {

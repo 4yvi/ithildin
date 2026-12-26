@@ -6,19 +6,22 @@ public struct MirrorReference: Equatable, Sendable {
     public var hash: String
     public var calendarID: String
     public var start: Date
+    /// What was in it when it was planned.
+    var content: Fingerprint
 
-    public init(direction: Direction, hash: String, calendarID: String, start: Date) {
+    init(direction: Direction, hash: String, calendarID: String, start: Date, content: Fingerprint) {
         self.direction = direction
         self.hash = hash
         self.calendarID = calendarID
         self.start = start
+        self.content = content
     }
 }
 
 /// The event is not the copy it was planned to be. It stays as it is, the run goes on without it.
 public struct NotOurs: Error, Equatable {
     public enum Reason: Sendable {
-        case gone, otherCalendar, otherMark, otherStart, hasPeople, repeats
+        case gone, otherCalendar, otherMark, otherStart, otherContent, hasPeople, repeats
     }
 
     public var reason: Reason
@@ -40,5 +43,6 @@ public enum MirrorCheck {
         if (event.attendees ?? 0) > 0 { throw NotOurs(.hasPeople) }
         if event.isRecurring { throw NotOurs(.repeats) }
         if abs(event.start.timeIntervalSince(expected.start)) > 1 { throw NotOurs(.otherStart) }
+        if Fingerprint(event) != expected.content { throw NotOurs(.otherContent) }
     }
 }

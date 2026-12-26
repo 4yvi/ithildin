@@ -8,6 +8,8 @@ import NotchCore
 final class ServiceMemory {
     enum Mark: String {
         case syncIsOurs = "takeover.sync"
+        /// What the owner has seen at the takeover has been done to the end.
+        case firstSyncIsDone = "takeover.sync.done"
         case calMirrorWasRead = "migration.sync.v1"
     }
 

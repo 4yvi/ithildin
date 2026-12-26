@@ -65,6 +65,7 @@ final class InMemoryStore: EventStoring {
             event.isAllDay = draft.isAllDay
             event.location = draft.location
             event.notes = draft.notes
+            event.url = draft.url
             event.isBusy = draft.isBusy
         }
     }

@@ -16,12 +16,16 @@ public enum HoldReason: Equatable, Sendable {
     case sourcesGone
     /// The copies made by the last pass are not there any more.
     case copiesGone
+    /// So many copies are there, but without their marks. Agreeing leaves them as they are: more would only be made in vain.
+    case marksLost(Int)
+    /// The first pass would do something else than has been shown.
+    case notShown
 }
 
 /// What a pass has changed.
 public struct SyncReport: Equatable, Sendable {
     public var added, changed, removed: Int
-    /// Marked copies without an origin. A pass leaves them alone.
+    /// Marked copies changed by the owner, or without an origin. A pass leaves them alone.
     public var strays: Int
 
     public init(added: Int = 0, changed: Int = 0, removed: Int = 0, strays: Int = 0) {

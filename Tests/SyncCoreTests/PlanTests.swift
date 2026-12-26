@@ -2,18 +2,26 @@ import Foundation
 import Testing
 @testable import SyncCore
 
-private let all = SyncEngine.Consent(SyncReport(added: 10_000, changed: 10_000, removed: 10_000), repeats: true)
+/// A pass whose plan the owner has seen.
+private func agreed(
+    _ store: InMemoryStore, _ settings: SyncSettings, _ journal: inout Journal, beforeWrite: () throws -> Void = {}
+) throws -> PassReport {
+    let engine = SyncEngine(store: store), now = RandomCalendars.now
+    let plan = try engine.run(personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, dryRun: true).plan
+    return try engine.run(
+        personalID: "personal", corpID: "corp", settings: settings, journal: &journal, now: now, consent: .init(plan), beforeWrite: beforeWrite
+    )
+}
 
 /// 300 pairs of calendars, three runs each with changes in between. The engine of CalMirror 0.1.0 has written exactly the
-/// same 9815 things in the same order: this number is the digest of its own log.
+/// same 8316 things in the same order: this number is the digest of its own log.
 @Test func writesWhatCalMirrorWrote() throws {
     var digests: [String] = [], writes = 0
     for number in 0..<300 {
         var calendars = RandomCalendars(number)
-        let engine = SyncEngine(store: calendars.store)
         var journal = Journal()
         for _ in 0..<3 {
-            _ = try engine.run(personalID: "personal", corpID: "corp", settings: calendars.settings, journal: &journal, now: RandomCalendars.now, consent: all)
+            _ = try agreed(calendars.store, calendars.settings, &journal)
             calendars.live()
         }
         writes += calendars.store.log.count
@@ -21,8 +29,8 @@ private let all = SyncEngine.Consent(SyncReport(added: 10_000, changed: 10_000, 
     }
     var total: UInt64 = 0xcbf2_9ce4_8422_2325
     for byte in digests.joined(separator: " ").utf8 { total = (total ^ UInt64(byte)) &* 0x100_0000_01b3 }
-    #expect(digests[0] == "3a5266f85fcc1a8f" && digests[1] == "a951e22c1e6caca9")
-    #expect(writes == 9815 && String(total, radix: 16) == "67dae4fdc9b4940e")
+    #expect(digests[0] == "daac399ed660b54d" && digests[1] == "1a8eba89e9d9d20a")
+    #expect(writes == 8316 && String(total, radix: 16) == "a8d245369afc0d85")
 }
 
 /// The calendars as CalMirror has left them, marks and all.
@@ -55,11 +63,9 @@ private let all = SyncEngine.Consent(SyncReport(added: 10_000, changed: 10_000, 
         }
     }
     for number in 0..<20 {
-        let whole = RandomCalendars(number), now = RandomCalendars.now
+        let whole = RandomCalendars(number)
         func run(_ store: InMemoryStore, _ journal: inout Journal, beforeWrite: () throws -> Void = {}) throws -> PassReport {
-            try SyncEngine(store: store).run(
-                personalID: "personal", corpID: "corp", settings: whole.settings, journal: &journal, now: now, consent: all, beforeWrite: beforeWrite
-            )
+            try agreed(store, whole.settings, &journal, beforeWrite: beforeWrite)
         }
         var clean = Journal()
         let writes = try run(whole.store, &clean).changes
@@ -105,10 +111,6 @@ private let all = SyncEngine.Consent(SyncReport(added: 10_000, changed: 10_000, 
     #expect(!store.log.joined().contains(secret))
     // Nor is it written down on this Mac.
     #expect(try !String(decoding: JSONEncoder().encode(journal), as: UTF8.self).contains(secret))
-    // Somebody has written into the copy: it is cleaned again.
-    store.modify(id: copy.id) { $0.location = "Clinic" }
-    try run()
-    #expect(store.events["corp"]?.count == 1 && store.events["corp"]?.first?.location == nil)
     // What a draft can carry at all. A new field has to be thought about here.
     let draft = EventDraft(title: "", start: start, end: start, isAllDay: false)
     #expect(Mirror(reflecting: draft).children.compactMap(\.label) == ["title", "start", "end", "isAllDay", "location", "notes", "url", "isBusy"])
@@ -120,14 +122,18 @@ private let all = SyncEngine.Consent(SyncReport(added: 10_000, changed: 10_000, 
     for index in 0..<26 { desk.add("p\(index)", hours: Double(index + 1)) }
     let plan = SyncReport(added: 26)
     #expect(try desk.run(dryRun: true) == plan)
-    #expect(throws: SyncError.tooMuch(plan)) { try desk.run() }
+    #expect(throws: Asked.tooMuch(plan)) { try desk.run() }
     desk.add("p26", hours: 27)
-    #expect(throws: SyncError.tooMuch(SyncReport(added: 27))) { try desk.run(plan) }
+    #expect(throws: Asked.tooMuch(SyncReport(added: 27))) { try desk.run(plan) }
+    // As many, but another one: agreed is to the plan, not to the number.
+    let seen = try desk.pass(dryRun: true).plan
+    desk.store.modify(id: "p3") { $0.end.addTimeInterval(600) }
+    #expect(throws: Asked.tooMuch(SyncReport(added: 27))) { try desk.pass(consent: .init(seen)) }
     #expect(desk.store.log.isEmpty && desk.journal.isEmpty)
     #expect(try desk.run(SyncReport(added: 27)).added == 27)
 
     desk.settings.blockTitle = "Taken"
-    #expect(throws: SyncError.tooMuch(SyncReport(changed: 27))) { try desk.run() }
+    #expect(throws: Asked.tooMuch(SyncReport(changed: 27))) { try desk.run() }
     desk.settings.blockTitle = "Busy"
     desk.store.remove(id: "p0")
     desk.store.remove(id: "p1")
@@ -135,8 +141,7 @@ private let all = SyncEngine.Consent(SyncReport(added: 10_000, changed: 10_000, 
     // Exactly 25 are still usual.
     desk.settings.blockTitle = "Taken"
     #expect(try desk.run().changed == 25)
-    #expect(throws: SyncError.tooMuch(SyncReport(removed: 25))) { try desk.removeAll(limit: 24) }
-    #expect(try desk.removeAll(limit: 25) == 25 && desk.copies.isEmpty)
+    #expect(try desk.removeAll() == 25 && desk.copies.isEmpty)
     // Removed by hand they may come back without a question.
     #expect(try desk.run().added == 25)
 }

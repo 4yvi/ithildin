@@ -45,23 +45,23 @@ struct RandomCalendars {
         )
     }
 
-    /// What people and servers do between two runs. Copies are moved, copied and stripped of their marks only in
-    /// `SafetyTests`: there we do not follow CalMirror.
+    /// What people and servers do between two runs. The copies are only deleted, and rewritten the way
+    /// servers do it: when people change them we do not follow CalMirror any more, see `SafetyTests`.
     mutating func live() {
         for calendar in ["personal", "corp"] {
             for event in store.events[calendar] ?? [] {
                 let isCopy = event.notes?.contains("[calmirror:") == true
                 switch roll(12) {
                 case 0: store.remove(id: event.id)
-                case 1: store.modify(id: event.id) { $0.title += "!" }
-                case 2: store.modify(id: event.id) { $0.end = $0.end.addingTimeInterval(1800) }
+                case 1 where !isCopy: store.modify(id: event.id) { $0.title += "!" }
+                case 2 where !isCopy: store.modify(id: event.id) { $0.end = $0.end.addingTimeInterval($0.isAllDay ? 86400 : 1800) }
                 case 3: store.modify(id: event.id) { $0.notes = $0.notes.map { $0.replacingOccurrences(of: "\n", with: "\r\n ") } }
                 case 4 where !isCopy: store.modify(id: event.id) { $0.notes = nil }
                 case 5 where !isCopy:
                     var twin = event
                     twin.id += "-twin"
                     store.add(twin, to: calendar)
-                case 6: store.modify(id: event.id) { $0.isBusy.toggle() }
+                case 6 where !isCopy: store.modify(id: event.id) { $0.isBusy.toggle() }
                 default: break
                 }
             }
