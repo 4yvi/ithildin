@@ -1,0 +1,726 @@
+import AppKit
+import CalendarCore
+import NotchCore
+import RecorderCore
+
+/// Notices calls, records them when the owner says so and has them written down.
+@MainActor
+final class RecorderService: RecorderProviding {
+    var onChange: () -> Void = {}
+    /// The settings of the owner. They have to be passed on whenever they change.
+    var settings: Settings { didSet { settingsChanged(from: oldValue) } }
+    /// Without it a call goes by the name of its program.
+    weak var meetings: (any MeetingLookup)?
+    /// Makes these the settings of the whole app.
+    var adopt: (Settings) -> Void = { _ in }
+
+    private struct Recording {
+        var folder: URL
+        var manifest: RecordingManifest
+        var sound: any SoundRecording
+        /// The program of the call it was started in. Without one it never stops by itself.
+        var app: String?
+        /// The program that was heard last while it ran.
+        var caller: String?
+        /// Sides that cannot be heard right now.
+        var lost: Set<SoundSide> = []
+        /// The owner has said to go on, though the call seemed over. Silence is no question any more.
+        var goesOn = false
+        /// When to ask whether it is still wanted. Nobody else would end it.
+        var checkAt: Date?
+    }
+
+    /// A call the owner has already decided about. It may fall silent for a while: he has muted himself.
+    private struct Handled {
+        var app: String
+        var meeting: String?
+        var quietSince: Date?
+    }
+
+    private static let appName = OtherPrograms.Program.meetingReporter.name
+    /// The first look at the recordings must not make the start of the app slower.
+    static let firstLook: TimeInterval = 20
+    /// A setting that deletes something may have been a slip.
+    static let regret: TimeInterval = 60
+    private static let day: TimeInterval = 86_400
+    /// A pause in a call. After a longer one it is a new call.
+    static let longestPause: TimeInterval = 300
+    private nonisolated static let rowLimit = 30
+    /// An hour takes about 80 MB. The rest of the Mac needs some room too.
+    static let spaceToBegin: Int64 = 500_000_000, spaceToGoOn: Int64 = 150_000_000
+    private static let spaceLook: TimeInterval = 30
+    /// No answer to a question about the end ends the recording.
+    static let answerTime: TimeInterval = 30
+    /// How long a recording may run on without its call, and one that never had a call.
+    static let checkAfterCall: TimeInterval = 2 * 3600, checkWithoutCall: TimeInterval = 4 * 3600
+
+    private let world: RecorderWorld
+    private let transcriber: Transcriber
+    /// The owner has let this app do the work of Meeting Reporter.
+    private var isOurs: Bool
+    private var hasUnreadSettings: Bool
+    /// What the owner agrees to, and what it was made from.
+    private var plan: (settings: Settings, old: MeetingReporterImport, shown: RecorderTakeoverPlan)?
+    private var planNumber = 0
+    private var watch = CallWatch()
+    private var isStarted = false, isAllowed = false, isListening = false
+
+    private var recording: Recording?
+    /// The microphone is being opened.
+    private var starting: Recording?
+    private var stopsAtOnce = false
+    /// Files that are still being closed.
+    private var closing: Set<String> = []
+    private var callSince: Date?
+    private var callMeeting: CurrentMeeting?
+    private var offeredAt: Date?
+    private var asked: (at: Date, why: StopReason)?
+    private var handled: Handled?
+
+    private var rows: [SessionRow] = []
+    private var transcribingSince: Date?
+    private var ready: (name: String, at: Date)?
+    private var problem: Phrase?
+    /// The recording has ended by itself, and the owner has not closed the news. `isLoud`: the card is still open.
+    private var cutOff: (at: Date, why: Phrase, isLoud: Bool)?
+    /// Nothing is deleted before.
+    private var regretUntil = Date.distantPast
+
+    private var watchTimer: Timer?
+    private(set) var upkeepTimer: Timer?
+    private var spaceTimer: Timer?
+    private var questionTimer: Timer?
+
+    init(world: RecorderWorld, settings: Settings) {
+        self.world = world
+        self.settings = settings
+        (isOurs, hasUnreadSettings) = (world.memory.has(.recorderIsOurs), world.memory.has(.meetingReporterWasUnreadable))
+        transcriber = Transcriber(engines: world.engines)
+        transcriber.language = { [weak self] in self?.settings.language ?? .en }
+        transcriber.writesSummary = { [weak self] in self?.settings.writesSummary ?? false }
+        transcriber.onChange = { [weak self] in self?.transcriberChanged() }
+        transcriber.onFinished = { [weak self] name in
+            guard let self, self.isAllowed else { return }
+            self.change { self.ready = (name, self.world.now()) }
+        }
+        world.signals.onSnapshot = { [weak self] in self?.received($0) }
+    }
+
+    /// The app has started.
+    func begin() {
+        isStarted = true
+        // Nobody has recorded here before: there is nothing to take over.
+        if !isOurs && !world.hasPredecessor() { takeOver() }
+        change { updateActivity() }
+    }
+
+    /// The app quits: what is being recorded is kept, what is being written down begins anew next time.
+    func end() {
+        isStarted = false
+        world.signals.stop()
+        [watchTimer, upkeepTimer, spaceTimer, questionTimer].forEach { $0?.invalidate() }
+        for var open in [recording, starting].compactMap({ $0 }) {
+            open.sound.stopNow()
+            open.manifest.endedAt = world.now()
+            write(open)
+        }
+        (recording, starting) = (nil, nil)
+        transcriber.stopNow()
+    }
+
+    // MARK: - Who may do the work
+
+    private func takeOver() {
+        world.memory.set(.recorderIsOurs)
+        isOurs = world.memory.has(.recorderIsOurs)
+    }
+
+    var recorderTakeover: Takeover? {
+        let isRunning = world.isOldAppRunning()
+        return isOurs && !isRunning ? nil : Takeover(app: Self.appName, isRunning: isRunning)
+    }
+
+    var takeoverPlan: RecorderTakeoverPlan? { isOurs ? nil : plan?.shown }
+
+    /// Our settings with those of Meeting Reporter in them.
+    private func merged(_ old: MeetingReporterImport) -> Settings {
+        var new = settings
+        switch old {
+        case .absent: break
+        case .unreadable: new.keepAudioDays = 0
+        case .found(let old):
+            (new.offersToRecord, new.writesSummary, new.keepAudioDays) = (old.suggestOnCall, old.summarize, old.retentionDays)
+            new.recordingsFolder = old.recordingsFolder?.path ?? ""
+        }
+        return new
+    }
+
+    func planTakeover() {
+        if isOurs || world.isOldAppRunning() { return onChange() }
+        planNumber += 1
+        let number = planNumber, old = world.oldSettings(), new = merged(old), now = world.now()
+        let root = folder(new), days = new.keepAudioDays
+        change { plan = nil }
+        Task { [weak self] in
+            let count = await Task.detached { RetentionCleaner.due(root: root, retentionDays: days, now: now).count }.value
+            guard let self, self.planNumber == number, !self.isOurs else { return }
+            self.change { self.plan = (new, old, RecorderTakeoverPlan(keepAudioDays: days, losingSound: count)) }
+        }
+    }
+
+    func takeOverRecording() {
+        if isOurs || world.isOldAppRunning() { return onChange() }
+        let old = world.oldSettings(), new = merged(old)
+        // Something has changed since the owner has looked at it.
+        guard let plan, plan.old == old, plan.settings == new else { return planTakeover() }
+        if new != settings { adopt(new) }
+        guard settings.keepAudioDays == new.keepAudioDays, settings.recordingsFolder == new.recordingsFolder else {
+            return NSLog("Ithildin has not taken over the recordings: the settings were not kept")
+        }
+        change {
+            if old == .unreadable {
+                world.memory.set(.meetingReporterWasUnreadable)
+                hasUnreadSettings = true
+            }
+            self.plan = nil
+            regretUntil = world.now() + Self.regret
+            takeOver()
+            updateActivity()
+        }
+    }
+
+    /// Meeting Reporter has started or has quit.
+    func programsChanged() { change { updateActivity() } }
+
+    /// Two programs must not write down the same recordings, and what is switched off does nothing. A recording that runs
+    /// goes on beside Meeting Reporter, but not when the part is switched off: it could not be seen any more.
+    private func updateActivity() {
+        let isOn = settings.enabledParts.contains(.meet)
+        let isAllowed = isStarted && isOn && isOurs && !world.isOldAppRunning()
+        if isAllowed != self.isAllowed {
+            self.isAllowed = isAllowed
+            if isAllowed {
+                if problem == .switchRecorderOn { problem = nil }
+                readRows()
+                upkeep(in: Self.firstLook)
+            } else {
+                upkeepTimer?.invalidate()
+                upkeepTimer = nil
+                transcriber.cancelAll()
+                (ready, offeredAt) = (nil, nil)
+            }
+        }
+        if !isOn { stop() }
+        let listens = isStarted && (isAllowed || recording != nil || starting != nil)
+        if listens == isListening { return }
+        isListening = listens
+        if listens { return world.signals.start() }
+        world.signals.stop()
+        watch = CallWatch()
+        (callSince, callMeeting, handled) = (nil, nil, nil)
+        scheduleLook()
+    }
+
+    private func settingsChanged(from old: Settings) {
+        let new = settings
+        if new == old || !isStarted { return }
+        change {
+            if !new.asksWhenCallEnds && asked?.why == .silence { asked = nil }
+            if !new.offersToRecord { offeredAt = nil }
+            updateActivity()
+            guard isAllowed else { return }
+            if new.recordingsFolder != old.recordingsFolder { readRows() }
+            if new.recordingsFolder != old.recordingsFolder || new.keepAudioDays != old.keepAudioDays {
+                regretUntil = world.now() + Self.regret
+                upkeep(in: Self.regret)
+            }
+        }
+    }
+
+    // MARK: - Calls
+
+    private func received(_ snapshot: AudioSnapshot?) {
+        guard isListening else { return }
+        change {
+            guard let snapshot else { return }
+            watch.recorded = current?.caller
+            for event in watch.update(snapshot, now: world.now()) {
+                switch event {
+                case .started(let app): callStarted(app)
+                case .quiet: callFellSilent()
+                case .gone(let app): callIsOver(app)
+                }
+            }
+        }
+        scheduleLook()
+    }
+
+    /// One look when a wait is over. No timer while nothing is going on.
+    private func scheduleLook() {
+        watchTimer?.invalidate()
+        watchTimer = watch.deadline.map { deadline in
+            let now = world.now(), wait = deadline > now ? deadline.timeIntervalSince(now) + 0.05 : 5
+            return timer(in: wait) { $0.world.signals.look() }
+        }
+    }
+
+    private func timer(in seconds: TimeInterval, _ action: @escaping @MainActor (RecorderService) -> Void) -> Timer {
+        let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { action(self) } }
+        }
+        timer.tolerance = min(1, seconds / 20)
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+
+    private func callStarted(_ app: String) {
+        let now = world.now()
+        callSince = now
+        callMeeting = meetings?.currentMeeting(at: now)
+        // Whoever speaks again is not silent, and his call is not over.
+        if asked?.why != .stillOn { asked = nil }
+        if var open = recording {
+            // Only another program is another call.
+            if open.caller != app { (open.goesOn, open.checkAt) = (false, open.app == nil ? open.checkAt : nil) }
+            if open.app != nil { open.app = app }
+            open.caller = app
+            // Begun before the call: now it is known what it is about.
+            if open.manifest.appName == nil {
+                open.manifest.appName = CallApps.name(app)
+                if open.manifest.eventID == nil { (open.manifest.eventID, open.manifest.eventTitle) = (callMeeting?.id, callMeeting?.title) }
+                write(open)
+            }
+            recording = open
+            return
+        }
+        if starting != nil || !isAllowed || !settings.offersToRecord { return }
+        if let handled, handled.app == app, handled.meeting == callMeeting?.id,
+           handled.quietSince.map({ now.timeIntervalSince($0) < Self.longestPause }) ?? true {
+            self.handled?.quietSince = nil
+            return
+        }
+        offeredAt = now
+    }
+
+    /// Only a hint: the owner may have muted himself. So it is only a question.
+    private func callFellSilent() {
+        (callSince, callMeeting, offeredAt) = (nil, nil, nil)
+        handled?.quietSince = world.now()
+        if let recording, !recording.goesOn, asked == nil, settings.asksWhenCallEnds { asked = (world.now(), .silence) }
+    }
+
+    /// A fact. A question that nobody has answered is answered by it.
+    private func callIsOver(_ app: String) {
+        handled = nil
+        guard let recording, recording.app == app else { return }
+        if recording.goesOn { ask(.callIsOver) } else { stop() }
+    }
+
+    /// Unlike silence this needs an answer.
+    private func ask(_ why: StopReason) {
+        change { asked = (world.now(), why) }
+        scheduleQuestion()
+    }
+
+    private func scheduleQuestion() {
+        questionTimer?.invalidate()
+        let due = asked.flatMap { $0.why == .silence ? nil : $0.at + Self.answerTime } ?? recording?.checkAt
+        questionTimer = recording == nil ? nil : due.map { due in
+            timer(in: max(0.1, due.timeIntervalSince(world.now()))) { $0.lookAtQuestion() }
+        }
+    }
+
+    /// Whether an answer has not come in time, or it is time to ask again.
+    func lookAtQuestion() {
+        let now = world.now()
+        if let asked, asked.why != .silence {
+            if now >= asked.at + Self.answerTime { return stop() }
+        } else if let checkAt = recording?.checkAt, now >= checkAt {
+            return ask(.stillOn)
+        }
+        scheduleQuestion()
+    }
+
+    func declineOffer() {
+        change {
+            offeredAt = nil
+            settle()
+        }
+    }
+
+    func dismissCutOff() { change { cutOff = nil } }
+
+    /// No more offers for the call that is on.
+    private func settle() {
+        if let app = watch.app, watch.isOn { handled = Handled(app: app, meeting: callMeeting?.id) }
+    }
+
+    func keepRecording() {
+        change {
+            if let why = asked?.why, why != .silence {
+                let hasNoCall = recording?.app == nil
+                recording?.checkAt = world.now() + (hasNoCall ? Self.checkWithoutCall : Self.checkAfterCall)
+            }
+            asked = nil
+            recording?.goesOn = true
+        }
+        scheduleQuestion()
+    }
+
+    /// He may not even be there. After silence the recording goes on, but the end of the program will end it. The news of
+    /// a recording that has ended by itself stays, only its card does not.
+    func leaveStopUnanswered() {
+        change {
+            cutOff?.isLoud = false
+            if let asked, asked.why != .silence { stop() }
+            asked = nil
+        }
+    }
+
+    // MARK: - Recording
+
+    /// The owner has pressed Record.
+    func start() {
+        if recording != nil || starting != nil { return }
+        guard isAllowed else {
+            return change { problem = settings.enabledParts.contains(.meet) ? nil : .switchRecorderOn }
+        }
+        if soundAccess == .granted { return beginRecording() }
+        change {
+            settle()
+            (offeredAt, problem) = (nil, .recorderNeedsAccess)
+        }
+        world.access.ask { [weak self] in
+            if self?.soundAccess == .granted { self?.start() }
+        }
+    }
+
+    private func beginRecording() {
+        guard (world.freeSpace(folder) ?? .max) >= Self.spaceToBegin else {
+            return change {
+                settle()
+                (offeredAt, problem) = (nil, .diskIsFull)
+                cutOff?.why = .diskIsFull
+            }
+        }
+        watch.beginNow()
+        let now = world.now(), app = watch.isOn ? watch.app : nil
+        let meeting = callMeeting ?? meetings?.currentMeeting(at: now)
+        let manifest = RecordingManifest(
+            startedAt: now, trigger: app == nil ? .manual : .callDetected, tracks: RetentionPolicy.audioFiles,
+            eventID: meeting?.id, eventTitle: meeting?.title, appName: app.flatMap(CallApps.name)
+        )
+        do {
+            var open = Recording(
+                folder: try SessionStore.create(in: folder, manifest), manifest: manifest, sound: world.makeSound(), app: app, caller: app
+            )
+            if app == nil { open.checkAt = now + Self.checkWithoutCall }
+            // The microphone may be on before it is known here, so it is shown from now on.
+            change {
+                starting = open
+                stopsAtOnce = false
+                (offeredAt, cutOff, problem) = (nil, nil, nil)
+                if app != nil { (callSince, callMeeting) = (callSince ?? now, meeting) }
+                settle()
+            }
+            Task { [weak self, open] in
+                do {
+                    try await open.sound.start(in: open.folder) { event in
+                        Task { @MainActor in self?.heard(event, of: open.folder) }
+                    }
+                    self?.recordingBegan()
+                } catch {
+                    self?.recordingFailed(open.folder, error)
+                }
+            }
+        } catch { recordingFailed(nil, error) }
+    }
+
+    private func recordingBegan() {
+        // The app has quit in the meantime.
+        guard let open = starting else { return }
+        change {
+            (recording, starting) = (open, nil)
+            updateActivity()
+            if stopsAtOnce { stop() }
+        }
+        lookAtSpace()
+        scheduleQuestion()
+    }
+
+    /// Something has happened to the sound.
+    private func heard(_ event: SoundEvent, of folder: URL) {
+        guard folder == current?.folder else { return }
+        change {
+            switch event {
+            case .lost(let side): edit { $0.lost.insert(side) }
+            case .back(let side): edit { $0.lost.remove(side) }
+            case .stoppedByOwner: stop()
+            case .cannotWrite: endEarly(.recordingCutOff)
+            }
+        }
+    }
+
+    /// What is there is kept, and the owner has to know that no more is coming.
+    private func endEarly(_ why: Phrase) {
+        change {
+            stop()
+            (problem, cutOff) = (why, (world.now(), why, true))
+        }
+    }
+
+    /// Now and then: a full disk would cost more than the end of the recording.
+    func lookAtSpace() {
+        spaceTimer?.invalidate()
+        spaceTimer = nil
+        guard let recording else { return }
+        if (world.freeSpace(recording.folder) ?? .max) < Self.spaceToGoOn { return endEarly(.diskIsFullStopped) }
+        spaceTimer = timer(in: Self.spaceLook) { $0.lookAtSpace() }
+    }
+
+    /// The one that runs, from the first moment on.
+    private var current: Recording? { recording ?? starting }
+
+    private func edit(_ change: (inout Recording) -> Void) {
+        if recording != nil { change(&recording!) } else if starting != nil { change(&starting!) }
+    }
+
+    private func recordingFailed(_ folder: URL?, _ error: any Error) {
+        NSLog("Ithildin cannot record: %@", error.localizedDescription)
+        if let folder { SessionStore.discard(folder) }
+        change {
+            (starting, offeredAt) = (nil, nil)
+            problem = soundAccess == .granted ? .cannotRecord : .recorderNeedsAccess
+            updateActivity()
+        }
+    }
+
+    func stop() {
+        if starting != nil { stopsAtOnce = true }
+        guard var open = recording else { return }
+        change {
+            (recording, asked) = (nil, nil)
+            scheduleQuestion()
+            open.manifest.endedAt = world.now()
+            settle()
+            closing.insert(open.folder.lastPathComponent)
+            updateActivity()
+        }
+        Task { [weak self, open] in
+            await open.sound.stop()
+            self?.closed(open)
+        }
+    }
+
+    private func closed(_ open: Recording) {
+        write(open)
+        let name = open.folder.lastPathComponent
+        change {
+            closing.remove(name)
+            // Beside Meeting Reporter the recording waits in its folder.
+            guard isAllowed else { return }
+            rows.insert(SessionRow(name: name, manifest: open.manifest, status: nil, hasTranscript: false), at: 0)
+            if world.engines.canTranscribe { transcriber.enqueue(open.folder) } else { problem = problem ?? .cannotTranscribe }
+        }
+    }
+
+    private func write(_ open: Recording) {
+        do { try SessionStore.write(open.manifest, in: open.folder) } catch {
+            NSLog("Ithildin cannot write a manifest: %@", error.localizedDescription)
+        }
+    }
+
+    // MARK: - The folder of the recordings
+
+    var usualFolder: String { world.usualFolder.path }
+
+    var folder: URL { folder(settings) }
+
+    private func folder(_ settings: Settings) -> URL {
+        let chosen = settings.recordingsFolder
+        guard !chosen.isEmpty else { return world.usualFolder }
+        let url = URL(fileURLWithPath: chosen, isDirectory: true)
+        if let inside = world.onlyInside, !(url.standardizedFileURL.path + "/").hasPrefix(inside.standardizedFileURL.path + "/") {
+            return world.usualFolder
+        }
+        return url
+    }
+
+    func openFolder() {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        world.open(folder)
+    }
+
+    private func readRows() {
+        let root = folder
+        Task { [weak self] in
+            let rows = await Task.detached(priority: .utility) { SessionStore.rows(in: root, limit: Self.rowLimit) }.value
+            self?.received(rows, from: root)
+        }
+    }
+
+    private func received(_ rows: [SessionRow], from root: URL) {
+        if root == folder && isAllowed { change { self.rows = rows } }
+    }
+
+    private func upkeep(in seconds: TimeInterval) {
+        upkeepTimer?.invalidate()
+        upkeepTimer = timer(in: max(seconds, regretUntil.timeIntervalSince(world.now()))) { $0.upkeep() }
+    }
+
+    /// Gives an end to what a crash has cut off, deletes old sound and takes up what is not written down. After the start,
+    /// after a change of the settings, and once a day.
+    func upkeep() {
+        upkeepTimer?.invalidate()
+        upkeepTimer = nil
+        guard isAllowed else { return }
+        upkeep(in: Self.day)
+        let root = folder, days = settings.keepAudioDays, now = world.now(), runID = transcriber.runID, log = world.dueLog
+        let busy = Set([recording, starting].compactMap { $0?.folder.lastPathComponent }).union(closing)
+        Task { [weak self] in
+            let (pending, rows) = await Task.detached(priority: .utility) {
+                SessionStore.closeUnfinished(in: root, except: busy, now: now)
+                RetentionCleaner.run(root: root, retentionDays: days, now: now, log: log)
+                let infos = SessionStore.sessionFolders(in: root).map(SessionStore.info)
+                return (SessionScanner.pending(infos, currentRunID: runID), SessionStore.rows(in: root, limit: Self.rowLimit))
+            }.value
+            guard let self, self.isAllowed, root == self.folder else { return }
+            self.received(rows, from: root)
+            guard self.world.engines.canTranscribe else { return }
+            for name in pending where !busy.contains(name) { self.transcriber.enqueue(root.appendingPathComponent(name, isDirectory: true)) }
+        }
+    }
+
+    // MARK: - Texts
+
+    private func transcriberChanged() {
+        change { transcribingSince = transcriber.isWorking ? transcribingSince ?? world.now() : nil }
+    }
+
+    func transcribe(_ id: String) {
+        guard isAllowed, rows.contains(where: { $0.name == id }) else { return }
+        guard world.engines.canTranscribe else { return change { problem = .cannotTranscribe } }
+        transcriber.enqueue(folder.appendingPathComponent(id, isDirectory: true), isAsked: true)
+    }
+
+    func openSummary(_ id: String) { open(id, [SessionStore.summaryFile, SessionStore.transcriptFile]) }
+    func openTranscript(_ id: String) { open(id, [SessionStore.transcriptFile]) }
+
+    private func open(_ id: String, _ files: [String]) {
+        if id == ready?.name { putSummaryOff() }
+        guard RetentionPolicy.isSessionFolderName(id) else { return }
+        let session = folder.appendingPathComponent(id, isDirectory: true)
+        if let file = files.first(where: { SessionStore.hasText($0, in: session) }) { world.open(session.appendingPathComponent(file)) }
+    }
+
+    func putSummaryOff() { change { ready = nil } }
+
+    /// The one the notch tells about stands first, then the newest.
+    var recent: [RecordingRow] {
+        let shown = ready?.name ?? transcriber.currentName
+        return rows.filter { $0.name == shown }.map(row) + rows.filter { $0.name != shown }.map(row)
+    }
+
+    private func row(_ session: SessionRow) -> RecordingRow {
+        let manifest = session.manifest, live = transcriber.live[session.name]
+        let status = live ?? session.status
+        let stage: RecordingRow.Stage = switch status?.state {
+        case .done: .ready
+        case .failed: .failed(status?.error ?? "")
+        // What another start of the app has begun waits for its turn.
+        case .transcribing, .summarizing, .downloadingModel: live == nil ? .waiting : .transcribing(Double(status?.overallPercent ?? 0) / 100)
+        case .queued, nil: .waiting
+        }
+        return RecordingRow(
+            id: session.name, title: manifest.eventTitle ?? manifest.appName, eventID: manifest.eventID, startedAt: manifest.startedAt,
+            minutes: Int(((manifest.duration ?? 0) / 60).rounded()), stage: stage,
+            summaryProblem: status?.state == .done ? status?.error : nil
+        )
+    }
+
+    // MARK: - Answers
+
+    var phase: RecorderPhase {
+        if let current {
+            let since = current.manifest.startedAt
+            return asked == nil ? .recording(since: since) : .askingStop(since: since)
+        }
+        if recorderTakeover != nil { return .standby(reason: Self.appName) }
+        if callSince != nil { return offeredAt == nil ? .inCall : .offering }
+        return problem == .recorderNeedsAccess ? .noPermission(kind: "sound") : .idle
+    }
+
+    var states: [StateID: Date] {
+        var states: [StateID: Date] = [:]
+        switch phase {
+        case .recording(let since): states[.rec] = since
+        case .askingStop: states[.stop] = asked?.at
+        case .offering: states[.offer] = offeredAt
+        case .inCall: states[.call] = callSince
+        case .idle, .standby, .noPermission: break
+        }
+        if let cutOff {
+            if cutOff.isLoud { states[.stop] = cutOff.at } else { states[.call] = states[.call] ?? cutOff.at }
+        }
+        states[.trans] = transcribingSince
+        states[.ready] = ready?.at
+        return states
+    }
+
+    /// The recording that is on, for the calendar.
+    var running: (since: Date, eventID: String?)? { current.map { ($0.manifest.startedAt, $0.manifest.eventID) } }
+
+    var eventID: String? { current?.manifest.eventID ?? callMeeting?.id }
+    var callName: String? { current?.manifest.appName ?? (watch.isOn ? watch.app.flatMap(CallApps.name) : nil) }
+
+    var recorderNote: Phrase? {
+        problem ?? (hasUnreadSettings && settings.keepAudioDays == 0 ? .oldSettingsUnreadable : nil)
+    }
+
+    var cutOffNote: Phrase? { cutOff?.why }
+    var stopReason: StopReason { asked?.why ?? .silence }
+
+    var recordingTrouble: Phrase? {
+        guard let lost = current?.lost, !lost.isEmpty else { return nil }
+        return lost.count > 1 ? .nothingIsHeard : lost.contains(.microphone) ? .microphoneIsLost : .callIsLost
+    }
+
+    var soundAccess: AccessState { world.access.permissions().state }
+    var lacksOnlyCallAudio: Bool { world.access.permissions().lacksOnlyCallAudio }
+
+    func requestSoundAccess() {
+        world.access.ask { [weak self] in
+            guard let self else { return }
+            if self.soundAccess == .granted { self.problem = nil }
+            self.onChange()
+        }
+    }
+
+    private struct Shown: Equatable {
+        var phase: RecorderPhase, states: [StateID: Date], recent: [RecordingRow]
+        var eventID, callName: String?
+        var note, trouble: Phrase?, takeover: Takeover?, plan: RecorderTakeoverPlan?
+    }
+
+    private var shown: Shown {
+        Shown(
+            phase: phase, states: states, recent: recent, eventID: eventID, callName: callName, note: recorderNote,
+            trouble: recordingTrouble, takeover: recorderTakeover, plan: takeoverPlan
+        )
+    }
+
+    private var depth = 0
+    private var lastShown: Shown?
+
+    /// Tells the others once, when everything is in its place, and only if there is something to tell.
+    private func change(_ edit: () -> Void) {
+        if depth > 0 { return edit() }
+        depth += 1
+        edit()
+        depth -= 1
+        let now = shown
+        if now == lastShown { return }
+        lastShown = now
+        onChange()
+    }
+}

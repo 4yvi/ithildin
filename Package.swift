@@ -1,5 +1,13 @@
 // swift-tools-version:6.2
+import Foundation
 import PackageDescription
+
+// scripts/build-native.sh puts whisper.cpp there. Without it everything else still builds and the app says that it cannot
+// transcribe.
+let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
+let hasWhisper = FileManager.default.fileExists(atPath: root + "/Vendor/whisper.xcframework")
+let speech: [Target] = hasWhisper ? [.binaryTarget(name: "whisper", path: "Vendor/whisper.xcframework")] : []
+let speechDependencies: [Target.Dependency] = hasWhisper ? ["whisper"] : []
 
 let package = Package(
     name: "Ithildin",
@@ -28,18 +36,19 @@ let package = Package(
         .executableTarget(name: "Ithildin", dependencies: [
             "IthildinKit", "LightCore", "PixelCore", "NotchCore",
             "CalendarCore", "ClaudeCore", "RecorderCore", "SyncCore", "CountryCore"
-        ]),
+        ] + speechDependencies),
         .testTarget(name: "IthildinKitTests", dependencies: ["IthildinKit"]),
         .testTarget(name: "LightCoreTests", dependencies: ["LightCore"]),
         .testTarget(name: "PixelCoreTests", dependencies: ["PixelCore"]),
         .testTarget(name: "NotchCoreTests", dependencies: ["NotchCore"]),
         .testTarget(name: "CalendarCoreTests", dependencies: ["CalendarCore"]),
         .testTarget(name: "ClaudeCoreTests", dependencies: ["ClaudeCore"]),
+        .testTarget(name: "RecorderCoreTests", dependencies: ["RecorderCore"]),
         .testTarget(name: "SyncCoreTests", dependencies: ["SyncCore"]),
         .testTarget(name: "CountryCoreTests", dependencies: ["CountryCore"]),
         .testTarget(name: "IthildinTests", dependencies: ["Ithildin"]),
         // The services with their sockets and helpers. In a process of their own: the tests of the windows keep the main
         // thread busy for longer than a hook waits.
         .testTarget(name: "ServiceTests", dependencies: ["Ithildin", "ithildin-hook"])
-    ]
+    ] + speech
 )

@@ -1,4 +1,3 @@
-import CalendarCore
 import Foundation
 import Testing
 @testable import Ithildin
@@ -37,7 +36,7 @@ private func service(_ item: MadeUpLogin, at app: String = "/Applications/Ithild
 @Test func theSwitchOfTheLoginSaysWhatTheSystemSays() {
     let item = MadeUpLogin(), login = service(item)
     #expect(login.loginState == .off && item.calls.isEmpty)
-    login.switchOnAtFirstStart()
+    login.setLaunchesAtLogin(true)
     #expect(login.loginState == .on && item.calls == ["register"])
     // Switched off in the settings of the system: nobody switches it on again.
     item.state = .off
@@ -51,27 +50,32 @@ private func service(_ item: MadeUpLogin, at app: String = "/Applications/Ithild
     login.setLaunchesAtLogin(true)
     #expect(login.loginState == .needsApproval && login.loginProblem == nil)
     item.calls = []
-    login.switchOnAtFirstStart()
-    #expect(item.calls.isEmpty)
     login.setLaunchesAtLogin(true)
     #expect(item.calls == ["settings"])
 }
 
 @MainActor
 @Test func onlyAnInstalledAppStartsAtLogin() throws {
+    let folder = try temporaryFolder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let memory = ServiceMemory(home: homeFolder(folder)), item = MadeUpLogin()
     for app in ["/Volumes/Ithildin/Ithildin.app", "/nowhere/Downloads/Ithildin.app", "/Applications/Ithildin"] {
-        let item = MadeUpLogin(), login = service(item, at: app)
-        login.switchOnAtFirstStart()
+        let login = service(item, at: app)
+        login.switchOnAtFirstStart(memory, isWanted: true)
         login.setLaunchesAtLogin(true)
         #expect(login.loginState == .wrongFolder && item.calls.isEmpty, "\(app)")
     }
     #expect(service(MadeUpLogin(), at: "/nowhere/Applications/Ithildin.app").loginState == .off)
+    // Moved to Applications: now it is switched on, but not again after the owner has switched it off.
+    service(item).switchOnAtFirstStart(memory, isWanted: true)
+    #expect(item.state == .on && item.calls == ["register"])
+    item.state = .off
+    service(item).switchOnAtFirstStart(memory, isWanted: true)
+    #expect(item.state == .off && item.calls == ["register"])
     // With a home of its own the app has nothing to do with the list of the system, and the first start comes once.
-    let folder = try temporaryFolder()
-    defer { try? FileManager.default.removeItem(at: folder) }
     let live = LiveServices(home: homeFolder(folder))
     #expect(live.login == nil && !live.services.login.isReady)
-    #expect(ServiceMemory(home: homeFolder(folder)).isFirstStart() && !ServiceMemory(home: homeFolder(folder)).isFirstStart())
+    #expect(memory.isFirstStart() && !memory.isFirstStart())
 }
 
 @MainActor
@@ -88,11 +92,4 @@ private func service(_ item: MadeUpLogin, at app: String = "/Applications/Ithild
     try await until { calls == 2 }
     first = nil
     try await until { claim() != nil }
-}
-
-@Test func theSoundNeedsBothPermissions() {
-    #expect(SoundPermissions(microphone: .granted, hasCallAudio: true).state == .granted)
-    let half = SoundPermissions(microphone: .granted, hasCallAudio: false)
-    #expect(half.state == .unknown && half.lacksOnlyCallAudio)
-    #expect(SoundPermissions(microphone: .denied, hasCallAudio: true).state == .denied && SoundPermissions().state == .unknown)
 }

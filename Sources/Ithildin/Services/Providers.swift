@@ -59,6 +59,22 @@ struct Takeover: Equatable {
     var isReplacement = true
 }
 
+/// The owner has to see it before he agrees.
+struct RecorderTakeoverPlan: Equatable {
+    /// 0: for ever.
+    var keepAudioDays: Int
+    /// So many recordings are older already.
+    var losingSound: Int
+}
+
+/// Why it is asked whether to stop the recording.
+enum StopReason {
+    /// The microphone is not used any more. No answer means to go on.
+    case silence
+    /// The program of the call is gone, or the recording has run for hours. No answer means to stop.
+    case callIsOver, stillOn
+}
+
 @MainActor
 protocol RecorderProviding: Provider {
     var phase: RecorderPhase { get }
@@ -85,7 +101,38 @@ protocol RecorderProviding: Provider {
     var usualFolder: String { get }
     /// Nil once it is done, or when there is nothing to take over.
     var recorderTakeover: Takeover? { get }
+    /// What taking over will do to the old recordings. Nil until `planTakeover` has found out.
+    var takeoverPlan: RecorderTakeoverPlan? { get }
+    func planTakeover()
+    /// Does what the plan says. When that is not true any more there is only a new plan.
     func takeOverRecording()
+    /// The program of the call that is on, for a call that is not in the calendar.
+    var callName: String? { get }
+    /// What the owner should know: why it does not record or transcribe.
+    var recorderNote: Phrase? { get }
+    /// What is missing in the recording that runs.
+    var recordingTrouble: Phrase? { get }
+    /// Why the recording has just ended by itself, until the owner has seen it.
+    var cutOffNote: Phrase? { get }
+    func dismissCutOff()
+    var stopReason: StopReason { get }
+    /// Nobody has answered whether to stop.
+    func leaveStopUnanswered()
+    /// Shows the recordings in the Finder.
+    func openFolder()
+}
+
+extension RecorderProviding {
+    var callName: String? { nil }
+    var recorderNote: Phrase? { nil }
+    var recordingTrouble: Phrase? { nil }
+    var cutOffNote: Phrase? { nil }
+    func dismissCutOff() {}
+    var stopReason: StopReason { .silence }
+    var takeoverPlan: RecorderTakeoverPlan? { nil }
+    func planTakeover() {}
+    func leaveStopUnanswered() { keepRecording() }
+    func openFolder() {}
 }
 
 extension RecorderProviding {

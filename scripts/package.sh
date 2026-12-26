@@ -51,6 +51,14 @@ for binary in ithildin-hook Ithildin; do
     strip -S "$APP_DIR/Contents/MacOS/$binary"
 done
 
+# Writes the summaries. Without scripts/build-native.sh the app records, but cannot transcribe.
+if [[ -x Vendor/bin/llama-server ]]; then
+    cp Vendor/bin/llama-server "$APP_DIR/Contents/MacOS/"
+    strip -S "$APP_DIR/Contents/MacOS/llama-server"
+else
+    echo "No Vendor/bin/llama-server: this app will not transcribe." >&2
+fi
+
 # From the inside out: the signature of the app covers those of its helpers.
 for helper in ithildin-hook llama-server; do
     if [[ -f "$APP_DIR/Contents/MacOS/$helper" ]]; then

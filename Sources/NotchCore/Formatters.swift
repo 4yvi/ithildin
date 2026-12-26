@@ -175,6 +175,18 @@ public struct Formatters: Equatable, Sendable {
 
     public func quitFirst(_ app: String) -> String { pick("Quit \(app) first, then take over", "Сначала заверши \(app), потом можно перенять") }
 
+    /// What taking over the recordings means. `losing`: how many of them are older already.
+    public func takeover(keepAudioDays days: Int, losing count: Int) -> String {
+        if days <= 0 { return pick("Sound is kept for ever, nothing is deleted.", "Звук хранится всегда, ничего не удаляется.") }
+        let kept = pick("Sound is kept for \(self.days(days)). ", "Звук хранится \(self.days(days)). ")
+        if count == 0 { return kept + pick("No recording is older yet.", "Записей старше пока нет.") }
+        let recordings = Self.plural(count, "записи", "записей", "записей")
+        return kept + pick(
+            "\(count) older recording\(count == 1 ? "" : "s") will lose the sound in a day, the texts stay.",
+            "Через день звук удалится у \(count) \(recordings) старше этого срока, тексты останутся."
+        )
+    }
+
     /// "today 10:00, 30 min", "December 23 12:10, 8 min"
     public func recorded(_ start: Date, minutes: Int, now: Date, calendar: Calendar) -> String {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: now)).day ?? 0

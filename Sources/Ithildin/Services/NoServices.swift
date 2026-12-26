@@ -11,10 +11,6 @@ import SyncCore
 final class NoServices {
     var onChange: () -> Void = {}
     let isReady = false
-    /// What the owner has allowed can be told without a recorder.
-    private let sound: (any SoundPermissionReading)?
-
-    private init(sound: (any SoundPermissionReading)?) { self.sound = sound }
 
     private final class Country: CountryProviding {
         var onChange: () -> Void = {}
@@ -23,8 +19,8 @@ final class NoServices {
         let otherProgram: String? = nil
     }
 
-    static func make(sound: (any SoundPermissionReading)? = nil) -> Services {
-        let none = NoServices(sound: sound)
+    static func make() -> Services {
+        let none = NoServices()
         return Services(states: none, claude: none, calendar: none, recorder: none, sync: none, country: Country(), login: none)
     }
 }
@@ -66,8 +62,7 @@ extension NoServices: RecorderProviding {
     func openTranscript(_ id: String) {}
     func transcribe(_ id: String) {}
     func putSummaryOff() {}
-    var soundAccess: AccessState { sound?.permissions.state ?? .unknown }
-    var lacksOnlyCallAudio: Bool { sound?.permissions.lacksOnlyCallAudio ?? false }
+    var soundAccess: AccessState { .unknown }
     func requestSoundAccess() {}
     var usualFolder: String { NSHomeDirectory() + "/Movies/MeetingReporter" }
     var recorderTakeover: Takeover? { nil }

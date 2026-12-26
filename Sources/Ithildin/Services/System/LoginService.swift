@@ -61,10 +61,14 @@ final class LoginService: LoginProviding {
         onChange()
     }
 
-    /// Not when the system has an answer of the owner already.
-    func switchOnAtFirstStart() { if loginState == .off { setLaunchesAtLogin(true) } }
+    /// Once, at the first start from Applications. Not when the system has an answer of the owner already.
+    func switchOnAtFirstStart(_ memory: ServiceMemory, isWanted: Bool) {
+        if !isInApplications || memory.has(.loginWasSet) { return }
+        memory.set(.loginWasSet)
+        if isWanted && loginState == .off { setLaunchesAtLogin(true) }
+    }
 
-    /// Only at the very first start and with a click.
+    /// Only at the first start and with a click.
     func setLaunchesAtLogin(_ isOn: Bool) {
         readLoginState()
         if isOn && loginState == .wrongFolder { return }

@@ -99,6 +99,8 @@ final class SettingsModel {
         var hooks = HookStatus.notInstalled
         var country: String?
         var recorderTakeover, syncTakeover: Takeover?
+        var recorderNote: Phrase?
+        var takeoverPlan: RecorderTakeoverPlan?
         var dryRun: SyncReport?
         /// The copies that can be removed, and those the sync does not touch, as they are on the page.
         var mirrored: [SyncCopy]?, leftCopies: [SyncCopy] = [], otherCount = 0
@@ -111,7 +113,7 @@ final class SettingsModel {
 
     /// The answer to a button, under the buttons of the page. Any other click takes it away.
     enum Notice: Equatable {
-        case dryRun, askRemoval, removing, removed, askTakeover, synced
+        case dryRun, askRemoval, removing, removed, askTakeover, askRecorderTakeover, synced
         case hooks(backup: String?)
         case failed(String)
     }
@@ -170,6 +172,8 @@ final class SettingsModel {
         new.hooks = services.claude.hookStatus
         if case .known(let code, _, _, _) = services.country.state { new.country = code }
         (new.recorderTakeover, new.syncTakeover) = (services.recorder.recorderTakeover, services.sync.syncTakeover)
+        new.recorderNote = services.recorder.recordingTrouble ?? services.recorder.recorderNote
+        new.takeoverPlan = services.recorder.takeoverPlan
         (new.dryRun, new.mirrored) = (services.sync.dryRunReport, services.sync.mirrored)
         (new.leftCopies, new.otherCount, new.removal) = (services.sync.leftCopies, services.sync.otherCount, services.sync.removal)
         (new.syncState, new.syncProblem, new.lastSync) = (services.sync.state, services.sync.problem, services.sync.lastReport)
@@ -322,6 +326,7 @@ final class SettingsModel {
         return parts.joined(separator: "/")
     }
 
+    func openFolder() { services.recorder.openFolder() }
     func openSummary(_ id: String) { services.recorder.openSummary(id) }
     func openTranscript(_ id: String) { services.recorder.openTranscript(id) }
 
@@ -346,7 +351,20 @@ final class SettingsModel {
         services.recorder.stop()
     }
 
-    func takeOverRecording() { services.recorder.takeOverRecording() }
+    /// The owner has seen for how long sound is kept and what is older.
+    var isSureOfRecorderTakeover: Bool { notice == .askRecorderTakeover && facts.takeoverPlan != nil }
+
+    /// Looks first at the settings of Meeting Reporter as they are now.
+    func takeOverRecording() {
+        if notice == .askRecorderTakeover {
+            // Not before it is known what will happen. If that has changed, the answer to this is another question.
+            if facts.takeoverPlan != nil { services.recorder.takeOverRecording() }
+            if facts.recorderTakeover == nil { notice = nil }
+        } else {
+            notice = .askRecorderTakeover
+            services.recorder.planTakeover()
+        }
+    }
 
     func syncNow() {
         makeRoom()
@@ -462,6 +480,7 @@ final class SettingsModel {
         case nil: nil
         case .dryRun, .askTakeover:
             facts.dryRun.map { texts.dryRun(added: $0.added, changed: $0.changed, removed: $0.removed) } ?? whyNoSync
+        case .askRecorderTakeover: facts.takeoverPlan.map { texts.takeover(keepAudioDays: $0.keepAudioDays, losing: $0.losingSound) }
         case .synced: facts.syncState == .idle ? facts.lastSync.map(synced) : whyNoSync
         case .removing: facts.syncProblem
         case .removed: facts.removal.map { texts.removed($0.removed, refused: $0.refused) }

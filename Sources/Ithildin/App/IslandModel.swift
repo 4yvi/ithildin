@@ -154,6 +154,7 @@ final class IslandModel {
             onLeave()
         case .record: services.recorder.start()
         case .notNow: services.recorder.declineOffer()
+        case .dismissCutOff: services.recorder.dismissCutOff()
         case .stopRecording: services.recorder.stop()
         case .keepRecording: services.recorder.keepRecording()
         case .openSummary(let id): services.recorder.openSummary(id)
@@ -171,6 +172,6 @@ final class IslandModel {
     /// The card has not been answered in time.
     func timedOut(_ state: StateID) {
         if state == .offer { shown.recorder.declineOffer() }
-        if state == .stop { shown.recorder.keepRecording() }
+        if state == .stop { shown.recorder.leaveStopUnanswered() }
     }
 }

@@ -30,6 +30,8 @@ final class NotchController {
     /// A card has not been answered in time.
     var onTimeout: (StateID) -> Void = { _ in }
     var onSettings: () -> Void = {}
+    /// The screen with the notch has come or gone.
+    var onScreen: () -> Void = {}
     /// Seconds since a mouse button or a key went down in the notch. Nil: it is up again.
     var onPress: (Double?) -> Void = { _ in }
     /// The light on the notch is there because of the settings. Real news take it over.
@@ -41,6 +43,7 @@ final class NotchController {
     var visible: [StateID] { machine.visible }
     /// Whether there is a notch the owner can see. Over a full-screen program it hides, if the settings say so.
     var isSeen: Bool { stage != nil && !(settings.hidesInFullScreen && tracker.isFullScreen) }
+    var hasNotch: Bool { stage != nil }
     var main: StateID { machine.main }
 
     let tracker: ScreenTracker
@@ -203,6 +206,7 @@ final class NotchController {
     private func screenChanged() {
         if tracker.metrics?.zoomed(settings.zoom) != stage?.metrics { buildStage() }
         refresh()
+        onScreen()
     }
 
     private func motionChanged() {
@@ -260,16 +264,25 @@ final class NotchController {
         islandWindow.orderFrontRegardless()
     }
 
-    private var isHidden: Bool {
+    /// Whether it makes room for a program that fills the screen.
+    private var isCovered: Bool {
         settings.hidesInFullScreen && tracker.isFullScreen && presentation.mode == .shut && !presentation.isHovering
     }
+
+    /// What stays even there: nobody may be recorded without a sign of it.
+    private static let alwaysSeen: Set<StateID> = [.rec, .stop, .offer]
+    /// What the closed notch shows, the main one first.
+    var visibleInBar: [StateID] { isCovered ? visible.filter(isAlwaysSeen) : visible }
+    /// The news of a recording that has ended by itself too.
+    private func isAlwaysSeen(_ id: StateID) -> Bool { Self.alwaysSeen.contains(id) || id == .call && content(id).mark == .bang }
+    private var isHidden: Bool { isCovered && visibleInBar.isEmpty }
 
     /// Takes the states and the mode to the windows. The size moves there by itself.
     private func refresh() {
         scheduleClockwork()
         guard let stage else { return }
         let presentation = presentation, visible = visible, metrics = stage.metrics, isOpen = presentation.mode != .shut
-        stage.bar.show(isHidden ? .empty : Ordering.bar(visible, content: content))
+        stage.bar.show(isHidden ? .empty : Ordering.bar(visibleInBar, content: content))
         stage.bar.describe(visible.map(content), isOpen: isOpen, lang: settings.language)
 
         let side = stage.bar.sideWidth
@@ -419,7 +432,7 @@ final class NotchController {
 
     private func tick(nowMs: Double) {
         guard let stage else { return }
-        let light = light, size = stage.animator.size(nowMs: nowMs), main = machine.main, metrics = stage.metrics
+        let light = light, size = stage.animator.size(nowMs: nowMs), main = visibleInBar.first ?? machine.main, metrics = stage.metrics
         var scene = LightScene(
             screenWidth: metrics.screenWidth, islandWidth: size.width, islandHeight: size.height, barHeight: metrics.barHeight
         )

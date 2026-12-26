@@ -170,8 +170,11 @@ struct ContentBuilder {
     }
 
     private func meeting(_ id: StateID) -> StateContent {
-        let day = schedule(dayOffset: 0), event = day.event(services.recorder.eventID)
-        let title = event?.title ?? Phrase.callWithoutAnEvent(lang)
+        let day = schedule(dayOffset: 0)
+        var event = day.event(services.recorder.eventID)
+        // The offer is about the call that has just begun, the call without a recording is the one before it.
+        if id == .call && services.states.active.contains(.offer) { event = day.events.first { day.isNow($0) && $0.id != event?.id } ?? event }
+        let title = event?.title ?? services.recorder.callName ?? Phrase.callWithoutAnEvent(lang)
         let left = event.flatMap { day.isNow($0) ? ", " + texts.left($0.end - time.minute) : nil } ?? ""
         var content = StateContent()
         switch id {
@@ -185,16 +188,23 @@ struct ContentBuilder {
             content = StateContent(text: texts.clock(recordedSeconds), isBold: true, mark: .eq, markIsForMain: true)
             content.title = texts.recording(recordedSeconds)
             content.detail = title + left
+            if let trouble = services.recorder.recordingTrouble {
+                (content.mark, content.markIsForMain, content.detail) = (.bang, false, trouble(lang))
+            }
             content.buttons = [StateButton(Phrase.stopRecording(lang), .stopRecording)]
         case .call:
-            content.text = day.current.map { texts.minutes($0.end - time.minute) }
+            if let why = services.recorder.cutOffNote { return cutOff(why) }
+            content.text = (event.flatMap { day.isNow($0) ? $0 : nil } ?? day.current).map { texts.minutes($0.end - time.minute) }
             content.title = Phrase.callTitle(lang)
-            content.detail = title + left
+            // Record has been pressed, and here is why nothing has come of it.
+            content.detail = services.recorder.recorderNote?(lang) ?? title + left
             content.buttons = [StateButton(Phrase.record(lang), .record)]
         case .stop:
+            if let why = services.recorder.cutOffNote { return cutOff(why) }
+            let reason = services.recorder.stopReason
             content.mark = .ask
-            content.title = Phrase.stopTitle(lang)
-            content.detail = texts.recorded(recordedSeconds)
+            content.title = [.callIsOver: Phrase.callIsOverTitle, .stillOn: .stillRecordingTitle][reason, default: .stopTitle](lang)
+            content.detail = texts.recorded(recordedSeconds) + (reason == .silence ? "" : ". " + Phrase.stopsWithoutAnswer(lang))
             content.buttons = [
                 StateButton(Phrase.stop(lang), .stopRecording), StateButton(Phrase.keepRecording(lang), .keepRecording)
             ]
@@ -209,12 +219,20 @@ struct ContentBuilder {
         default:
             let row = services.recorder.recent.first { $0.stage == .ready }
             content.mark = .tick
-            content.title = Phrase.summaryReady(lang)
+            content.title = (row?.summaryProblem == nil ? Phrase.summaryReady : .transcriptReady)(lang)
             content.detail = row?.title ?? Phrase.callWithoutAnEvent(lang)
             content.buttons = [
                 StateButton(Phrase.open(lang), .openSummary(row?.id ?? "")), StateButton(Phrase.later(lang), .later)
             ]
         }
+        return content
+    }
+
+    /// A recording has ended by itself.
+    private func cutOff(_ why: Phrase) -> StateContent {
+        var content = StateContent(mark: .bang)
+        (content.title, content.detail) = (Phrase.recordingStopped(lang), why(lang))
+        content.buttons = [StateButton(Phrase.recordAgain(lang), .record), StateButton(Phrase.dismiss(lang), .dismissCutOff)]
         return content
     }
 

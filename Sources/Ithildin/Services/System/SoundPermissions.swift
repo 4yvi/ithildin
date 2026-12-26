@@ -12,14 +12,9 @@ struct SoundPermissions: Equatable {
     var lacksOnlyCallAudio: Bool { microphone == .granted && !hasCallAudio }
 }
 
-@MainActor
-protocol SoundPermissionReading {
+enum SystemSoundPermissions {
     /// Looking never shows a question.
-    var permissions: SoundPermissions { get }
-}
-
-struct SystemSoundPermissions: SoundPermissionReading {
-    var permissions: SoundPermissions {
+    static func look() -> SoundPermissions {
         let microphone: AccessState = switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: .granted
         case .notDetermined: .unknown

@@ -17,13 +17,16 @@ public struct RecordingRow: Equatable, Sendable, Identifiable {
     public var startedAt: Date
     public var minutes: Int
     public var stage: Stage
+    /// Why there is only a transcript. The summary can be tried again.
+    public var summaryProblem: String?
 
-    public init(id: String, title: String?, eventID: String? = nil, startedAt: Date, minutes: Int, stage: Stage) {
+    public init(id: String, title: String?, eventID: String? = nil, startedAt: Date, minutes: Int, stage: Stage, summaryProblem: String? = nil) {
         self.id = id
         self.title = title
         self.eventID = eventID
         self.startedAt = startedAt
         self.minutes = minutes
         self.stage = stage
+        self.summaryProblem = summaryProblem
     }
 }
