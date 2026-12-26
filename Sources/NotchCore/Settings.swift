@@ -36,7 +36,7 @@ public struct Settings: Codable, Equatable, Sendable {
     public var reach = Reach.edge
     /// Percent, 50…180.
     public var speed = 100.0
-    public var hasShade = true
+    public var hasShade = false
 
     /// The parts that show up in the notch.
     public var enabledParts = Set(Part.allCases)
