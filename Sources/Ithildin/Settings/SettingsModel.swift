@@ -135,6 +135,8 @@ final class SettingsModel {
     var tab = EffectTab.all
     var search = ""
     private(set) var notice: Notice?
+    /// How often the effects were put back.
+    private(set) var restores = 0
     /// The flag that is being tried, instead of the one of the real country.
     private(set) var triedCountry: String?
 
@@ -292,7 +294,9 @@ final class SettingsModel {
     /// Nil: as it is meant to be. `tries`: whether the notch shows it.
     func setBurstColor(_ color: RGBA?, of state: StateID, tries: Bool = true) {
         change { $0.effects[state].burstColor = color }
-        if tries { tryBurst(of: state) }
+        if !tries { return }
+        // The outline of news has this colour too, also when they come without a flash.
+        if !state.lasts && settings.burstCount(of: state) == 0 { preview?.show(.light(state)) } else { tryBurst(of: state) }
     }
 
     private func tryBurst(of state: StateID) {
@@ -327,8 +331,9 @@ final class SettingsModel {
         }
     }
 
-    /// Only what is on the page now.
+    /// Only what is on the page now, and what is still being typed there.
     func restoreEffects() {
+        restores += 1
         change {
             switch tab {
             case .all: ($0.burst, $0.picksRandomBurst) = (Settings().burst, false)

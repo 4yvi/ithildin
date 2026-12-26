@@ -92,15 +92,20 @@ struct EffectsPage: View {
             Heading(Phrase.whileItLasts(lang)).padding(.top, -12)
             if state == .begun { words(.calmLightNote).padding(.bottom, 10) }
             ColorRow(
-                name: Phrase.whileItLasts(lang), color: model.settings.effects[state].lightColor, usual: model.usualColors(of: state), lang: lang
+                name: Phrase.whileItLasts(lang), color: model.settings.effects[state].lightColor, usual: model.usualColors(of: state), lang: lang,
+                restores: model.restores
             ) { model.setLightColor($0, of: state, tries: $1) }
             Cards { lights(of: state) }
         }
         Heading(Phrase.whenItComes(lang)).padding(.top, state.lasts ? 0 : -12)
         if let note = Self.repeating(state) { words(note).padding(.bottom, 10) }
-        ColorRow(
-            name: Phrase.whenItComes(lang), color: model.settings.effects[state].burstColor, usual: model.usualColors(of: state), lang: lang
-        ) { model.setBurstColor($0, of: state, tries: $1) }
+        // Without a flash only news still need the colour, for their outline.
+        if !state.lasts || model.settings.burstCount(of: state) > 0 {
+            ColorRow(
+                name: Phrase.whenItComes(lang), color: model.settings.effects[state].burstColor, usual: model.usualColors(of: state), lang: lang,
+                restores: model.restores
+            ) { model.setBurstColor($0, of: state, tries: $1) }
+        }
         Cards { flashes(of: state) }
     }
 

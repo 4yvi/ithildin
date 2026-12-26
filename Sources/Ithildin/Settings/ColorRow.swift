@@ -10,6 +10,8 @@ struct ColorRow: View {
     var color: RGBA?
     var usual: [RGBA]
     var lang: Lang
+    /// Another number: what is being typed is no longer wanted.
+    var restores: Int
     /// `tries`: whether the notch shows it.
     var set: (_ color: RGBA?, _ tries: Bool) -> Void
 
@@ -29,7 +31,7 @@ struct ColorRow: View {
                     PixelSquare(colors: color.map { [$0] } ?? usual).frame(width: 14, height: 14)
                     Field(
                         name: Phrase.colorByHex(lang), text: draft ?? color?.hexString.uppercased() ?? "", prompt: "HEX", width: 86, isSelected: isOwn,
-                        onEnd: { take(tries: true) }, set: { (draft, isWrong) = ($0, false) }
+                        onEnd: { take(tries: true) }, onCancel: forget, set: { (draft, isWrong) = ($0, false) }
                     )
                     .frame(width: 86)
                 }
@@ -37,14 +39,15 @@ struct ColorRow: View {
                     Line(Phrase.wrongHex(lang)).fixedSize().foregroundStyle(Look.warning).frame(height: ColorSample.height).padding(.leading, 4)
                 }
             }
-            if let color, color.contrastWithBlack < LightColor.leastContrast {
+            if let color, isDark(color) {
                 Line(Phrase.darkColor(lang)).foregroundStyle(Look.warning).padding(.top, 6)
             }
         }
         .padding(.bottom, 10)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Phrase.effectColor(lang) + ": " + name)
-        .onChange(of: color) { (draft, isWrong) = (nil, false) }
+        .onChange(of: color) { forget() }
+        .onChange(of: restores) { forget() }
         // Another subject may be chosen while the owner is still in the field.
         .onDisappear { take(tries: false) }
     }
@@ -69,8 +72,12 @@ struct ColorRow: View {
         .help(one.title(lang))
     }
 
+    private func isDark(_ color: RGBA) -> Bool { color.contrastWithBlack < LightColor.leastContrast }
+
+    private func forget() { (draft, isWrong) = (nil, false) }
+
     private func choose(_ color: RGBA?) {
-        (draft, isWrong) = (nil, false)
+        forget()
         set(color, true)
     }
 
@@ -78,10 +85,16 @@ struct ColorRow: View {
     private func take(tries: Bool) {
         let text = (draft ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return draft = nil }
-        guard let color = RGBA(hexString: text) else { return isWrong = true }
+        guard let color = RGBA(hexString: text) else {
+            if tries && !isWrong { announce(.wrongHex) }
+            return isWrong = true
+        }
         draft = nil
         set(color, tries)
+        if tries && isDark(color) { announce(.darkColor) }
     }
+
+    private func announce(_ phrase: Phrase) { AccessibilityNotification.Announcement(phrase(lang)).post() }
 }
 
 private struct ColorSample: View {

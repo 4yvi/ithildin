@@ -305,6 +305,8 @@ struct Field: View {
     var isSelected = false
     /// Return, and when the owner goes elsewhere.
     var onEnd: () -> Void = {}
+    /// Escape. Nil: it means nothing to this field.
+    var onCancel: (() -> Void)?
     var set: (String) -> Void
     @FocusState private var isFocused: Bool
 
@@ -314,6 +316,7 @@ struct Field: View {
             .font(.system(size: 13)).foregroundStyle(Look.text)
             .focused($isFocused)
             .onSubmit(onEnd)
+            .onExitCommand(perform: onCancel)
             .onChange(of: isFocused) { if !isFocused { onEnd() } }
             // The system draws a prompt in a color of its own.
             .background(alignment: .leading) {

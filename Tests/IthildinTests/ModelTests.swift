@@ -250,10 +250,13 @@ private func makeController(_ model: IslandModel, panel: PanelHost? = nil, still
     #expect(controller.main == .ask && settings.settings.shine(of: .ask, content: StateContent()).colors == [Palette.pink])
     settings.setBurstColor(Palette.lime, of: .ask)
     #expect(controller.flashColors == [[Palette.lime]])
-    // Without a flash there is nothing to show.
-    settings.setBurst(.off, of: .ask)
-    settings.setBurstColor(Palette.violet, of: .ask)
-    #expect(!controller.isFlashing)
+    // Without a flash the colour of news is that of their outline.
+    settings.select(.state(.done))
+    settings.setBurst(.off, of: .done)
+    #expect(controller.main == .idle)
+    settings.setBurstColor(Palette.violet, of: .done)
+    #expect(controller.main == .done && controller.presentation.mode == .shut && !controller.isFlashing)
+    #expect(settings.settings.shine(of: .done, content: StateContent()).colors == [Palette.violet])
     settings.select(.state(.rec))
     #expect(controller.main == .idle && model.guest == nil)
 }

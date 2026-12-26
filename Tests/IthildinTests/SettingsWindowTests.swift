@@ -422,3 +422,46 @@ func titlesFit(lang: Lang) {
     try bench.press(Phrase.restoreSounds(.en) + ": " + EffectTab.state(.rec).name(.en))
     #expect(chosen == .init() && !says(.darkColor) && !bench.model.isChanged(.state(.rec)))
 }
+
+/// What is only being typed goes with "Put back as it was" and with Escape, and is not written later.
+@MainActor
+@Test func whatIsBeingTypedCanBeDropped() throws {
+    let bench = Bench(.effects, tab: .state(.rec))
+    var chosen: EffectSettings.Choice { bench.island.settings.effects[.rec] }
+    func type(_ text: String) throws {
+        try #require(bench.controls.first { $0.label == Phrase.colorByHex(.en) }).use(as: text)
+        bench.settle()
+        #expect(bench.controls.contains { $0.label == Phrase.colorByHex(.en) && $0.value as? String == text })
+    }
+    func leave() {
+        bench.window.makeFirstResponder(nil)
+        bench.settle()
+    }
+    // The light has no colour of its own before and after.
+    try bench.press(Phrase.colorViolet(.en))
+    try type("#123456")
+    try bench.press(Phrase.restoreSounds(.en) + ": " + EffectTab.state(.rec).name(.en))
+    leave()
+    #expect(chosen == .init())
+    try type("#123456")
+    let editor = try #require(bench.window.firstResponder as? NSTextView)
+    editor.doCommand(by: #selector(NSResponder.cancelOperation))
+    bench.settle()
+    leave()
+    #expect(chosen == .init() && !bench.controls.contains { $0.value as? String == "#123456" })
+}
+
+/// Without a flash its colour is only of use to news, for their outline. It is hidden elsewhere, not forgotten.
+@MainActor
+@Test func theColourOfNoFlashIsHidden() throws {
+    var settings = DemoWorld.settings
+    for state in [StateID.rec, .done] { settings.effects[state] = .init(burst: .off, burstColor: Palette.lime) }
+    func rows(_ state: StateID) -> Int {
+        Bench(.effects, tab: .state(state), settings: settings).controls.count { $0.label == Phrase.colorByHex(.en) }
+    }
+    #expect(rows(.rec) == 1 && rows(.done) == 1)
+    let bench = Bench(.effects, tab: .state(.rec), settings: settings)
+    try bench.press(Phrase.sameAsAll(.en))
+    #expect(bench.controls.count { $0.label == Phrase.colorByHex(.en) } == 2)
+    #expect(bench.island.settings.effects[.rec] == .init(burstColor: Palette.lime))
+}
