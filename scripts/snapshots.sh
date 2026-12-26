@@ -28,7 +28,7 @@ add() { printf '%s\n' "$*" >> "$JOBS"; }
 
 STATES="idle work ask done err soon last offer rec call also stop trans ready sync synced flag"
 CALENDARS="list road board tape radio sound city space"
-SECTIONS="gen notch fx cal meet mirror flag claude"
+SECTIONS="gen notch fx sounds cal meet mirror flag claude"
 MIXES=22
 
 if $README; then

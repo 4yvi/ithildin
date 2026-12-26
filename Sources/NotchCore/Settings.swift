@@ -1,5 +1,6 @@
 import IthildinKit
 import LightCore
+import SoundCore
 
 public enum OpenMode: String, CaseIterable, Codable, Sendable {
     /// The panel opens when the pointer rests on the notch.
@@ -37,6 +38,9 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Percent, 50…180.
     public var speed = 100.0
     public var hasShade = false
+
+    // Sounds
+    public var sounds = SoundSettings()
 
     /// The parts that show up in the notch.
     /// The sync writes to calendars, so nobody gets it unasked.
@@ -147,7 +151,7 @@ public struct Settings: Codable, Equatable, Sendable {
         case opensOn = "open", hover = "hint", thickness = "th", glow, zoom, hidesInFullScreen = "fs"
         case burst = "fx_all", burstClaude = "fx_claude", burstCalendar = "fx_cal", burstMeeting = "fx_meet"
         case burstMirror = "fx_mirror", burstFlag = "fx_flag", picksRandomBurst = "rnd"
-        case work = "wk", reach, speed, hasShade = "under"
+        case work = "wk", reach, speed, hasShade = "under", sounds
         case hasClaude = "on_claude", hasCalendar = "on_cal", hasMeeting = "on_meet", hasMirror = "on_mirror", hasFlag = "on_flag"
         case opensWhenAsked = "askopen", quiet, lightsUpWhenDone = "donefx"
         case calendarStyle = "cal", showsWork = "job", showsPersonal = "own", warnMinutes = "warn", keepsLastMinuteLit = "last"
@@ -182,6 +186,7 @@ public struct Settings: Codable, Equatable, Sendable {
         read(.reach, &reach)
         read(.speed, &speed, if: Self.speedRange.contains)
         read(.hasShade, &hasShade)
+        read(.sounds, &sounds)
         for keys in Self.partKeys {
             if let isOn = try? box.decode(Bool.self, forKey: keys.isOn) {
                 if isOn { enabledParts.insert(keys.part) } else { enabledParts.remove(keys.part) }
@@ -232,6 +237,7 @@ public struct Settings: Codable, Equatable, Sendable {
         try box.encode(reach, forKey: .reach)
         try box.encode(speed, forKey: .speed)
         try box.encode(hasShade, forKey: .hasShade)
+        try box.encode(sounds, forKey: .sounds)
         for keys in Self.partKeys {
             try box.encode(enabledParts.contains(keys.part), forKey: keys.isOn)
             try box.encode(partBursts[keys.part]?.rawValue ?? "", forKey: keys.burst)

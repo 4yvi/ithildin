@@ -4,6 +4,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- Short sounds for ten actions: Claude asks or is done, an error, a meeting comes closer, a call can be recorded, a recording begins, a summary is ready, the country has changed. On by default, switched off all at once or one by one.
+- **Settings > Sounds**: 24 sounds in eight sets (Wood by default), a sound and a set of its own for every action, the volume, and a preview that shows the shape of what is heard. During a call and a recording there are no sounds, except for the offer to record and the beginning of the recording, which is over before the microphone is on.
+
 ### Changed
 
 - The answer to the pointer comes and goes softly: the light spreads from the middle of the notch and flows back.

@@ -5,6 +5,7 @@ import Foundation
 import IthildinKit
 import NotchCore
 import RecorderCore
+import SoundCore
 import Testing
 @testable import Ithildin
 
@@ -76,6 +77,16 @@ private final class FakeEngines: TextEngines, @unchecked Sendable {
 
 
     func settle() {}
+}
+
+/// Is over when the test says so.
+private final class HeldPlayer: SoundPlaying {
+    let done = Shared<(@Sendable () -> Void)?>(nil), limits = Shared<[Double?]>([])
+    func play(_ pick: SoundPick, level: Double, limit: Double?, done: @escaping @Sendable () -> Void) {
+        limits.edit { $0.append(limit) }
+        self.done.value = done
+    }
+    func stop() {}
 }
 
 private final class FakeCalendar: MeetingLookup {
@@ -652,6 +663,36 @@ struct RecorderTests {
         // The setting is switched off under the eyes.
         stage.model.settings.offersToRecord = false
         #expect(stage.states.active == [.call])
+    }
+
+    /// The microphone hears the loudspeakers, so it waits for the end of the sound. Muted is still on the call.
+    @Test func theSoundOfTheBeginningIsOverBeforeTheMicrophoneIsOn() async throws {
+        let stage = try Stage(), player = HeldPlayer(), sounds = SoundService(player: player, settings: Settings())
+        defer { stage.end() }
+        stage.recorder.beforeRecording = { await sounds.beforeRecording() }
+        stage.call()
+        #expect(stage.states.active == [.offer] && stage.recorder.isOnCall)
+        stage.recorder.start()
+        try await wait { player.done.value != nil }
+        #expect(!stage.sound.isRunning && stage.states.active == [.rec])
+        player.done.value?()
+        try await wait { stage.sound.isRunning }
+
+        stage.recorder.stop()
+        stage.sound(zoom, seconds: 10)
+        #expect(stage.recorder.callName == nil && stage.recorder.isOnCall)
+        stage.sound(nil, seconds: 70)
+        #expect(!stage.recorder.isOnCall)
+    }
+
+    /// Neither a device that hangs nor a sound that is switched off holds up the recording.
+    @Test func theRecordingDoesNotWaitForLong() async {
+        let player = HeldPlayer(), sounds = SoundService(player: player, settings: Settings()), began = Date()
+        await sounds.beforeRecording()
+        #expect(player.limits.value == [SoundService.longestStart] && Date().timeIntervalSince(began) < 5)
+        sounds.settings.sounds[.recording].isOn = false
+        await sounds.beforeRecording()
+        #expect(player.limits.value.count == 1)
     }
 
     // MARK: - Trouble

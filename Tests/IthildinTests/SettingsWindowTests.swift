@@ -105,7 +105,7 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
         let count = controls.count
         #expect(count > 2)
         // The cards are many and alike, a few of them are enough. Those of the effects come after seven tabs.
-        let few = section == .effects ? 7..<10 : section == .country ? 0..<6 : 0..<count
+        let few = section == .effects ? 7..<10 : section == .country ? 0..<6 : section == .sounds ? 7..<16 : 0..<count
         for index in 0..<count where few.contains(index) || section == .effects && index >= count - 5 && (tab == .all || tab == .work) {
             bench.island.settings = start
             bench.model.refresh()

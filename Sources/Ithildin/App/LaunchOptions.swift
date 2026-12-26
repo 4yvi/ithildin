@@ -48,7 +48,7 @@ struct LaunchOptions: Equatable {
     // Pictures only.
     var screenWidth = 1440.0
     var height: Double?
-    /// Of the window with a text.
+    /// Of the window with a text, or of the settings.
     var width: Double?
     var cameraWidth = 190.0
     var barHeight = 33.0
@@ -79,7 +79,7 @@ struct LaunchOptions: Equatable {
     Pictures:
       --screen <width> --height <points> --notch <width>x<height> --scale <n>
       --backdrop color|dark|light|black|none|<hex>|<picture>
-      --time <ms> --tick <n>, with --reader also --width <points>
+      --time <ms> --tick <n>, with --reader and --settings also --width <points>
     """
 
     init() {}

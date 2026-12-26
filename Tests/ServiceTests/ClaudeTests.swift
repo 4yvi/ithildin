@@ -193,6 +193,9 @@ struct ClaudeTests {
         defer { stage.end() }
         let first = try await stage.ask("a"), second = try await stage.ask("b")
         #expect(stage.sessions.count == 2)
+        // Each of them is heard: they are two things, though the state is one.
+        let asked = stage.live.occasions
+        #expect(asked.count == 2 && asked.allSatisfy { $0.action == .ask } && Set(asked.map(\.subject)) == ["a", "b"])
         // The one that came first stays in front, the answer goes to it alone.
         #expect(stage.model.builder.sessions.first?.id == "a")
         try stage.press(.deny)

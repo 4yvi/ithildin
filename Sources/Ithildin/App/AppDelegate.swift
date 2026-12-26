@@ -26,7 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let isLive = options.isLive
         let migrated = isLive ? ServiceMemory(home: home).migrated(options.settings) : nil
         let start = migrated ?? options.settings
-        let live = isLive ? LiveServices(home: home, settings: start) : nil
+        // Only the app itself is heard: neither the demo nor the measurements.
+        let player: any SoundPlaying = options.command == .run ? SoundPlayer() : NoSound()
+        let live = isLive ? LiveServices(home: home, settings: start, player: player) : nil
         if options.command == .run { live?.recorder.log = CallLog(home: home.url) } // Temporary: goes with CallLog.
         let services = live?.services ?? (options.hasNoServices ? NoServices.make() : world.services)
         let model = IslandModel(services: services, settings: start)
@@ -35,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let preview = NotchPreview(model: model, panel: panel, controller: controller)
         let dock = options.command == .run ? DockPresence() : nil
         self.dock = dock
-        let settings = SettingsWindowController(model: SettingsModel(island: model, preview: preview), dock: dock)
+        let settings = SettingsWindowController(model: SettingsModel(island: model, preview: preview, player: player), dock: dock)
         // Only the real window keeps its place between the starts.
         let reader = ReaderWindowController(
             model: ReaderModel(island: model), defaults: options.command == .run && !home.isOverridden ? .standard : nil, dock: dock
@@ -63,7 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recordingItem = item
         let showItem = { [weak item, weak controller] in item?.update(hasNotch: controller?.hasNotch == true) ?? () }
         controller.onScreen = showItem
-        model.onChange = { [weak settings, weak reader] in
+        model.onChange = { [weak settings, weak reader, weak live] in
+            live?.lookForSounds()
             settings?.model.refresh()
             reader?.refresh()
             showItem()

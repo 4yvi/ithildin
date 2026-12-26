@@ -285,7 +285,7 @@ private struct MenuAnchorView: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) { anchor.view = view }
 }
 
-private struct Bordered: ViewModifier {
+struct Bordered: ViewModifier {
     var radius = 8.0
     var border = Look.line
 

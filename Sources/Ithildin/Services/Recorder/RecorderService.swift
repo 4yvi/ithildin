@@ -13,6 +13,8 @@ final class RecorderService: RecorderProviding {
     weak var meetings: (any MeetingLookup)?
     /// Makes these the settings of the whole app.
     var adopt: (Settings) -> Void = { _ in }
+    /// The recording begins when this is over. Nil: at once.
+    var beforeRecording: (() async -> Void)?
 
     private struct Recording {
         var folder: URL
@@ -535,7 +537,10 @@ final class RecorderService: RecorderProviding {
                 if app != nil { (callSince, callMeeting) = (callSince ?? now, meeting) }
                 settle()
             }
-            Task { [weak self, open] in
+            Task { [weak self, open, beforeRecording] in
+                await beforeRecording?()
+                // The app has quit in the meantime.
+                if beforeRecording != nil && self?.starting == nil { return }
                 do {
                     try await open.sound.start(in: open.folder) { event in
                         Task { @MainActor in self?.heard(event, of: open.folder) }
@@ -837,6 +842,16 @@ final class RecorderService: RecorderProviding {
 
     var eventID: String? { current?.manifest.eventID ?? callMeeting?.id }
     var callName: String? { current?.manifest.appName ?? (watch.isOn ? watch.app.flatMap(CallApps.name) : nil) }
+
+    /// A call or a recording is on, also while the owner has muted himself: his program still plays then.
+    var isOnCall: Bool { current != nil || watch.isOn || watch.candidate != nil || watch.app != nil && !watch.hasLetGo }
+
+    /// It cannot record, or has stopped by itself.
+    var hasFailed: Bool {
+        cutOff != nil || problem.map { [.cannotRecord, .diskIsFull, .diskIsFullStopped, .recordingCutOff].contains($0) } == true
+    }
+    /// What could not be written down since the start of the app.
+    var failedTexts: [String] { transcriber.live.filter { $0.value.state == .failed }.map(\.key) }
 
     var recorderNote: Phrase? {
         problem ?? (hasUnreadSettings && settings.keepAudioDays == 0 ? .oldSettingsUnreadable : nil)

@@ -106,7 +106,7 @@ private struct SideBar: View {
         VStack(spacing: 2) {
             ForEach(SettingsSection.allCases, id: \.self) { section in
                 SideButton(section: section, title: section.title(model.lang), isOn: section == model.section) { model.open(section) }
-                if section == .notch || section == .country { Color.clear.frame(height: 10) }
+                if section == .notch || section == .country { Color.clear.frame(minHeight: 0, maxHeight: 10) }
             }
             Spacer(minLength: 0)
         }
@@ -169,6 +169,7 @@ struct SettingsPage: View {
         case .general: GeneralPage(model: model)
         case .notch: NotchPage(model: model)
         case .effects: EffectsPage(model: model)
+        case .sounds: SoundsPage(model: model)
         case .calendar: CalendarPage(model: model)
         case .recorder: RecorderPage(model: model)
         case .sync: SyncPage(model: model)

@@ -57,6 +57,16 @@ public enum Phrase: String, CaseIterable, Sendable {
     case copyAll, find, findNext, findPrevious, copySummary, copyTranscript, copied, copyFailed, myVoice, openRecordingFolder, soundDeleted, noSound
     case openingText, textUnreadable, noSummaryYet, noTranscriptYet, noSummaryThere, noTranscriptThere, transcriptionFailed
     case recordingIsGone, onlyTheBeginning
+    // The page of the sounds.
+    case sounds, soundsNote, soundsOn, soundVolume, playAllSounds, shuffleSounds, restoreSounds, allSounds
+    case allSoundsNote, justListening, listen, whichSound, whichTheme, sameAsTheme, soundLimits, soundLimitsNote
+    case soundAskNote, soundDoneNote, soundErrorNote, soundSoonNote, soundLast, soundLastNote, soundBegun
+    case soundBegunNote, soundOffer, soundOfferNote, soundRecording, soundRecordingNote, soundReadyNote
+    case soundCountryNote, themeGlass, themeGlassNote, themeWood, themeWoodNote, themePixel, themePixelNote, themeBox
+    case themeBoxNote, themeString, themeStringNote, themeBubble, themeBubbleNote, themeBowl, themeBowlNote, themeAir
+    case themeAirNote, tuneAsk, tuneRise, tuneLow, tuneBell, tuneEcho, tuneChord, tuneKnock, tuneDrop, tuneSpark
+    case tuneTurn, tuneFall, tuneCuckoo, tuneDoor, tuneRun, tuneSky, tuneBreath, tuneAnswer, tuneStep, tuneThird
+    case tuneDawn, tuneDusk, tuneWink, tuneClock, tuneFinale
     // The menu of the app.
     case about, hideApp, hideOthers, showAll, allToFront
 
@@ -431,6 +441,76 @@ public enum Phrase: String, CaseIterable, Sendable {
     transcriptionFailed|The recording could not be transcribed|Не удалось расшифровать запись
     recordingIsGone|This recording is no longer in the folder|Этой записи больше нет в папке
     onlyTheBeginning|This is only the beginning: the file is too long to show. Copying takes all of it.|Показано только начало: файл слишком длинный. Копируется он целиком.
+    sounds|Sounds|Звуки
+    soundsNote|24 sounds, and each can be played in eight ways. Choose a set, then another sound or another way for a single action if you like.|24 звука, и каждый звучит восемью способами. Выбери набор, потом, если хочется, отдельному действию другой звук или другое звучание.
+    soundsOn|Sounds on|Звуки включены
+    soundVolume|Volume|Громкость
+    playAllSounds|Play all in a row|Проиграть все подряд
+    shuffleSounds|Shuffle the sounds|Перемешать звуки
+    restoreSounds|Put back as it was|Вернуть как было
+    allSounds|All 24 sounds|Все 24 звука
+    allSoundsNote|Press one to hear it in the chosen set. If you like it, choose it for an action above.|Нажми, чтобы послушать в выбранном наборе. Понравился: выбери его у нужного действия выше.
+    justListening|Just listening|Просто послушать
+    listen|Listen|Слушать
+    whichSound|which sound|какой звук
+    whichTheme|how it sounds|чем звучит
+    sameAsTheme|Same as the set|Как набор
+    soundLimits|So that they do not bother you|Чтобы не надоедали
+    soundLimitsNote|During a call and a recording there are no sounds, only the light: they would get into the recording. The offer to record and the beginning of a recording are heard, the latter before the microphone is on. A call is noticed only while Meeting Recorder is on. Of two events at once only the more important one is heard.|Во время звонка и записи звуков нет, работает только свет: иначе они попали бы в запись. Слышны только предложение записать и начало записи, оно звучит до включения микрофона. Звонок замечается, только если включена запись встреч. Из двух событий сразу звучит одно, более важное.
+    soundAskNote|Waits for an answer and does not go on without it|Ждёт ответа и без него не продолжит
+    soundDoneNote|A session has finished its work|Сессия доделала работу
+    soundErrorNote|Something went wrong with Claude, a recording or the sync|Сбой у Claude, записи или синхронизации
+    soundSoonNote|When the countdown appears in the notch|Когда в вырезе появляется отсчёт
+    soundLast|The last minute|Последняя минута
+    soundLastNote|60 seconds before a meeting|За 60 секунд до встречи
+    soundBegun|Meeting started|Встреча началась
+    soundBegunNote|Once, if you have not joined yet|Один раз, если ты ещё не вошёл
+    soundOffer|Record the call?|Записать звонок?
+    soundOfferNote|A call has begun, the notch offers to record it|Начался звонок, вырез предлагает запись
+    soundRecording|Recording started|Запись началась
+    soundRecordingNote|Heard before the first second of the recording|Звучит до первой секунды записи
+    soundReadyNote|The transcript is finished|Расшифровка закончена
+    soundCountryNote|The VPN has switched or dropped|VPN переключился или отвалился
+    themeGlass|Glass|Стекло
+    themeGlassNote|A clear ring, as from a wine glass|Чистый звон, как по бокалу
+    themeWood|Wood|Дерево
+    themeWoodNote|Soft like a marimba, the calmest of all|Мягкий, как маримба, самый тихий по характеру
+    themePixel|Pixel|Пиксель
+    themePixelNote|As in an old game, goes with the pixel icons|Как в старой игре, под пиксельные значки
+    themeBox|Music box|Шкатулка
+    themeBoxNote|Thin and light|Музыкальная шкатулка, тонкая и светлая
+    themeString|String|Струна
+    themeStringNote|Like a plucked harp|Как щипок арфы
+    themeBubble|Bubble|Пузырь
+    themeBubbleNote|Round and merry, with a little jump|Круглый и весёлый, высота чуть подскакивает
+    themeBowl|Bowl|Чаша
+    themeBowlNote|A singing bowl: long and calm|Поющая чаша: долгая и спокойная
+    themeAir|Air|Воздух
+    themeAirNote|Almost no beat, like a flute far away|Почти без удара, как флейта вдалеке
+    tuneAsk|Question|Вопрос
+    tuneRise|Rise|Подъём
+    tuneLow|Low tone|Низкий тон
+    tuneBell|Bell|Колокольчик
+    tuneEcho|Echo|Эхо
+    tuneChord|Chord|Аккорд
+    tuneKnock|Knock|Стук
+    tuneDrop|Drop|Капля
+    tuneSpark|Sparks|Искры
+    tuneTurn|Turn|Поворот
+    tuneFall|Descent|Спуск
+    tuneCuckoo|Cuckoo|Кукушка
+    tuneDoor|Doorbell|Дверной звонок
+    tuneRun|Brook|Ручеёк
+    tuneSky|Constellation|Созвездие
+    tuneBreath|Breath|Вдох
+    tuneAnswer|Answer|Ответ
+    tuneStep|Two steps|Два шага
+    tuneThird|Third|Терция
+    tuneDawn|Dawn|Рассвет
+    tuneDusk|Dusk|Сумерки
+    tuneWink|Wink|Подмигнуть
+    tuneClock|Tick-tock|Тик-так
+    tuneFinale|Finale|Финал
     about|About Ithildin|О программе Ithildin
     hideApp|Hide Ithildin|Скрыть Ithildin
     hideOthers|Hide Others|Скрыть остальные
