@@ -30,7 +30,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case hoverMagnet, hoverMeet, hoverDashes, hoverRainbow, hoverSilk
     case hoverSpring, hoverFollow, hoverRipple, hoverGlint, hoverStars, calendarRadio, calendarSound, calendarCity
     case calendarSpace, keepLastMinute, lastMinuteNote, now, inProgress, ended, endedShort, planned, free
-    case nothingPlanned, noMoreMeetings, overlaps, openSummary, dismiss, syncPaused, syncRunning
+    case nothingPlanned, noMoreMeetings, overlaps, openSummary, dismiss, joinMeeting, syncPaused, syncRunning
     case syncDone, tapeHint, wholeDay, claudeHasQuestion, claudeNotConnected, noCalendarAccess
     case allowAccess, chooseCalendars, syncStandby, syncBlocked, syncFailed, syncNoAccess, noConnection
     case checkingCountry, openNotch, closeNotch, quit
@@ -294,6 +294,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     overlaps|Overlaps:|Пересекается:
     openSummary|Open summary|Открыть конспект
     dismiss|Dismiss|Убрать
+    joinMeeting|Join|Войти
     syncPaused|calendar sync paused|календари на паузе
     syncRunning|syncing calendars|сверяю календари
     syncDone|calendars in sync|календари совпали

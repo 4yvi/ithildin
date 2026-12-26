@@ -20,6 +20,15 @@ public struct MeetingLink: Equatable, Hashable, Sendable {
         return text.range(of: "://").map { String(text[$0.upperBound...]) } ?? text
     }
 
+    /// False for a map of the place: there is nothing to join there.
+    public var isCall: Bool {
+        guard let host = url.host()?.lowercased() else { return true }
+        let names = host.split(separator: "."), isGoogle = names.contains("google")
+        if host == "maps.apple.com" || host == "maps.app.goo.gl" || names.contains("2gis") { return false }
+        if isGoogle && names.first == "maps" { return false }
+        return !(url.path().hasPrefix("/maps") && (isGoogle || names.contains("yandex") || host == "goo.gl"))
+    }
+
     /// Looks through the address, the place and the notes for a known service. The address and the place count even when
     /// the service is not known: every company may have its own. Notes are full of other links.
     public static func find(url: String?, location: String?, notes: String?) -> MeetingLink? {

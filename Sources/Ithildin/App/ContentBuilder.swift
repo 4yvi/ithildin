@@ -168,11 +168,20 @@ struct ContentBuilder {
             content.text = Phrase.inProgress(lang)
             content.title = texts.started(event?.title ?? "")
             content.link = event?.link?.url.absoluteString
+            content.buttons = join(event)
             return content
         }
         content.detail = event?.title ?? ""
         content.link = event?.link?.url.absoluteString
+        content.buttons = join(event)
         return content
+    }
+
+    /// A call may be joined with a button, besides its address.
+    private func join(_ event: DayEvent?) -> [StateButton] {
+        guard let event, let link = event.link, link.isCall else { return [] }
+        let title = Phrase.joinMeeting(lang)
+        return [StateButton(title, .openLink(link.url.absoluteString), label: title + ", " + event.title)]
     }
 
     // MARK: - Meetings

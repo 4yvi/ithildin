@@ -14,6 +14,7 @@ enum Ink {
     static let text = Color(hex: 0xf1f1f3), dim = Color(Palette.dim), past = Color(hex: 0x85858f), time = Color(hex: 0xb9b9c4)
     static let faint = Color(hex: 0x7c7c88), line = Color(hex: 0x26262c), off = Color(hex: 0x2a2a31), chip = Color(hex: 0x232329)
     static let button = Color.white.opacity(23.0 / 255), link = Color(hex: 0x7dbdff), red = Color(Palette.red)
+    static let linkHover = Color(hex: 0xb5d9ff), linkPressed = Color(hex: 0xdcedff)
 }
 
 /// Text that takes exactly as much height as in the mock-up: `lineHeight` for every line of it.
@@ -69,10 +70,40 @@ struct LinkLine: View {
 
     var body: some View {
         Button { actions.perform(.openLink(link)) } label: {
-            Line(Self.text(link), lineHeight: lineHeight).underlined().foregroundStyle(Ink.link)
+            Line(Self.text(link), lineHeight: lineHeight)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(LinkButtonStyle())
         .accessibilityAddTraits(.isLink)
+    }
+}
+
+/// Text that leads somewhere: underlined, and lit up with a soft ground under the pointer. Nothing around it moves.
+struct LinkButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        LinkButtonBody(configuration: configuration)
+    }
+
+    private struct LinkButtonBody: View {
+        let configuration: Configuration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var isHovering = false
+
+        var body: some View {
+            let isPressed = configuration.isPressed, isLit = isHovering || isPressed
+            configuration.label
+                .underlined()
+                .foregroundStyle(isPressed ? Ink.linkPressed : isHovering ? Ink.linkHover : Ink.link)
+                .background {
+                    // Wider than the text, and drawn behind it, so it takes no room.
+                    RoundedRectangle(cornerRadius: 5).fill(Ink.link.opacity(isPressed ? 0.24 : 0.15))
+                        .padding(.horizontal, -5).padding(.vertical, -1)
+                        .opacity(isLit ? 1 : 0)
+                }
+                .contentShape(.rect)
+                .onHover { isHovering = $0 }
+                .pointerStyle(.link)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovering)
+        }
     }
 }
 
@@ -172,6 +203,7 @@ struct ButtonRow: View {
         ForEach(Array(item.content.buttons.prefix(isSmall && item.content.quote == nil ? 2 : 9).enumerated()), id: \.offset) { index, button in
             Button(button.title) { actions.perform(button.action) }
                 .buttonStyle(PanelButtonStyle(fill: index == 0 && !Self.isQuiet(button) ? Color(item.id.spec.color) : nil, isSmall: isSmall))
+                .accessibilityLabel(button.label ?? button.title)
         }
     }
 

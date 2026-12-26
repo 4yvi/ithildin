@@ -77,6 +77,14 @@ private let events = [event("b", 795, 825), event("a", 750, 810), event("c", 900
     #expect(find(url: "ftp://zoom.us/j/1") == nil)
 }
 
+@Test(arguments: [
+    ("https://zoom.us/j/5", true), ("https://calls.example/maps", true), ("https://maps.apple.com/?q=cafe", false),
+    ("https://www.google.com/maps/place/cafe", false), ("https://yandex.ru/maps/-/abc", false), ("https://2gis.ru/firm/1", false),
+])
+func aMapIsNotACall(address: String, isCall: Bool) throws {
+    #expect(MeetingLink(url: try #require(URL(string: address)), service: .other).isCall == isCall)
+}
+
 /// In Amsterdam the clocks go from 3:00 back to 2:00 on 2030-10-27, and from 2:00 on to 3:00 on 2030-03-31.
 @Test func countsMeetingsOnTheDaysTheClocksChange() throws {
     var calendar = Calendar(identifier: .gregorian)

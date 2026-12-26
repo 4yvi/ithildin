@@ -85,6 +85,19 @@ private final class Spy: StateProviding, ClaudeProviding, CalendarProviding {
     #expect(model.builder.schedule(dayOffset: 0).events.map(\.title) == ["Без названия"])
 }
 
+@MainActor
+@Test func onlyACallWithAnAddressIsJoinedWithAButton() throws {
+    let spy = Spy(), model = spy.model
+    try spy.setTime(10, 0, 0)
+    var event = DayEvent(id: "1", title: "Demo", start: 610, end: 640, source: .work)
+    spy.days = [0: [event]]
+    #expect(model.builder.content(of: .soon).buttons.isEmpty)
+    let url = try #require(URL(string: "https://calls.example/room"))
+    event.link = MeetingLink(url: url, service: .other)
+    spy.days = [0: [event]]
+    #expect(model.builder.content(of: .soon).buttons.map(\.action) == [.openLink(url.absoluteString)])
+}
+
 /// Another session is news, other words of the same one are not.
 @MainActor
 @Test func anotherQuestionIsNews() {
