@@ -37,6 +37,8 @@ Each core module depends only on `IthildinKit`, except `NotchCore`, which also u
 
 - `GlassWindow` is the base of the settings (`SettingsWindow`) and of the window with the texts of a recording (`ReaderWindow`). Both may be open together.
 
+The panel begins with three recordings, `PanelHost` counts how many are asked for and forgets it when the panel closes. While the notch grows or shrinks because of the list, `IslandView` tells the panel where the edge is on every tick, and `RecordingsScroll` moves the arrow and the bottom line along with it: one clock for both. A panel that would be higher than the screen shortens the list (`SizeRules.listHeight`), which then scrolls by itself; under three rows it does not go, from there on the whole panel is scrolled. The recorder reads all recordings away from the main thread, at the start, after another folder is chosen and once a day.
+
 `ScreenTracker` finds the screen with a notch. Without one there are no windows.
 
 ## Light

@@ -194,10 +194,10 @@ public struct Formatters: Equatable, Sendable {
         return "\(day) \(clock(DayMinute.of(start, calendar: calendar))), \(duration(minutes))"
     }
 
-    /// "Today, 10:00", "Dec 23, 12:10"
+    /// "Today, 10:00", "Dec 23, 12:10", "Dec 23, 2025, 12:10"
     public func recordedAt(_ start: Date, now: Date, calendar: Calendar) -> String {
         let days = Self.days(from: start, to: now, calendar)
-        let day = days == 0 ? Phrase.today(lang) : days == 1 ? pick("Yesterday", "Вчера") : shortDate(start, calendar: calendar)
+        let day = days == 0 ? Phrase.today(lang) : days == 1 ? pick("Yesterday", "Вчера") : shortDate(start, now: now, calendar: calendar)
         return "\(day), \(clock(DayMinute.of(start, calendar: calendar)))"
     }
 
@@ -216,6 +216,7 @@ public struct Formatters: Equatable, Sendable {
     }
 
     public func more(_ count: Int) -> String { pick("\(count) more", "ещё \(count)") }
+    public func showMore(_ count: Int) -> String { pick("Show \(count) more", "Показать ещё \(count)") }
 
     // MARK: - Days
 
@@ -227,14 +228,15 @@ public struct Formatters: Equatable, Sendable {
         return "\(name.prefix(1).uppercased())\(name.dropFirst()) \(calendar.component(.day, from: date))"
     }
 
-    /// "Dec 28"
-    private func shortDate(_ date: Date, calendar: Calendar) -> String {
+    /// "Dec 28", in another year "Dec 28, 2025"
+    private func shortDate(_ date: Date, now: Date, calendar: Calendar) -> String {
         var calendar = calendar
         calendar.locale = locale
         let day = calendar.component(.day, from: date)
         // Russian ones end with a full stop.
         let month = calendar.shortMonthSymbols[calendar.component(.month, from: date) - 1].replacing(".", with: "")
-        return pick("\(month) \(day)", "\(day) \(month)")
+        let text = pick("\(month) \(day)", "\(day) \(month)"), year = calendar.component(.year, from: date)
+        return year == calendar.component(.year, from: now) ? text : text + pick(", ", " ") + "\(year)"
     }
 
     /// "December 28"

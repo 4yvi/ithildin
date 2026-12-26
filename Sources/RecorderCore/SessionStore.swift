@@ -105,9 +105,9 @@ public enum SessionStore {
     }
 
     /// Finished recordings, the newest first.
-    public static func rows(in root: URL, limit: Int) -> [SessionRow] {
+    public static func rows(in root: URL) -> [SessionRow] {
         var rows: [SessionRow] = []
-        for folder in sessionFolders(in: root) where rows.count < limit {
+        for folder in sessionFolders(in: root) {
             guard let manifest = manifest(in: folder), manifest.endedAt != nil else { continue }
             rows.append(SessionRow(
                 name: folder.lastPathComponent, manifest: manifest, status: status(in: folder),

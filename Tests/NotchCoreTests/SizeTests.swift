@@ -22,6 +22,13 @@ private func island(_ mode: NotchMode, side: Double = 52, magnification: Double 
     #expect(grown.barWidth == rest.barWidth && grown.barScale == 1.14)
 }
 
+/// The rest of the panel stays where it is, until the list has no more than its least height.
+@Test func aLongListGivesWay() {
+    func height(_ rows: Double, limit: Double) -> Double { SizeRules.listHeight(whole: rows * 34, rest: 500, limit: limit, least: 102) }
+    #expect(height(3, limit: 1000) == 102 && height(13, limit: 1000) == 442)
+    #expect(height(23, limit: 759.5) == 259 && height(23, limit: 550) == 102 && height(1, limit: 550) == 34)
+}
+
 @Test func curvesAreThoseOfCSS() {
     for curve in [Easing.width, .height, .spring] { #expect(curve.value(at: 0) == 0 && curve.value(at: 1) == 1) }
     // Both overshoot a little, the spring a lot.

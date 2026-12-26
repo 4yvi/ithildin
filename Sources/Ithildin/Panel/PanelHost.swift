@@ -11,12 +11,15 @@ final class PanelActions {
     @ObservationIgnored var openSettings: () -> Void = {}
     @ObservationIgnored var selectDay: (Int) -> Void = { _ in }
     @ObservationIgnored var selectEvent: (String) -> Void = { _ in }
+    /// Five more recordings, or only the latest ones again.
+    @ObservationIgnored var toggleRecordings: () -> Void = {}
 
     func select(day: Int) { selectDay(day) }
     func select(event: String) { selectEvent(event) }
 }
 
-/// The real panel: SwiftUI views over plain values. Knows which day and which meeting are being looked at.
+/// The real panel: SwiftUI views over plain values. Knows which day and which meeting are being looked at, and how many
+/// recordings.
 @MainActor
 final class PanelHost: IslandPanel {
     let view: NSView
@@ -28,10 +31,15 @@ final class PanelHost: IslandPanel {
     private let hosting: PanelHostingView
     let strip = StripModel()
     private let scroll = PanelScroll()
+    let list = RecordingsScroll()
     private var state = PanelState()
     private(set) var dayOffset: Int
     private(set) var selected: String?
-    private var shownWidth = 0.0
+    private(set) var recordingsShown: Int
+    /// The first of the recordings that have just been added. The list goes there as soon as its height is known.
+    private var firstAdded: Int?
+    private var listHeight = 0.0
+    private var shownWidth = 0.0, shownHeight = 0.0
     private var layout = Layout() {
         didSet { if layout != oldValue { model.buttonsMoved() } }
     }
@@ -51,12 +59,14 @@ final class PanelHost: IslandPanel {
         var width = 0.0, height = 0.0
     }
 
-    init(model: IslandModel, dayOffset: Int = 0, selected: String? = nil) {
+    init(model: IslandModel, dayOffset: Int = 0, selected: String? = nil, recordingsShown: Int = ContentBuilder.recordingLimit) {
         self.model = model
         self.dayOffset = dayOffset
         self.selected = selected
+        self.recordingsShown = recordingsShown
+        if recordingsShown > ContentBuilder.recordingLimit { firstAdded = max(0, recordingsShown - ContentBuilder.recordingStep) }
         hosting = PanelHostingView(rootView: AnyView(EmptyView()))
-        let container = PanelContainer(hosting: hosting, strip: strip, scroll: scroll)
+        let container = PanelContainer(hosting: hosting, strip: strip, scroll: scroll, list: list)
         view = container
         actions.perform = { [weak model] in model?.perform($0) }
         scroll.onMove = { [weak model] in model?.buttonsMoved() }
@@ -70,7 +80,18 @@ final class PanelHost: IslandPanel {
             self.selected = self.selected == event ? nil : event
             onInteraction()
         }
+        actions.toggleRecordings = { [weak self] in self?.toggleRecordings() }
     }
+
+    private func toggleRecordings() {
+        let limit = ContentBuilder.recordingLimit, isLonger = state.hiddenRecordings > 0
+        recordingsShown = isLonger ? state.recordings.count + ContentBuilder.recordingStep : limit
+        firstAdded = isLonger ? state.recordings.count : 0
+        if isAnimated { list.beginSlide(leaving: isLonger ? [] : Array(state.recordings.dropFirst(limit))) }
+        onInteraction()
+    }
+
+    private var isAnimated: Bool { view.window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// Which meeting the panel opens on the next time.
     func look(at event: String?) {
@@ -79,6 +100,13 @@ final class PanelHost: IslandPanel {
     }
 
     func update(_ presentation: Presentation, visible: [StateID]) {
+        if presentation.mode != .full && state.mode == .full {
+            recordingsShown = ContentBuilder.recordingLimit
+            firstAdded = nil
+            list.endSlide()
+        }
+        // Not sooner: the picture stays while it fades away.
+        if presentation.mode == .full && state.mode != .full { list.go(to: 0, isAnimated: false) }
         if presentation.mode == .shut && state.mode != .shut {
             // The next time it opens on today again. The picture stays while it fades away.
             dayOffset = 0
@@ -90,9 +118,11 @@ final class PanelHost: IslandPanel {
             return
         }
         if presentation.mode == .shut { return }
-        let new = model.builder.panel(presentation, visible: visible, dayOffset: dayOffset, selected: selected)
+        let new = model.builder.panel(presentation, visible: visible, dayOffset: dayOffset, selected: selected, recordings: recordingsShown)
         if new == state { return }
         let isNewChoice = new.day?.selected != state.day?.selected
+        // Until the height of the panel says something else.
+        if new.recordings.count != state.recordings.count { listHeight = Double(new.recordings.count) * RecordingsList.rowHeight }
         state = new
         layout.mode = new.mode
         layout.items = new.items.map { item in
@@ -112,18 +142,41 @@ final class PanelHost: IslandPanel {
             if let day = state.day { strip.prepare(day, viewport: width, reveals: day.selected != nil, isAnimated: false) }
             render()
         }
-        let content = hosting.fittingSize.height
+        let content = fitList(limit: limit)
         hosting.contentHeight = content
         scroll.limit = max(0, content - limit)
         scroll.offset = min(scroll.offset, scroll.limit)
         (layout.width, layout.height) = (width, content)
-        return min(content, limit)
+        shownHeight = min(content, limit)
+        return shownHeight
     }
+
+    /// The list gives way when the panel is too high. Returns the height of everything.
+    private func fitList(limit: Double) -> Double {
+        let row = RecordingsList.rowHeight, whole = Double(state.recordings.count) * row
+        let rest = hosting.fittingSize.height - listHeight
+        let fitted = SizeRules.listHeight(whole: whole, rest: rest, limit: limit, least: Double(ContentBuilder.recordingLimit) * row)
+        if fitted != listHeight {
+            listHeight = fitted
+            render()
+        }
+        list.fit(whole: whole, height: fitted)
+        if let first = firstAdded {
+            // Everything is laid out before that, so that nothing but the list moves.
+            _ = hosting.fittingSize
+            list.go(to: Double(first) * row, isAnimated: isAnimated)
+            firstAdded = nil
+        }
+        return rest + fitted
+    }
+
+    func edgeMoved(to height: Double) { list.edgeMoved(by: height - shownHeight) }
 
     private func render() {
         if state.mode == .shut || shownWidth == 0 { return }
         hosting.rootView = AnyView(
-            ScrolledPanel(content: PanelRoot(state: state, width: shownWidth)).environment(actions).environment(strip).environment(scroll)
+            ScrolledPanel(content: PanelRoot(state: state, width: shownWidth, listHeight: listHeight))
+                .environment(actions).environment(strip).environment(scroll).environment(list)
                 .environment(\.displayScale, hosting.pixelsPerPoint)
         )
     }
@@ -143,7 +196,7 @@ private struct ScrolledPanel: View {
     var content: PanelRoot
     @Environment(PanelScroll.self) private var scroll
 
-    var body: some View { WholePoints { content }.offset(y: -scroll.offset) }
+    var body: some View { WholePoints { content }.offset(y: -scroll.offset).coordinateSpace(.named(RecordingsScroll.space)) }
 }
 
 /// Makes its content as high as the nearest whole point, as browsers do, and keeps it at the top. Otherwise the window
@@ -198,14 +251,15 @@ final class PanelHostingView: NSHostingView<AnyView> {
 
 /// Keeps the content at the top while the notch around it changes its size, and turns the wheel into scrolling.
 private final class PanelContainer: NSView {
-    private let hosting: PanelHostingView, strip: StripModel, scroll: PanelScroll
+    private let hosting: PanelHostingView, strip: StripModel, scroll: PanelScroll, list: RecordingsScroll
     /// A gesture that has begun one way goes on this way.
-    private var isAlongStrip = false
+    private var isAlongStrip = false, isAlongList = false
 
-    init(hosting: PanelHostingView, strip: StripModel, scroll: PanelScroll) {
+    init(hosting: PanelHostingView, strip: StripModel, scroll: PanelScroll, list: RecordingsScroll) {
         self.hosting = hosting
         self.strip = strip
         self.scroll = scroll
+        self.list = list
         super.init(frame: .zero)
         addSubview(hosting)
     }
@@ -226,11 +280,13 @@ private final class PanelContainer: NSView {
         let step = event.hasPreciseScrollingDeltas ? 1.0 : 12, dx = event.scrollingDeltaX * step, dy = event.scrollingDeltaY * step
         if event.phase == .began || event.phase == [] && event.momentumPhase == [] {
             isAlongStrip = isOverStrip && (abs(dx) > abs(dy) || scroll.limit == 0)
+            isAlongList = list.limit > 0 && list.frame.contains(point)
         }
         if isAlongStrip {
             strip.move(by: -(abs(dx) >= abs(dy) ? dx : dy))
-        } else if scroll.limit > 0 {
-            scroll.offset = max(0, min(scroll.limit, scroll.offset - dy))
+            return
         }
+        let rest = isAlongList ? list.move(by: -dy) : -dy
+        if scroll.limit > 0 && rest != 0 { scroll.offset = max(0, min(scroll.limit, scroll.offset + rest)) }
     }
 }

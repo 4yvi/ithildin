@@ -92,6 +92,8 @@ struct PanelState: Equatable {
     var recorder: Recorder?
     /// The latest ones, the newest first.
     var recordings: [Recording] = []
+    /// How many older ones there are.
+    var hiddenRecordings = 0
     /// The bottom line. Nil for a part that is switched off.
     var country: Country?
     var sync: Sync?
@@ -100,9 +102,11 @@ struct PanelState: Equatable {
 }
 
 extension ContentBuilder {
-    static let sessionLimit = 4, recordingLimit = 3
+    static let sessionLimit = 4
+    /// The recordings in the panel when it opens, and how many come with a click.
+    nonisolated static let recordingLimit = 3, recordingStep = 5
 
-    func panel(_ presentation: Presentation, visible: [StateID], dayOffset: Int, selected: String?) -> PanelState {
+    func panel(_ presentation: Presentation, visible: [StateID], dayOffset: Int, selected: String?, recordings: Int = recordingLimit) -> PanelState {
         var state = PanelState()
         state.mode = presentation.mode
         state.lang = settings.language
@@ -118,7 +122,8 @@ extension ContentBuilder {
         state.isClaudeConnected = services.claude.hookStatus != .notInstalled || services.claude.sessions.contains { !$0.isSilent }
         state.sessions = state.isClaudeConnected ? listed.map(row) : []
         state.items.removeAll { isListed($0.id, main: visible.first, in: state.sessions) }
-        (state.recorder, state.recordings) = (recorder, latest)
+        state.recorder = recorder
+        (state.recordings, state.hiddenRecordings) = newest(recordings)
         state.country = settings.enabledParts.contains(.flag) && services.country.isReady ? country : nil
         state.sync = settings.enabledParts.contains(.mirror) && services.sync.isReady ? sync : nil
         return state
@@ -192,16 +197,19 @@ extension ContentBuilder {
         if !isRecorderFree { return nil }
         let lang = settings.language
         return PanelState.Recorder(
-            title: (latest.isEmpty ? Phrase.meetingRecorder : .recentMeetings)(lang), problem: services.recorder.recorderNote?(lang),
+            title: (services.recorder.recent.isEmpty ? Phrase.meetingRecorder : .recentMeetings)(lang), problem: services.recorder.recorderNote?(lang),
             button: StateButton(Phrase.startRecording(lang), .record)
         )
     }
 
     /// Not during a call: whoever sees the screen then need not know what the others were about.
-    var latest: [PanelState.Recording] {
-        if !isRecorderFree { return [] }
-        return services.recorder.recent.sorted { ($0.startedAt, $0.id) > ($1.startedAt, $1.id) }.prefix(Self.recordingLimit).map(recording)
+    func newest(_ count: Int) -> (shown: [PanelState.Recording], hidden: Int) {
+        if !isRecorderFree { return ([], 0) }
+        let all = services.recorder.recent.sorted { ($0.startedAt, $0.id) > ($1.startedAt, $1.id) }
+        return (all.prefix(count).map(recording), max(0, all.count - count))
     }
+
+    var latest: [PanelState.Recording] { newest(Self.recordingLimit).shown }
 
     private func recording(_ row: RecordingRow) -> PanelState.Recording {
         let lang = settings.language, states = services.states
