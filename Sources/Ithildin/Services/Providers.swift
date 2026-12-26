@@ -133,6 +133,13 @@ extension RecorderProviding {
     func openFolder() {}
 }
 
+/// How a removal has ended.
+struct Removal: Equatable {
+    var removed = 0
+    /// Changed since they were shown.
+    var refused = 0
+}
+
 @MainActor
 protocol SyncProviding: Provider {
     var state: SyncState { get }
@@ -140,15 +147,22 @@ protocol SyncProviding: Provider {
     var lastReport: SyncReport? { get }
     /// What the last dry run would have changed.
     var dryRunReport: SyncReport? { get }
-    /// How many events `removeAllMirrors` would remove. Nil until `countMirrored` has found out.
-    var mirroredCount: Int? { get }
+    /// The copies that are ours and untouched. Nil until `findMirrored` has found them.
+    var mirrored: [SyncCopy]? { get }
+    /// How many marked events there are besides them.
+    var otherCount: Int { get }
+    /// The copies the last pass or dry run has left alone.
+    var leftCopies: [SyncCopy] { get }
     /// Why the last pass or question has failed, in the words of the system.
     var problem: String? { get }
     var personalName: String { get }
     var workName: String { get }
     func syncNow(dryRun: Bool)
-    func countMirrored()
-    func removeAllMirrors()
+    func findMirrored()
+    /// Removes exactly these, as far as nobody has changed them since. False when it cannot begin. The end is told by
+    /// `removal` or `problem`.
+    func remove(_ copies: [SyncCopy]) -> Bool
+    var removal: Removal? { get }
     /// Agrees to what `SyncState.blocked` tells.
     func allowBlocked()
     /// Nil once it is done, or when there is nothing to take over.

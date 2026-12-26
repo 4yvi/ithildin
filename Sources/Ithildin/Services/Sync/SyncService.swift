@@ -40,7 +40,11 @@ final class SyncService: SyncProviding {
     var onChange: () -> Void = {}
     private(set) var lastReport: SyncReport?
     private(set) var dryRunReport: SyncReport?
-    private(set) var mirroredCount: Int?
+    private(set) var mirrored: [SyncCopy]?
+    private(set) var otherCount = 0
+    private(set) var leftCopies: [SyncCopy] = []
+    /// How the last removal has ended. Nil while it runs, and when it has failed.
+    private(set) var removal: Removal?
     /// Why the last pass, dry run or removal has failed.
     private(set) var problem: String?
 
@@ -51,30 +55,34 @@ final class SyncService: SyncProviding {
     private let calendar: CalendarService, programs: OtherPrograms, memory: ServiceMemory, clock: WallClock, delays: Delays
     /// False with a home of its own: then there are only dry runs.
     private let mayWrite: Bool
+    private let journal: JournalFile
     /// CalMirror has been on this Mac when the app was started.
     private let hadCalMirror: Bool
     private var startedAt: Date?
     private var job: (kind: Job, permit: Permit)?
     private var progress: (done: Int, total: Int)?
     private var isSlow = false
-    private var blocked: SyncReport?
+    private var blocked: Held?
+    /// The number of what the last dry run has shown.
+    private var shownPlan: String?
     private var finishedAt = Date.distantPast
     private var syncedAt: Date?
     private var timer: Timer?
     /// What the next pass may do because the owner has pressed a button.
     private var isForced = false
-    private var allowed = SyncReport()
+    private var consent = SyncEngine.Consent()
     private var patience: Timer?
     /// Another dry run or count makes the answer of the last one worthless.
     private var question = 0
 
     init(
-        calendar: CalendarService, programs: OtherPrograms, memory: ServiceMemory, settings: Settings, mayWrite: Bool,
+        calendar: CalendarService, programs: OtherPrograms, memory: ServiceMemory, journal: JournalFile, settings: Settings, mayWrite: Bool,
         clock: WallClock = .live, delays: Delays = Delays()
     ) {
         self.calendar = calendar
         self.programs = programs
         self.memory = memory
+        self.journal = journal
         self.settings = settings
         self.mayWrite = mayWrite
         self.clock = clock
@@ -100,8 +108,9 @@ final class SyncService: SyncProviding {
         !settings.personalCalendarID.isEmpty && !settings.workCalendarID.isEmpty && settings.personalCalendarID != settings.workCalendarID
     }
     private var canRead: Bool { calendar.access == .granted && isConfigured }
-    private var canWrite: Bool { startedAt != nil && mayWrite && isOurs && canRead && !programs.isRunning(.calMirror) }
-    private var isOn: Bool { settings.enabledParts.contains(.mirror) && !settings.isSyncPaused }
+    private var isOn: Bool { settings.enabledParts.contains(.mirror) }
+    /// A part that is off writes nothing, not even with a click. A pause is only for what goes on by itself.
+    private var canWrite: Bool { startedAt != nil && isOn && mayWrite && isOurs && canRead && !programs.isRunning(.calMirror) }
 
     var state: SyncState {
         if let progress { return .running(done: progress.done, total: progress.total) }
@@ -111,7 +120,7 @@ final class SyncService: SyncProviding {
         if programs.isRunning(.calMirror) { return .standby(reason: OtherPrograms.Program.calMirror.name) }
         if !isOurs || !mayWrite { return .standby(reason: "") }
         if settings.isSyncPaused { return .paused }
-        if let blocked { return .blocked(blocked) }
+        if let blocked { return .blocked(blocked.report.total, because: blocked.reason) }
         if let problem { return .failed(problem) }
         return .idle
     }
@@ -151,12 +160,13 @@ final class SyncService: SyncProviding {
         let isSwitched = settings.isSyncPaused != old.isSyncPaused || settings.enabledParts.contains(.mirror) != old.enabledParts.contains(.mirror)
         if Self.rules(settings) != Self.rules(old) {
             question += 1
-            (dryRunReport, mirroredCount, blocked, problem) = (nil, nil, nil, nil)
+            (dryRunReport, mirrored, blocked, problem) = (nil, nil, nil, nil)
+            leftCopies = []
         } else if !isSwitched {
             return
         }
-        (isForced, allowed) = (false, SyncReport())
-        if job?.kind == .pass { job?.permit.takeBack() }
+        (isForced, consent) = (false, SyncEngine.Consent())
+        if job?.kind == .pass || !isOn { job?.permit.takeBack() }
         schedule(after: delays.settle)
     }
 
@@ -189,10 +199,14 @@ final class SyncService: SyncProviding {
     }
 
     private func pass() {
-        let isForced = isForced, allowed = allowed
-        (self.isForced, self.allowed) = (false, SyncReport())
+        let isForced = isForced
+        var consent = consent
+        // Until the first pass has come to its end nothing is done that has not been shown.
+        consent.isOnlyThis = !memory.has(.firstSyncIsDone)
+        let agreed = consent
+        (self.isForced, self.consent) = (false, SyncEngine.Consent())
         // It comes back by itself: with a change of the settings, of the access or of the programs.
-        guard canWrite, isOn || isForced else { return }
+        guard canWrite, !settings.isSyncPaused || isForced else { return }
         // The one that runs makes the next appointment.
         if job != nil { return }
         let wasBlocked = blocked, permit = begin(.pass)
@@ -204,15 +218,19 @@ final class SyncService: SyncProviding {
             self?.onChange()
         }
         let store = calendar.store, rules = rules, personal = settings.personalCalendarID, work = settings.workCalendarID, now = clock.now()
+        let file = journal
         let report: @Sendable (Int, Int) -> Void = { done, total in
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.moved(done, total, permit) } }
         }
         store.queue.async {
             let result = Result<PassReport, any Error> {
                 try permit.check()
-                return try SyncEngine(store: store).run(
-                    personalID: personal, corpID: work, settings: rules, now: now, allowed: allowed, beforeWrite: permit.check, progress: report
-                )
+                return try file.keep(beforeWrite: permit.check) { journal, beforeWrite in
+                    try SyncEngine(store: store).run(
+                        personalID: personal, corpID: work, settings: rules, journal: &journal, now: now, consent: agreed,
+                        beforeWrite: beforeWrite, progress: report
+                    )
+                }
             }
             DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.passed(result) } }
         }
@@ -227,23 +245,31 @@ final class SyncService: SyncProviding {
     private func passed(_ result: Result<PassReport, any Error>) {
         end()
         // Whatever was to be seen before a pass is not true after it.
-        (dryRunReport, mirroredCount) = (nil, nil)
+        (dryRunReport, mirrored) = (nil, nil)
         var pause = delays.between
         switch result {
         case .success(let report):
             blocked = nil
             lastReport = report.total
+            leftCopies = report.left
+            if !memory.has(.firstSyncIsDone) { memory.set(.firstSyncIsDone) }
             if report.changes > 0 { syncedAt = clock.now() }
-        case .failure(SyncError.tooMuch(let plan)): blocked = plan
+        case .failure(let held as Held):
+            blocked = held
+            leftCopies = held.report.left
         case .failure(is CancellationError):
             blocked = nil
             pause = delays.settle
         case .failure(let error):
             blocked = nil
-            problem = error.localizedDescription
+            problem = explain(error)
         }
         schedule(after: pause)
         onChange()
+    }
+
+    private func explain(_ error: any Error) -> String {
+        error is JournalFile.NotSaved ? Phrase.journalNotSaved(settings.language) : error.localizedDescription
     }
 
     private func end() {
@@ -259,26 +285,31 @@ final class SyncService: SyncProviding {
             isForced = true
             return schedule(after: 0)
         }
-        ask({ try SyncEngine(store: $0).run(personalID: $1, corpID: $2, settings: $3, now: $4, dryRun: true).total }, then: { $0.dryRunReport = $1 })
+        ask({ engine, personal, work, rules, journal, now in
+            var journal = journal
+            return try engine.run(personalID: personal, corpID: work, settings: rules, journal: &journal, now: now, dryRun: true)
+        }, then: { service, report in
+            (service.dryRunReport, service.shownPlan, service.leftCopies) = (report.total, report.plan, report.left)
+        })
     }
 
-    func countMirrored() {
-        ask({ try SyncEngine(store: $0).countMirrors(personalID: $1, corpID: $2, settings: $3, now: $4) }, then: { $0.mirroredCount = $1 })
+    func findMirrored() {
+        ask({ try $0.mirrors(personalID: $1, corpID: $2, settings: $3, journal: $4, now: $5) }, then: { ($0.mirrored, $0.otherCount) = $1 })
     }
 
     /// Only reads, so it may be done at any time.
     private func ask<Answer: Sendable>(
-        _ read: @escaping @Sendable (any CalendarStore, String, String, SyncSettings, Date) throws -> Answer,
+        _ read: @escaping @Sendable (SyncEngine, String, String, SyncSettings, Journal, Date) throws -> Answer,
         then keep: @escaping @MainActor (SyncService, Answer) -> Void
     ) {
         question += 1
-        (dryRunReport, mirroredCount, problem) = (nil, nil, nil)
+        (dryRunReport, mirrored, problem) = (nil, nil, nil)
         onChange()
         guard canRead else { return }
         let question = question, store = calendar.store, rules = rules, now = clock.now()
-        let personal = settings.personalCalendarID, work = settings.workCalendarID
+        let personal = settings.personalCalendarID, work = settings.workCalendarID, file = journal
         store.queue.async {
-            let result = Result<Answer, any Error> { try read(store, personal, work, rules, now) }
+            let result = Result<Answer, any Error> { try read(SyncEngine(store: store), personal, work, rules, file.load(), now) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { [weak self] in
                     guard let self, question == self.question else { return }
@@ -295,43 +326,46 @@ final class SyncService: SyncProviding {
     /// The owner has seen what the pass would do. If it has grown since, it asks again.
     func allowBlocked() {
         guard let blocked else { return }
-        (isForced, allowed) = (true, blocked)
+        (isForced, consent) = (true, blocked.consent)
         schedule(after: 0)
     }
 
     func takeOverSync() {
-        guard mayWrite, canRead, !isOurs, !programs.isRunning(.calMirror), let seen = dryRunReport else { return }
+        guard mayWrite, isOn, canRead, !isOurs, !programs.isRunning(.calMirror), dryRunReport != nil else { return }
         memory.set(.syncIsOurs)
-        allowed = seen
+        consent = SyncEngine.Consent(shownPlan, to: [.large, .notShown])
         schedule(after: 0)
         onChange()
     }
 
-    /// Only as many as the owner has seen and agreed to.
-    func removeAllMirrors() {
-        guard canWrite, job == nil, let count = mirroredCount else { return }
-        let permit = begin(.removal), store = calendar.store, rules = rules, now = clock.now()
-        let personal = settings.personalCalendarID, work = settings.workCalendarID
+    func remove(_ copies: [SyncCopy]) -> Bool {
+        guard canWrite, job == nil, copies.contains(where: \.isRemovable) else { return false }
+        removal = nil
+        let permit = begin(.removal), store = calendar.store, file = journal
+        // Those with people or repeating are not even tried.
+        let count = copies.filter(\.isRemovable).count
         store.queue.async {
-            let result = Result<Int, any Error> {
-                try SyncEngine(store: store).removeAllMirrors(
-                    personalID: personal, corpID: work, settings: rules, now: now, limit: count, beforeWrite: permit.check
-                )
+            let result = Result<[String], any Error> {
+                try permit.check()
+                return try file.keep(beforeWrite: permit.check) { try SyncEngine(store: store).remove(copies, journal: &$0, beforeWrite: $1) }
             }
-            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.removed(result) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.removed(result, of: count) } }
         }
+        return true
     }
 
-    private func removed(_ result: Result<Int, any Error>) {
+    private func removed(_ result: Result<[String], any Error>, of count: Int) {
         end()
-        dryRunReport = nil
+        (dryRunReport, mirrored) = (nil, nil)
         switch result {
-        case .success: mirroredCount = 0
-        case .failure(SyncError.tooMuch(let found)): mirroredCount = found.removed
-        case .failure(let error):
-            mirroredCount = nil
-            problem = error is CancellationError ? nil : error.localizedDescription
+        case .success(let gone):
+            removal = Removal(removed: gone.count, refused: count - gone.count)
+            leftCopies.removeAll { gone.contains($0.id) }
+        case .failure(is CancellationError): problem = Phrase.removalStopped(settings.language)
+        case .failure(let error): problem = explain(error)
         }
+        // A pass whose time came during the removal has not taken place.
+        schedule(after: delays.between)
         onChange()
     }
 

@@ -73,6 +73,8 @@ public struct Settings: Codable, Equatable, Sendable {
     public var skipsAllDay = true
     public var skipsFree = true
     public var blockTitle = "Busy"
+    /// The sync has been switched on, there are blocks with this title at work. The language does not rename them any more.
+    public var keepsBlockTitle = false
     /// Words separated by commas.
     public var excludedWords = ""
     public var isSyncPaused = false
@@ -92,7 +94,8 @@ public struct Settings: Codable, Equatable, Sendable {
 
     /// Changes the language, and with it the title of the blocks unless it has been written by hand: coworkers read it.
     public mutating func speak(_ new: Lang) {
-        if blockName == Phrase.busy(language) { blockTitle = Phrase.busy(new) }
+        // An empty field stands for the name in the old language.
+        blockTitle = !keepsBlockTitle && blockName == Phrase.busy(language) ? Phrase.busy(new) : blockName
         language = new
     }
 
@@ -107,7 +110,8 @@ public struct Settings: Codable, Equatable, Sendable {
         (mirrorsPersonalToWork, mirrorsWorkToPersonal) = (old.mirrorsPersonalToWork, old.mirrorsWorkToPersonal)
         (skipsAllDay, skipsFree, excludedWords) = (old.skipsAllDay, old.skipsFree, old.excludedWords)
         if !old.enabledParts.contains(.mirror) { enabledParts.remove(.mirror) }
-        if old.blockName != Phrase.busy(old.language) { blockTitle = old.blockTitle }
+        keepsBlockTitle = old.keepsBlockTitle
+        if keepsBlockTitle || old.blockName != Phrase.busy(old.language) { blockTitle = old.blockName }
     }
 
     /// The title of the blocks as coworkers see it. The field may be empty while it is being written.
@@ -149,7 +153,7 @@ public struct Settings: Codable, Equatable, Sendable {
         case offersToRecord = "offer", asksWhenCallEnds = "askstop", writesSummary = "summ"
         case keepAudioDays = "keep", recordingsFolder = "folder"
         case personalCalendarID = "pers", workCalendarID = "corp", mirrorsPersonalToWork = "p2c", mirrorsWorkToPersonal = "c2p"
-        case skipsAllDay = "allday", skipsFree = "free", blockTitle = "block", excludedWords = "excl", isSyncPaused = "pause"
+        case skipsAllDay = "allday", skipsFree = "free", blockTitle = "block", excludedWords = "excl", keepsBlockTitle = "blockset", isSyncPaused = "pause"
         case tellsAboutCountry = "fnote", lightsInFlagColors = "fcol"
     }
 
@@ -200,6 +204,7 @@ public struct Settings: Codable, Equatable, Sendable {
         read(.mirrorsWorkToPersonal, &mirrorsWorkToPersonal)
         read(.skipsAllDay, &skipsAllDay)
         read(.skipsFree, &skipsFree)
+        read(.keepsBlockTitle, &keepsBlockTitle)
         read(.blockTitle, &blockTitle)
         blockTitle = blockName
         read(.excludedWords, &excludedWords)
@@ -248,6 +253,7 @@ public struct Settings: Codable, Equatable, Sendable {
         try box.encode(skipsAllDay, forKey: .skipsAllDay)
         try box.encode(skipsFree, forKey: .skipsFree)
         try box.encode(blockName, forKey: .blockTitle)
+        try box.encode(keepsBlockTitle, forKey: .keepsBlockTitle)
         try box.encode(excludedWords, forKey: .excludedWords)
         try box.encode(isSyncPaused, forKey: .isSyncPaused)
         try box.encode(tellsAboutCountry, forKey: .tellsAboutCountry)

@@ -16,7 +16,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
         "on_mirror": true, "on_flag": true, "askopen": true, "quiet": true, "donefx": true, "cal": "list", "job": true,
         "own": true, "warn": 15, "last": true, "offer": true, "askstop": true, "summ": true, "keep": 30, "folder": "",
         "pers": "", "corp": "", "p2c": true, "c2p": true, "allday": true, "free": true, "block": "Busy", "excl": "",
-        "pause": false, "fnote": true, "fcol": true
+        "blockset": false, "pause": false, "fnote": true, "fcol": true
     ]
     #expect(NSDictionary(dictionary: keys) == NSDictionary(dictionary: expected))
 }
@@ -93,6 +93,14 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     #expect(try decode(#"{"lang": "ru", "block": ""}"#).blockTitle == "Занято")
     settings.speak(.en)
     #expect(settings.blockTitle == "Busy")
+    // There are blocks with it at work: neither the language nor the reset renames them, and it is kept in the file.
+    settings.blockTitle = ""
+    settings.keepsBlockTitle = true
+    settings.speak(.ru)
+    #expect(settings.blockTitle == "Busy")
+    settings.reset()
+    settings = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings))
+    #expect(settings.blockTitle == "Busy" && settings.keepsBlockTitle)
 }
 
 @Test func findsCountriesInBothLanguages() {

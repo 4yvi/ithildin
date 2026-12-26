@@ -73,13 +73,16 @@ extension NoServices: SyncProviding {
     var state: SyncState { .notConfigured }
     var lastReport: SyncReport? { nil }
     var dryRunReport: SyncReport? { nil }
-    var mirroredCount: Int? { nil }
+    var mirrored: [SyncCopy]? { nil }
+    var otherCount: Int { 0 }
+    var leftCopies: [SyncCopy] { [] }
     var problem: String? { nil }
     var personalName: String { "" }
     var workName: String { "" }
     func syncNow(dryRun: Bool) {}
-    func countMirrored() {}
-    func removeAllMirrors() {}
+    func findMirrored() {}
+    func remove(_ copies: [SyncCopy]) -> Bool { false }
+    var removal: Removal? { nil }
     func allowBlocked() {}
     var syncTakeover: Takeover? { nil }
     func takeOverSync() {}

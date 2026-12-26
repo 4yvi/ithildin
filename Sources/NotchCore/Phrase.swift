@@ -46,6 +46,9 @@ public enum Phrase: String, CaseIterable, Sendable {
     case redo, cut, copy, paste, selectAll, untitled
     case hooksUnreadable, hooksChanged, resetNote, calendarUnavailable
     case largePassNote, allowOnce, syncIsOff, syncIsOffNote, turnOn, turnOnConfirm, chooseBothCalendars
+    case sourcesGoneNote, copiesGoneNote, leftAloneNote, removeLeft, removalStopped
+    case marksLostNote, leaveThem, notShownNote, journalNotSaved, nothingRemoved, nothingToRemove, changedByYou, noOriginal
+    case removeInCalendar, removeOne
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -362,5 +365,20 @@ public enum Phrase: String, CaseIterable, Sendable {
     turnOn|Turn on|Включить
     turnOnConfirm|Yes, turn on|Да, включить
     chooseBothCalendars|Choose both calendars first.|Сначала выбери оба календаря.
+    sourcesGoneNote|Most events of the other calendar have disappeared. Is it complete?|В другом календаре пропало большинство событий. Он загружен целиком?
+    copiesGoneNote|Copies made by the last sync are gone. Look into the calendar first.|Копии, созданные прошлым проходом, исчезли. Сначала загляни в календарь.
+    leftAloneNote|Changed by you, or without an original. If you remove one, the next sync makes a fresh copy when there is an original.|Изменены тобой или без исходного события. Если удалить копию, следующий проход создаст свежую, если исходное событие есть.
+    removeLeft|Remove all of these|Удалить все из списка
+    marksLostNote|The calendar server removes them, or you have emptied the notes. The sync waits. Leave the copies as they are, and it goes on without them.|Метки стирает сервер календаря, или ты очистил заметки. Синхронизация ждёт. Оставь копии как есть, и она продолжит без них.
+    leaveThem|Leave them|Оставить как есть
+    notShownNote|The calendars have changed since the dry run. This is the plan now, nothing has been written yet.|После пробного прогона календари изменились. Вот новый план, пока ничего не записано.
+    journalNotSaved|The sync cannot save its journal, so it writes nothing. Check the free space and the folder of the app.|Синхронизация не может сохранить свой журнал и поэтому ничего не пишет. Проверь место на диске и папку приложения.
+    nothingRemoved|Nothing was removed: the events have changed or are gone already. Look again.|Ничего не удалено: события изменились или их уже нет. Посмотри ещё раз.
+    nothingToRemove|There is nothing to remove.|Удалять нечего.
+    changedByYou|differs from the original|отличается от исходного
+    noOriginal|no original|нет исходного события
+    removeInCalendar|has people or repeats, remove it in the calendar|есть участники или повтор, удали в календаре
+    removeOne|Remove|Удалить
+    removalStopped|The removal was interrupted, some copies are still there.|Удаление прервано, часть копий осталась.
     """
 }

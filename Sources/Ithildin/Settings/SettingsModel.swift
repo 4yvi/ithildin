@@ -100,7 +100,9 @@ final class SettingsModel {
         var recorderNote: Phrase?
         var takeoverPlan: RecorderTakeoverPlan?
         var dryRun: SyncReport?
-        var mirroredCount: Int?
+        /// The copies that can be removed, and those the sync does not touch, as they are on the page.
+        var mirrored: [SyncCopy]?, leftCopies: [SyncCopy] = [], otherCount = 0
+        var removal: Removal?
         var syncState = SyncState.notConfigured
         var syncProblem: String?
         var lastSync: SyncReport?
@@ -109,7 +111,7 @@ final class SettingsModel {
 
     /// The answer to a button, under the buttons of the page. Any other click takes it away.
     enum Notice: Equatable {
-        case dryRun, askRemoval, removed, askTakeover, askRecorderTakeover, synced
+        case dryRun, askRemoval, removing, removed, askTakeover, askRecorderTakeover, synced
         case hooks(backup: String?)
         case failed(String)
     }
@@ -165,12 +167,14 @@ final class SettingsModel {
         (new.recorderTakeover, new.syncTakeover) = (services.recorder.recorderTakeover, services.sync.syncTakeover)
         new.recorderNote = services.recorder.recordingTrouble ?? services.recorder.recorderNote
         new.takeoverPlan = services.recorder.takeoverPlan
-        (new.dryRun, new.mirroredCount) = (services.sync.dryRunReport, services.sync.mirroredCount)
+        (new.dryRun, new.mirrored) = (services.sync.dryRunReport, services.sync.mirrored)
+        (new.leftCopies, new.otherCount, new.removal) = (services.sync.leftCopies, services.sync.otherCount, services.sync.removal)
         (new.syncState, new.syncProblem, new.lastSync) = (services.sync.state, services.sync.problem, services.sync.lastReport)
         // How far it has come is only for the notch.
         if case .running = new.syncState { new.syncState = .running(done: 0, total: 0) }
         new.otherCountryProgram = services.country.otherProgram
         if new != facts { facts = new }
+        if notice == .removing && facts.removal != nil { notice = .removed }
     }
 
     private static let recentLimit = 5
@@ -364,15 +368,38 @@ final class SettingsModel {
     /// Asks first.
     func removeMirrored() {
         guard notice == .askRemoval else {
-            services.sync.countMirrored()
+            services.sync.findMirrored()
             return notice = .askRemoval
         }
-        // Not before it is known how many they are.
-        if facts.mirroredCount == nil { return }
+        // Not before they are on the page.
+        guard let copies = facts.mirrored, !copies.isEmpty else { return }
         // Or the next pass would bring them back.
+        let wasPaused = settings.isSyncPaused
         change { $0.isSyncPaused = true }
-        services.sync.removeAllMirrors()
-        notice = .removed
+        if services.sync.remove(copies) {
+            notice = .removing
+            refresh()
+        } else {
+            change { $0.isSyncPaused = wasPaused }
+        }
+    }
+
+    /// Copies the sync does not touch.
+    func remove(_ copies: [SyncCopy]) {
+        makeRoom()
+        if services.sync.remove(copies) { notice = .removing }
+        refresh()
+    }
+
+    /// When it is, and why the sync leaves it alone.
+    func note(_ copy: SyncCopy) -> String {
+        let time = texts.moment(copy.start, isAllDay: copy.isAllDay, calendar: facts.calendar)
+        if !copy.isRemovable { return time + ", " + Phrase.removeInCalendar(lang) }
+        return switch copy.reason {
+        case .changed: time + ", " + Phrase.changedByYou(lang)
+        case .noOriginal: time + ", " + Phrase.noOriginal(lang)
+        case nil: time
+        }
     }
 
     func allowBlockedSync() {
@@ -388,6 +415,13 @@ final class SettingsModel {
         if isSureOfTakeover {
             services.sync.takeOverSync()
             notice = nil
+            // From now on there are blocks at work, and they keep their name.
+            if services.sync.syncTakeover == nil {
+                change {
+                    $0.blockTitle = $0.blockName
+                    $0.keepsBlockTitle = true
+                }
+            }
         } else {
             services.sync.syncNow(dryRun: true)
             notice = .askTakeover
@@ -436,8 +470,9 @@ final class SettingsModel {
             facts.dryRun.map { texts.dryRun(added: $0.added, changed: $0.changed, removed: $0.removed) } ?? whyNoSync
         case .askRecorderTakeover: facts.takeoverPlan.map { texts.takeover(keepAudioDays: $0.keepAudioDays, losing: $0.losingSound) }
         case .synced: facts.syncState == .idle ? facts.lastSync.map(synced) : whyNoSync
-        case .removed where facts.mirroredCount == 0: Phrase.mirroredEventsRemoved(lang)
-        case .askRemoval, .removed: facts.mirroredCount.map(texts.removal) ?? whyNoSync
+        case .removing: facts.syncProblem
+        case .removed: facts.removal.map { texts.removed($0.removed, refused: $0.refused) }
+        case .askRemoval: facts.mirrored.map { texts.removal(of: $0.count, others: facts.otherCount) } ?? whyNoSync
         case .hooks where facts.isDemo: Phrase.demoNothingWritten(lang)
         case .hooks(let backup): backup.map { Phrase.backupAt(lang) + " " + $0 }
         case .failed(let message): message

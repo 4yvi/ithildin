@@ -46,7 +46,8 @@ final class DemoWorld {
     private(set) var hookStatus: HookStatus
     private(set) var soundAccess: AccessState
     private(set) var dryRunReport: SyncReport?
-    private(set) var mirroredCount: Int? = 14
+    private(set) var mirrored: [SyncCopy]?
+    private(set) var removal: Removal?
     private(set) var recorderTakeover, syncTakeover: Takeover?
     /// What goes on by itself after "Sync now".
     private var pass: Task<Void, Never>?
@@ -315,12 +316,27 @@ extension DemoWorld: SyncProviding {
     }
 
     var problem: String? { nil }
-    func countMirrored() {}
+    var otherCount: Int { 0 }
+    var leftCopies: [SyncCopy] { [] }
+
+    func findMirrored() {
+        let start = calendar.startOfDay(for: now)
+        mirrored = removal != nil ? [] : (0..<14).compactMap { index in
+            let date = start.addingTimeInterval(Double(86400 * (index / 3) + 3600 * (9 + index % 3 * 3)))
+            return SyncCopy(event: CalendarEvent(
+                id: "copy-\(index)", key: "copy-\(index)", title: Phrase.busy(isRussian ? .ru : .en), start: date, end: date.addingTimeInterval(1800),
+                notes: "[calmirror:p2c:0123456789abcdef]"
+            ), in: "work")
+        }
+        onChange()
+    }
+
     func allowBlocked() {}
 
-    func removeAllMirrors() {
-        mirroredCount = 0
+    func remove(_ copies: [SyncCopy]) -> Bool {
+        (mirrored, removal) = ([], Removal(removed: copies.count))
         onChange()
+        return true
     }
 
     func takeOverSync() {

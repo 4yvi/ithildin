@@ -9,6 +9,8 @@ import RecorderCore
 final class ServiceMemory {
     enum Mark: String {
         case syncIsOurs = "takeover.sync"
+        /// What the owner has seen at the takeover has been done to the end.
+        case firstSyncIsDone = "takeover.sync.done"
         case calMirrorWasRead = "migration.sync.v1"
         case recorderIsOurs = "takeover.recorder"
         /// Its settings are there, but could not be understood. No sound is deleted on a guess.

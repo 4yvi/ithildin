@@ -62,7 +62,13 @@ app → helper   <text>         what the helper prints for Claude Code
 
 ## Calendar and sync
 
-One service reads events through EventKit and sets a single timer for the next moment that matters. Mirrored events carry a marker at the end of their notes, in the form CalMirror used: `[calmirror:…]`. The marker tells a mirror from a real event, links it to its source, and only events with it are ever changed or deleted. A pass that would add and change, or delete, more than 25 events waits for a click.
+One service reads events through EventKit and sets a single timer for the next moment that matters. Mirrored events carry a marker at the end of their notes, in the form CalMirror used: `[calmirror:…]`. The marker tells a mirror from a real event, links it to its source, and only events with it are ever changed or deleted.
+
+The mark alone proves nothing: people copy events together with their notes, and change the copies themselves. `mirrors.v1.json` in the folder of the app is a journal of our mirrors: mark, calendar, identifiers, start and a fingerprint of the contents, no titles. A copy is updated or deleted only when it is at the time of its source, has no people, does not repeat, and holds what we have put there, apart from what servers do to it (white space, HTML, a dropped link). Copies of CalMirror have no fingerprint, they are taken over when they agree with their source.
+
+A copy its owner has changed stays as it is, also when the source changes or goes away, and no second one is made. Such copies, and those without a source that nothing proves to be ours, are listed in the settings with title and time and go only with a click. A click removes what was on the page and has not changed since. "Remove all mirrored events" takes only untouched copies and tells how many stay. Without a journal nothing is deleted by itself, and when it cannot be saved nothing is written. Before every write the event is read anew and checked once more (`MirrorCheck`).
+
+Dates of a series that has only been moved count neither as lost nor as changes. A pass waits for a click (`HoldReason`) when it would add and change, or delete, more than 25 events; when more than 5 events ahead have gone from the source and that is more than are left; when copies have vanished before they were read back; and when copies have lost their marks: then the answer leaves them as they are and nothing is made in their place. Such a copy is known by its identifier and its contents and never goes back to the work calendar as a block, also when its meeting is gone. Every reason is a question of its own, and the answer is good for the very plan that was on the screen, not for its numbers. The first pass after the takeover does nothing but what was shown.
 
 ## Recorder
 

@@ -85,17 +85,30 @@ final class MadeUpCalendars: CalendarStore, @unchecked Sendable {
         }
     }
 
-    func update(id: String, with draft: EventDraft) throws {
-        lock.withLock {
+    /// Called with the lock.
+    private func check(_ id: String, _ expected: MirrorReference) throws {
+        let place = kept.first { $0.value.contains { $0.id == id } }
+        try MirrorCheck.check(place?.value.first { $0.id == id }, in: place?.key, is: expected)
+    }
+
+    func update(id: String, with draft: EventDraft, expecting: MirrorReference) throws {
+        try lock.withLock {
+            try check(id, expecting)
             for (calendar, events) in kept {
                 if let index = events.firstIndex(where: { $0.id == id }) { kept[calendar]?[index] = Self.event(id, draft) }
             }
         }
     }
 
-    func delete(id: String) throws {
-        lock.withLock { for calendar in kept.keys { kept[calendar]?.removeAll { $0.id == id } } }
+    func delete(id: String, expecting: MirrorReference) throws {
+        try lock.withLock {
+            try check(id, expecting)
+            for calendar in kept.keys { kept[calendar]?.removeAll { $0.id == id } }
+        }
     }
+
+    /// Somebody else changes or deletes events.
+    func edit(in calendar: String, _ change: (inout [CalendarEvent]) -> Void) { lock.withLock { change(&kept[calendar, default: []]) } }
 
     private static func event(_ id: String, _ draft: EventDraft) -> CalendarEvent {
         CalendarEvent(

@@ -127,7 +127,8 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
             }
         }
     }
-    let all = Set(NotchCore.Settings.CodingKeys.allCases.map(\.rawValue))
+    // This one is set by the takeover of the sync.
+    let all = Set(NotchCore.Settings.CodingKeys.allCases.map(\.rawValue)).subtracting(["blockset"])
     #expect(changed == all, "nothing changes \(all.subtracting(changed).sorted())")
 }
 
@@ -225,7 +226,7 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
     #expect(bench.model.notice == nil)
     try bench.press(Phrase.removeMirrored(.en))
     try bench.press(Phrase.confirmRemove(.en))
-    #expect(bench.model.notice == .removed && bench.model.facts.mirroredCount == 0)
+    #expect(bench.model.notice == .removed && bench.model.facts.removal == Removal(removed: 14))
 }
 
 /// A sync that waits for the owner, next to a FlagSentry.
@@ -234,14 +235,20 @@ private final class Waiting: SyncProviding {
     var onChange: () -> Void = {}
     var state = SyncState.blocked(SyncReport(added: 30, removed: 2))
     var lastReport, dryRunReport: SyncReport?
-    var mirroredCount: Int?
+    var mirrored: [SyncCopy]?
+    var leftCopies: [SyncCopy] = []
+    let otherCount = 0
     var problem: String?
     let personalName = "", workName = ""
     var syncTakeover: Takeover?
     var pressed: [String] = []
     func syncNow(dryRun: Bool) { pressed.append(dryRun ? "dry run" : "sync") }
-    func countMirrored() {}
-    func removeAllMirrors() {}
+    func findMirrored() {}
+    let removal: Removal? = nil
+    func remove(_ copies: [SyncCopy]) -> Bool {
+        pressed.append("remove " + copies.map(\.id).joined(separator: " "))
+        return true
+    }
     func allowBlocked() { pressed.append("allow") }
     func takeOverSync() { pressed.append("take over") }
 }
@@ -263,6 +270,38 @@ private final class Neighbour: CountryProviding {
     #expect(says("The sync wants to add 30, remove 2"))
     try bench.press(Phrase.allowOnce(.en))
     #expect(waiting.pressed == ["allow"])
+    let start = DemoWorld(DemoWorld.Scene()).now
+    waiting.leftCopies = ["Dinner", "Call", "Team"].compactMap { name in
+        let mark = "[calmirror:c2p:0123456789abcdef]", isTeam = name == "Team"
+        let event = CalendarEvent(id: name, key: name, title: name, start: start, end: start, notes: mark, attendees: isTeam ? 4 : nil)
+        return SyncCopy(event: event, in: "p", reason: name == "Call" ? .noOriginal : .changed)
+    }
+    waiting.onChange()
+    bench.settle()
+    // By their names, and what cannot be removed has no button.
+    #expect(says("3 copies the sync does not touch") && says("Dinner") && says(Phrase.changedByYou(.en)) && says(Phrase.noOriginal(.en)))
+    #expect(says(Phrase.removeInCalendar(.en)) && !bench.controls.contains { $0.label == Phrase.removeOne(.en) + ", Team" })
+    try bench.press(Phrase.removeOne(.en) + ", Call")
+    try bench.press(Phrase.removeLeft(.en))
+    #expect(waiting.pressed == ["allow", "remove Call", "remove Dinner Call Team"])
+
+    // The part is off: the buttons that write are, too.
+    bench.island.settings.enabledParts.remove(.mirror)
+    bench.model.refresh()
+    bench.settle()
+    let writing = [Phrase.allowOnce, .removeLeft, .syncNow, .removeMirrored].map { $0(.en) }
+    for label in writing {
+        #expect(try #require(bench.controls.first { $0.label == label }, "\(label)").element.isAccessibilityEnabled?() == false, "\(label)")
+    }
+    bench.island.settings.enabledParts.insert(.mirror)
+    waiting.leftCopies = []
+    waiting.state = .blocked(SyncReport(), because: .marksLost(2))
+    waiting.onChange()
+    bench.settle()
+    #expect(says(Formatters(.en).marksLost(2)))
+    try bench.press(Phrase.leaveThem(.en))
+    #expect(waiting.pressed.last == "allow")
+    waiting.pressed = ["allow"]
 
     // The part is new here. The second click counts only when the dry run is there.
     waiting.state = .standby(reason: "")
