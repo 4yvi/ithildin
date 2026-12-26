@@ -50,6 +50,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case sourcesGoneNote, copiesGoneNote, leftAloneNote, removeLeft, removalStopped
     case marksLostNote, leaveThem, notShownNote, journalNotSaved, nothingRemoved, nothingToRemove, changedByYou, noOriginal
     case removeInCalendar, removeOne
+    case summarizingNow, waitsForItsTurn, failedSmall
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -354,6 +355,9 @@ public enum Phrase: String, CaseIterable, Sendable {
     transcriptReady|Transcript ready|Расшифровка готова
     writeSummaryAgain|Write summary|Написать конспект
     transcribingNow|transcribing|расшифровываю
+    summarizingNow|writing the summary|пишу конспект
+    waitsForItsTurn|waiting its turn|ждёт очереди
+    failedSmall|error|ошибка
     closeSettings|Close|Закрыть
     minimize|Minimize|Свернуть в Dock
     zoomWindow|Zoom|Увеличить окно

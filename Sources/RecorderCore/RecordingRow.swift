@@ -19,8 +19,13 @@ public struct RecordingRow: Equatable, Sendable, Identifiable {
     public var stage: Stage
     /// Why there is only a transcript. The summary can be tried again.
     public var summaryProblem: String?
+    /// The texts there are. The transcript comes first, while the summary is still being written.
+    public var hasTranscript, hasSummary: Bool
 
-    public init(id: String, title: String?, eventID: String? = nil, startedAt: Date, minutes: Int, stage: Stage, summaryProblem: String? = nil) {
+    public init(
+        id: String, title: String?, eventID: String? = nil, startedAt: Date, minutes: Int, stage: Stage, summaryProblem: String? = nil,
+        hasTranscript: Bool = false, hasSummary: Bool = false
+    ) {
         self.id = id
         self.title = title
         self.eventID = eventID
@@ -28,5 +33,6 @@ public struct RecordingRow: Equatable, Sendable, Identifiable {
         self.minutes = minutes
         self.stage = stage
         self.summaryProblem = summaryProblem
+        (self.hasTranscript, self.hasSummary) = (hasTranscript, hasSummary)
     }
 }

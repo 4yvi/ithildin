@@ -643,14 +643,19 @@ final class RecorderService: RecorderProviding {
         transcriber.enqueue(folder.appendingPathComponent(id, isDirectory: true), isAsked: true)
     }
 
-    func openSummary(_ id: String) { open(id, [SessionStore.summaryFile, SessionStore.transcriptFile]) }
-    func openTranscript(_ id: String) { open(id, [SessionStore.transcriptFile]) }
+    func openSummary(_ id: String) { reveal(id, [SessionStore.summaryFile, SessionStore.transcriptFile]) }
+    func openTranscript(_ id: String) { reveal(id, [SessionStore.transcriptFile, SessionStore.summaryFile]) }
 
-    private func open(_ id: String, _ files: [String]) {
+    /// Selects the first of the files that is there. Without any the folder opens: a click always leads somewhere.
+    private func reveal(_ id: String, _ files: [String]) {
         if id == ready?.name { putSummaryOff() }
-        guard RetentionPolicy.isSessionFolderName(id) else { return }
         let session = folder.appendingPathComponent(id, isDirectory: true)
-        if let file = files.first(where: { SessionStore.hasText($0, in: session) }) { world.open(session.appendingPathComponent(file)) }
+        guard RetentionPolicy.isSessionFolderName(id), SessionStore.isFolder(session) else { return openFolder() }
+        if let file = files.first(where: { SessionStore.hasText($0, in: session) }) {
+            world.reveal(session.appendingPathComponent(file))
+        } else {
+            world.open(session)
+        }
     }
 
     func putSummaryOff() { change { ready = nil } }
@@ -671,10 +676,14 @@ final class RecorderService: RecorderProviding {
         case .transcribing, .summarizing, .downloadingModel: live == nil ? .waiting : .transcribing(Double(status?.overallPercent ?? 0) / 100)
         case .queued, nil: .waiting
         }
+        // What this app has worked on is newer than the list.
+        let folder = folder.appendingPathComponent(session.name, isDirectory: true)
         return RecordingRow(
             id: session.name, title: manifest.eventTitle ?? manifest.appName, eventID: manifest.eventID, startedAt: manifest.startedAt,
             minutes: Int(((manifest.duration ?? 0) / 60).rounded()), stage: stage,
-            summaryProblem: status?.state == .done ? status?.error : nil
+            summaryProblem: status?.state == .done ? status?.error : nil,
+            hasTranscript: live == nil ? session.hasTranscript : SessionStore.hasText(SessionStore.transcriptFile, in: folder),
+            hasSummary: live == nil ? session.hasSummary : SessionStore.hasText(SessionStore.summaryFile, in: folder)
         )
     }
 

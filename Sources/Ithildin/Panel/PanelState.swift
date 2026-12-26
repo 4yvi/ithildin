@@ -4,6 +4,7 @@ import CountryCore
 import Foundation
 import IthildinKit
 import NotchCore
+import RecorderCore
 import SyncCore
 
 /// Everything the panel shows, as plain values. Equal ones are not drawn again.
@@ -25,6 +26,16 @@ struct PanelState: Equatable {
         var state: StateID
         var progress: Double?
         var content: StateContent
+    }
+
+    struct Recording: Equatable, Identifiable {
+        var id: String
+        var when: String
+        var title: String
+        /// How far it is while there is something to wait for.
+        var note: String?
+        var hasFailed = false
+        var buttons: [StateButton]
     }
 
     struct Country: Equatable {
@@ -62,6 +73,8 @@ struct PanelState: Equatable {
     var sessions: [Session] = []
     var isClaudeConnected = true
     var hasClaude = true
+    /// The latest ones, the newest first.
+    var recordings: [Recording] = []
     /// The bottom line. Nil for a part that is switched off.
     var country: Country?
     var sync: Sync?
@@ -70,7 +83,7 @@ struct PanelState: Equatable {
 }
 
 extension ContentBuilder {
-    static let sessionLimit = 4
+    static let sessionLimit = 4, recordingLimit = 3
 
     func panel(_ presentation: Presentation, visible: [StateID], dayOffset: Int, selected: String?) -> PanelState {
         var state = PanelState()
@@ -93,6 +106,7 @@ extension ContentBuilder {
                 progress: id == .idle ? nil : session.steps.map { Double($0.done) / Double(max(1, $0.total)) }, content: content(of: id)
             )
         }
+        state.recordings = latest
         state.country = settings.enabledParts.contains(.flag) && services.country.isReady ? country : nil
         state.sync = settings.enabledParts.contains(.mirror) && services.sync.isReady ? sync : nil
         return state
@@ -117,6 +131,39 @@ extension ContentBuilder {
             canAsk: services.calendar.isReady,
             summaries: Dictionary(ready.compactMap { row in row.eventID.map { ($0, row.id) } }, uniquingKeysWith: { first, _ in first })
         )
+    }
+
+    /// Not during a call: whoever sees the screen then need not know what the others were about.
+    var latest: [PanelState.Recording] {
+        let recorder = services.recorder
+        guard settings.enabledParts.contains(.meet), recorder.recorderTakeover == nil, recorder.callName == nil else { return [] }
+        switch recorder.phase {
+        case .idle, .noPermission: break
+        case .standby, .inCall, .offering, .recording, .askingStop: return []
+        }
+        return recorder.recent.sorted { ($0.startedAt, $0.id) > ($1.startedAt, $1.id) }.prefix(Self.recordingLimit).map(recording)
+    }
+
+    private func recording(_ row: RecordingRow) -> PanelState.Recording {
+        let lang = settings.language, states = services.states
+        let transcript = StateButton(Phrase.transcript(lang), .openTranscript(row.id))
+        var shown = PanelState.Recording(
+            id: row.id, when: texts.recordedAt(row.startedAt, now: states.now, calendar: states.calendar),
+            title: row.title ?? Phrase.callWithoutAnEvent(lang), buttons: row.hasTranscript ? [transcript] : []
+        )
+        switch row.stage {
+        case .ready:
+            // Without any file it still leads to the folder.
+            shown.buttons = (row.hasSummary ? [StateButton(Phrase.summary(lang), .openSummary(row.id))] : []) + [transcript]
+        case .transcribing(let progress):
+            shown.note = row.hasTranscript ? Phrase.summarizingNow(lang) : Phrase.transcribingNow(lang) + " \(Int((progress * 100).rounded()))%"
+        case .waiting:
+            shown.note = Phrase.waitsForItsTurn(lang)
+        case .failed:
+            (shown.note, shown.hasFailed) = (Phrase.failedSmall(lang), true)
+            shown.buttons.append(StateButton(Phrase.transcribe(lang), .transcribe(row.id)))
+        }
+        return shown
     }
 
     private var country: PanelState.Country {

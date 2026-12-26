@@ -152,13 +152,6 @@ final class IslandModel {
         case .openHost(let session):
             services.claude.openHost(session: session)
             onLeave()
-        case .record: services.recorder.start()
-        case .notNow: services.recorder.declineOffer()
-        case .dismissCutOff: services.recorder.dismissCutOff()
-        case .stopRecording: services.recorder.stop()
-        case .keepRecording: services.recorder.keepRecording()
-        case .openSummary(let id): services.recorder.openSummary(id)
-        case .later: services.recorder.putSummaryOff()
         case .openLink(let text):
             pressedAt = .distantPast
             // An event comes from other people: only addresses of web pages are opened.
@@ -166,7 +159,30 @@ final class IslandModel {
         case .askForCalendarAccess:
             pressedAt = .distantPast
             services.calendar.requestAccess()
+        default: perform(action, with: services.recorder)
         }
+    }
+
+    private func perform(_ action: StateAction, with recorder: any RecorderProviding) {
+        switch action {
+        case .record: recorder.start()
+        case .notNow: recorder.declineOffer()
+        case .dismissCutOff: recorder.dismissCutOff()
+        case .stopRecording: recorder.stop()
+        case .keepRecording: recorder.keepRecording()
+        case .openSummary(let id): leave { recorder.openSummary(id) }
+        case .openTranscript(let id): leave { recorder.openTranscript(id) }
+        case .transcribe(let id): recorder.transcribe(id)
+        case .later: recorder.putSummaryOff()
+        default: break
+        }
+    }
+
+    /// The Finder comes to the front, and the panel must not cover it.
+    private func leave(_ open: () -> Void) {
+        open()
+        pressedAt = .distantPast
+        onLeave()
     }
 
     /// The card has not been answered in time.

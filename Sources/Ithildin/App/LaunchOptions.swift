@@ -64,7 +64,7 @@ struct LaunchOptions: Equatable {
       --country <code>
       --settings \(SettingsSection.allCases.map(\.rawValue).joined(separator: "|"))
       --tab \(EffectTab.allCases.map(\.name).joined(separator: "|")), --find <country>
-      --no-hooks, --old-programs, --no-services
+      --no-hooks, --old-programs, --failed-recordings, --no-services
       --zoom 1|1.4
       --work, --hover, --burst <effect>, --reach c|n|e, --hovering
     Pictures:
@@ -168,6 +168,7 @@ struct LaunchOptions: Equatable {
             settings.zoom = zoom
         case "--no-hooks": scene.hasHooks = false
         case "--old-programs": scene.hasOldPrograms = true
+        case "--failed-recordings": scene.hasFailedRecordings = true
         case "--no-services": hasNoServices = true
         default: return false
         }

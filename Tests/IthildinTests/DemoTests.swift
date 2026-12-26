@@ -121,3 +121,31 @@ func calendarsScrollBothWays(style: CalendarStyle) {
     strip.move(by: 1_000_000)
     #expect(strip.offset == strip.content - 590)
 }
+
+/// The three newest by their beginning, whatever the notch tells about, and none while others may see the screen.
+@MainActor
+@Test func theLatestRecordingsInThePanel() {
+    var scene = DemoWorld.Scene(), settings = Settings()
+    scene.states = [.trans]
+    scene.minute = 1000
+    scene.isFrozen = true
+    let (model, world) = model(scene)
+    #expect(world.recent.first?.id == "1" && model.builder.latest.map(\.id) == ["3", "2", "1"])
+    #expect(model.builder.latest.map { $0.note ?? "" } == ["", "", "transcribing 64%"])
+    #expect(model.builder.latest.map(\.buttons.count) == [2, 2, 0])
+    for state in [StateID.rec, .call, .offer, .stop] {
+        world.set([state])
+        #expect(model.builder.latest.isEmpty)
+    }
+    world.set([.idle])
+    settings.enabledParts.remove(.meet)
+    #expect(!model.builder.latest.isEmpty && ContentBuilder(services: world.services, settings: settings).latest.isEmpty)
+}
+
+@MainActor
+@Test func aFailedRecordingCanBeTriedAgain() {
+    var scene = DemoWorld.Scene()
+    scene.hasFailedRecordings = true
+    let failed = model(scene).0.builder.latest.filter(\.hasFailed)
+    #expect(failed.map(\.note) == ["error"] && failed.first?.buttons.map(\.action) == [.transcribe("release")])
+}

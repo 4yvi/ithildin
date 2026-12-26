@@ -159,7 +159,7 @@ struct OtherRow: View {
     }
 }
 
-/// The main thing, the day, the sessions and the bottom line.
+/// The main thing, the day, the sessions, the latest recordings and the bottom line.
 struct FullPanelView: View {
     var state: PanelState
 
@@ -174,6 +174,10 @@ struct FullPanelView: View {
         }
         Rule()
         if state.hasClaude { SessionsList(state: state) }
+        if !state.recordings.isEmpty {
+            if state.hasClaude { Rule() }
+            RecordingsList(recordings: state.recordings)
+        }
         FooterView(state: state)
     }
 }
@@ -246,6 +250,39 @@ struct SessionsList: View {
             trailing()
         }
         .frame(height: 32)
+    }
+}
+
+/// The latest recordings with their texts.
+struct RecordingsList: View {
+    var recordings: [PanelState.Recording]
+    @Environment(PanelActions.self) private var actions
+
+    var body: some View {
+        ForEach(recordings) { recording in
+            HStack(spacing: 11) {
+                ZStack(alignment: .leading) {
+                    // As wide as the widest, so that the titles stand under each other.
+                    ForEach(recordings) { Line($0.when).hidden() }
+                    Line(recording.when).foregroundStyle(Ink.time)
+                }
+                .fixedSize()
+                Line(recording.title).frame(maxWidth: .infinity, alignment: .leading)
+                if let note = recording.note {
+                    Line(note).fixedSize().foregroundStyle(recording.hasFailed ? Ink.red : Ink.dim)
+                }
+                if !recording.buttons.isEmpty {
+                    HStack(spacing: 8) {
+                        ForEach(recording.buttons, id: \.action) { button in
+                            Button(button.title) { actions.perform(button.action) }
+                                .buttonStyle(PanelButtonStyle(isSmall: true))
+                                .accessibilityLabel(button.title + ", " + recording.title)
+                        }
+                    }
+                }
+            }
+            .frame(height: 34)
+        }
     }
 }
 

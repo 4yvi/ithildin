@@ -7,12 +7,14 @@ public struct SessionRow: Equatable, Sendable {
     public var manifest: RecordingManifest
     public var status: TranscriptionStatus?
     public var hasTranscript: Bool
+    public var hasSummary: Bool
 
-    public init(name: String, manifest: RecordingManifest, status: TranscriptionStatus?, hasTranscript: Bool) {
+    public init(name: String, manifest: RecordingManifest, status: TranscriptionStatus?, hasTranscript: Bool, hasSummary: Bool = false) {
         self.name = name
         self.manifest = manifest
         self.status = status
         self.hasTranscript = hasTranscript
+        self.hasSummary = hasSummary
     }
 }
 
@@ -26,8 +28,11 @@ public enum SessionStore {
     public static func sessionFolders(in root: URL) -> [URL] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         return names.filter(RetentionPolicy.isSessionFolderName).sorted(by: >)
-            .map { root.appendingPathComponent($0, isDirectory: true) }.filter { kind(of: $0) == S_IFDIR }
+            .map { root.appendingPathComponent($0, isDirectory: true) }.filter(isFolder)
     }
+
+    /// A real folder, not a link to one.
+    public static func isFolder(_ url: URL) -> Bool { kind(of: url) == S_IFDIR }
 
     /// The type of the thing itself, not of what a link leads to.
     private static func kind(of url: URL) -> mode_t? {
@@ -77,7 +82,7 @@ public enum SessionStore {
             guard let manifest = manifest(in: folder), manifest.endedAt != nil else { continue }
             rows.append(SessionRow(
                 name: folder.lastPathComponent, manifest: manifest, status: status(in: folder),
-                hasTranscript: hasText(transcriptFile, in: folder)
+                hasTranscript: hasText(transcriptFile, in: folder), hasSummary: hasText(summaryFile, in: folder)
             ))
         }
         return rows

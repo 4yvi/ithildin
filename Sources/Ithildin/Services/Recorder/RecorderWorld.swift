@@ -39,6 +39,8 @@ struct RecorderWorld {
     var dueLog: URL
     var now: () -> Date = { Date() }
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Opens the folder of a file in the Finder with the file selected.
+    var reveal: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
 
     static func live(home: HomeFolder, programs: OtherPrograms) -> RecorderWorld {
         let files = FileManager.default, support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
