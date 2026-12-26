@@ -57,7 +57,10 @@ extension EnvironmentValues {
 /// The same light as around the notch, in a box.
 struct EffectPreview: NSViewRepresentable {
     enum Subject: Equatable {
-        case burst(BurstEffect), work(WorkEffect), hover(HoverEffect)
+        case burst(BurstEffect), hover(HoverEffect)
+        case lasting(Motion, WorkEffect, hasProgress: Bool)
+        /// A state that comes without a flash.
+        case dark
     }
 
     var subject: Subject
@@ -83,7 +86,9 @@ struct EffectPreview: NSViewRepresentable {
             switch subject {
             case .burst(let effect):
                 PreviewLight.burst(effect, width: width, index: index, colors: colors, seed: Self.seed, nowMs: ms, isStill: isStill)
-            case .work(let effect): PreviewLight.work(effect, width: width, colors: colors, nowMs: ms)
+            case .lasting(let motion, let effect, let hasProgress):
+                PreviewLight.lasting(motion, effect, width: width, colors: colors, hasProgress: hasProgress, nowMs: ms)
+            case .dark: PreviewLight.still(width: width, colors: colors)
             case .hover(let effect): PreviewLight.hover(effect, width: width, seed: Self.seed, nowMs: ms)
             }
         }

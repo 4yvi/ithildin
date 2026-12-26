@@ -68,11 +68,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private func visibilityChanged() {
         clock.isAwake = window.map { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) } ?? false
+        if !clock.isAwake { model.windowLeft() }
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) { visibilityChanged() }
 
     func windowDidBecomeKey(_ notification: Notification) { model.windowOpened() }
+
+    func windowDidResignKey(_ notification: Notification) { model.windowLeft() }
 
     func windowDidMiniaturize(_ notification: Notification) {
         visibilityChanged()

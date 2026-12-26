@@ -11,7 +11,8 @@ enum BenchCommand {
         var name: String
         var states: [StateID]
         var mode = NotchMode.shut
-        var work = WorkEffect.spark
+        /// Nil is the usual one.
+        var light: WorkEffect?
         var burst: BurstEffect?
         var hover: HoverEffect?
         var seconds = 4.0
@@ -19,7 +20,7 @@ enum BenchCommand {
         var limit: Double?
 
         /// The glow of a recording and some work effects stand still or are moved by the system, the others need frames.
-        var moves: Bool { burst != nil || hover?.isDrawn == true || states[0].spec.motion == .run && work.isDrawn }
+        var moves: Bool { burst != nil || hover?.isDrawn == true || light?.isDrawn ?? (states[0].spec.motion == .run) }
     }
 
     /// The states of a usual day and all the bursts.
@@ -34,9 +35,9 @@ enum BenchCommand {
         Case(name: "burst \($0.rawValue)", states: [.rec], burst: $0, seconds: $0.durationMs / 1000, limit: 20)
     }
 
-    /// Every way the light can move during work.
-    private static let work = WorkEffect.allCases.map {
-        Case(name: "work \($0.rawValue)", states: [.work], work: $0, limit: 3)
+    /// Every way the light can move while something lasts. A recording lasts for hours.
+    private static let work = [StateID.work, .rec].flatMap { state in
+        WorkEffect.allCases.map { Case(name: "\(state.rawValue) \($0.rawValue)", states: [state], light: $0, limit: 3) }
     }
 
     /// The pointer resting on the notch.
@@ -65,7 +66,7 @@ enum BenchCommand {
             // From the same place every time. The end of the last case is not a part of this one.
             controller.set([.idle], mode: .shut)
             try? await Task.sleep(for: .milliseconds(800))
-            controller.settings.work = item.work
+            controller.settings.effects[item.states[0]].light = item.light.map(LastingLight.work)
             if let hover = item.hover { controller.settings.hover = hover }
             world.set(item.states)
             controller.set(item.states, mode: item.mode)

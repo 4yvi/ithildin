@@ -98,15 +98,16 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
 @MainActor
 @Test func everyKeyIsChangedByTheWindow() throws {
     var changed: Set<String> = []
-    let pages = SettingsSection.allCases.filter { $0 != .effects }.map { ($0, EffectTab.all) } + EffectTab.allCases.map { (.effects, $0) }
+    let tabs: [EffectTab] = [.all, .state(.work), .state(.rec), .state(.done)]
+    let pages = SettingsSection.allCases.filter { $0 != .effects }.map { ($0, EffectTab.all) } + tabs.map { (.effects, $0) }
     for (section, tab) in pages {
         let bench = Bench(section, tab: tab), start = bench.island.settings, before = try keys(start)
         var controls = bench.pageControls
         let count = controls.count
         #expect(count > 2)
-        // The cards are many and alike, a few of them are enough. Those of the effects come after seven tabs.
-        let few = section == .effects ? 7..<10 : section == .country ? 0..<6 : section == .sounds ? 7..<16 : 0..<count
-        for index in 0..<count where few.contains(index) || section == .effects && index >= count - 5 && (tab == .all || tab == .work) {
+        // The cards are many and alike, a few of them are enough. Those of the effects come after the list.
+        let list = EffectTab.allCases.count, few = section == .effects ? list..<list + 3 : section == .country ? 0..<6 : section == .sounds ? 7..<16 : 0..<count
+        for index in 0..<count where few.contains(index) || section == .effects && index >= count - 6 && tab == .all {
             bench.island.settings = start
             bench.model.refresh()
             bench.settle()
@@ -362,10 +363,34 @@ func titlesFit(lang: Lang) {
     for section in SettingsSection.allCases { #expect(width(section.title(lang)) <= 180, "\(section.title(lang))") }
     let card = ((854.0 - 336 - 18) / 3).rounded(.down)
     let titles = BurstEffect.allCases.map { $0.title(lang) } + WorkEffect.allCases.map { $0.title(lang) }
-        + HoverEffect.allCases.map { $0.title(lang) } + CalendarStyle.allCases.map { $0.title(lang) } + [Phrase.sameAsAll(lang)]
+        + HoverEffect.allCases.map { $0.title(lang) } + CalendarStyle.allCases.map { $0.title(lang) }
+        + [Phrase.sameAsAll, .noFlash, .lightBlink, .asDesigned].map { $0(lang) }
     for title in titles { #expect(width(title) <= card - 26, "\(title)") }
+    // The list over the effects, with an icon before every title.
+    let column = (854.0 - 336 - 2 * EffectTab.margin - 2 * EffectTab.gap) / 3, room = column - 3 * EffectTab.padding - EffectTab.icon
+    for tab in EffectTab.allCases { #expect(width(tab.title(lang)) <= room, "\(tab.title(lang))") }
     // Names of countries take as many lines as they need, only a single word has to fit into the usual window.
     for word in CountryList.inOrder(lang).find("").flatMap({ $0.name.split { " -".contains($0) } }) {
         #expect(width(String(word)) <= 183.3 - 66, "\(word)")
     }
+}
+
+/// Every state is on the page. What is chosen for one stays with it, and it goes back alone.
+@MainActor
+@Test func everyStateHasALightOfItsOwn() throws {
+    #expect(Set(EffectTab.columns.joined().flatMap(EffectTab.states)) == Set(StateID.allCases).subtracting([.idle]))
+    let bench = Bench(.effects)
+    for tab in EffectTab.allCases { #expect(bench.pageControls.contains { $0.label == tab.name(.en) }, "\(tab)") }
+    try bench.press(EffectTab.state(.rec).name(.en))
+    #expect(bench.controls.contains { $0.role == "AXHeading" && $0.label == Phrase.whileItLasts(.en) })
+    try bench.press(Phrase.workCrabs(.en))
+    #expect(bench.island.settings.effects[.rec].light == .work(.crabs) && bench.model.isChanged(.state(.rec)))
+    #expect(bench.pageControls.contains { $0.label == EffectTab.state(.rec).name(.en) && $0.value as? String == Phrase.effectChanged(.en) })
+    // News do not last: only a flash to choose.
+    try bench.press(EffectTab.state(.flag).name(.en))
+    #expect(!bench.controls.contains { $0.label == Phrase.whileItLasts(.en) })
+    try bench.press(Phrase.noFlash(.en))
+    #expect(bench.island.settings.burst(of: .flag) == nil && bench.island.settings.burst(of: .ask) == .rays)
+    try bench.press(Phrase.restoreSounds(.en) + ": " + EffectTab.state(.flag).name(.en))
+    #expect(bench.island.settings.effects[.flag] == .init() && bench.model.isChanged(.state(.rec)))
 }

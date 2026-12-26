@@ -58,6 +58,8 @@ else
             add "$lang/calendar-$calendar" --state idle --mode full --calendar "$calendar" --event 2 $common
         done
         for section in $SECTIONS; do add "$lang/settings-$section" --settings "$section" $common; done
+        for tab in rec ask flag; do add "$lang/settings-fx-$tab" --settings fx --tab "$tab" $common; done
+        for light in spark crabs wave; do add "$lang/state-rec-$light" --state rec --work "$light" $common; done
         for text in summary transcript; do add "$lang/reader-$text" --reader "$text" $common; done
         add "$lang/reader-narrow" --reader transcript --width 480 --height 420 --no-sound $common
         add "$lang/reader-failed" --reader summary --failed-recordings --recording release $common
