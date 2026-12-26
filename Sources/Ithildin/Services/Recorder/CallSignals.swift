@@ -13,7 +13,7 @@ protocol CallSignalling: AnyObject {
     func look()
 }
 
-/// The list of Core Audio. It needs no permission, and it says itself when something changes: nothing is polled.
+/// The list of Core Audio. It needs no permission, and it tells about most changes itself.
 @MainActor
 final class CallSignals: CallSignalling {
     var onSnapshot: (AudioSnapshot?) -> Void = { _ in }
@@ -110,7 +110,8 @@ private final class AudioListeners: @unchecked Sendable {
 
     private func read() {
         guard let objects = Self.objects() else { return onChange(nil) }
-        // `kAudioProcessPropertyIsRunningInput` does not tell about its changes, its neighbours do. So: all of them.
+        // `kAudioProcessPropertyIsRunningInput` does not tell about its changes, its neighbours do. So: all of them, the one
+        // about output too. Whoever must not miss a change also asks now and then.
         for object in Set(objects).subtracting(known) { listen(true, object, kAudioObjectPropertySelectorWildcard) }
         known = Set(objects)
         let device: AudioObjectID = Self.value(Self.system, kAudioHardwarePropertyDefaultInputDevice) ?? AudioObjectID(kAudioObjectUnknown)

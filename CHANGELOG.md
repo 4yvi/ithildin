@@ -4,7 +4,19 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
-The first version, 0.1.0. Only for a Mac with a notch.
+### Changed
+
+- A call is offered for recording after 3 seconds when its program uses the microphone and plays sound, after 10 with the microphone alone. It was 20.
+- The question at the end of a call comes after 2 seconds instead of 10. When the program plays nothing either, the recording stops after 30 seconds without an answer, also in a browser that stays open.
+- A declined voice message does not keep the next call from being offered.
+
+### Temporary
+
+- `call-signals.log` in the folder of the app notes when the programs of calls take and let go of the sound, up to 256 KB. It holds no titles and no other programs.
+
+## [0.1.0]
+
+The first version. Only for a Mac with a notch.
 
 ### Added
 

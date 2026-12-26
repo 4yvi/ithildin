@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let migrated = isLive ? ServiceMemory(home: home).migrated(options.settings) : nil
         let start = migrated ?? options.settings
         let live = isLive ? LiveServices(home: home, settings: start) : nil
+        if options.command == .run { live?.recorder.log = CallLog(home: home.url) } // Temporary: goes with CallLog.
         let services = live?.services ?? (options.hasNoServices ? NoServices.make() : world.services)
         let model = IslandModel(services: services, settings: start)
         let panel = PanelHost(model: model, dayOffset: options.dayOffset(model), selected: options.selectedEvent(model))

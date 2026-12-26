@@ -15,9 +15,12 @@ public struct MeetingDetector: Sendable {
     public var startDelay: TimeInterval
     public let endDelay: TimeInterval
     public private(set) var inCall = false
+    /// From the first sound to the last one of the call that has ended.
+    public private(set) var lasted: TimeInterval = 0
 
     private var candidateSince: Date?
     private var idleSince: Date?
+    private var startedAt: Date?
 
     public init(startDelay: TimeInterval = 3, endDelay: TimeInterval = 10) {
         self.startDelay = startDelay
@@ -32,6 +35,7 @@ public struct MeetingDetector: Sendable {
     /// Somebody knows for sure that a call is on.
     public mutating func begin() {
         inCall = true
+        startedAt = candidateSince
         forget()
     }
 
@@ -48,7 +52,7 @@ public struct MeetingDetector: Sendable {
             candidateSince = since
             if now.timeIntervalSince(since) >= startDelay {
                 inCall = true
-                candidateSince = nil
+                (startedAt, candidateSince) = (since, nil)
                 return .callStarted
             }
             return nil
@@ -59,6 +63,7 @@ public struct MeetingDetector: Sendable {
         idleSince = since
         if now.timeIntervalSince(since) >= endDelay {
             inCall = false
+            lasted = startedAt.map(since.timeIntervalSince) ?? 0
             idleSince = nil
             return .callEnded
         }

@@ -41,20 +41,28 @@ public struct AudioSnapshot: Equatable, Sendable {
     }
 }
 
-/// Follows a call from the outside. A silent microphone may mean that the owner has muted himself, so it is only a hint.
-/// A program that has let go of the sound altogether is a fact.
+/// Follows a call from the outside. A program lets go of the microphone when its owner mutes himself too, so that is only a
+/// hint. One that plays nothing either has most likely ended its call.
 public struct CallWatch: Sendable {
     public enum Event: Equatable, Sendable {
         case started(app: String)
         /// The microphone is not used any more.
         case quiet(app: String)
+        /// It does not play anything either.
+        case letGo(app: String)
+        /// After that it takes or plays sound again.
+        case back(app: String)
         /// The program has quit or has had nothing to do with sound for a minute.
         case gone(app: String)
     }
 
     public static let goneDelay: TimeInterval = 60
-    /// A voice message or a dictation uses the microphone too, but not for so long.
-    public static let offerDelay: TimeInterval = 20
+    /// A call uses the microphone and plays something.
+    public static let offerDelay: TimeInterval = 3
+    /// A voice message or a dictation only uses the microphone, but seldom for so long.
+    public static let microphoneOnlyDelay: TimeInterval = 10
+    /// Long enough for a change of the headphones to go by in most cases.
+    public static let endDelay: TimeInterval = 2
     /// The program that is being recorded speaks again: there is nothing to doubt.
     public static let returnDelay: TimeInterval = 3
 
@@ -65,23 +73,39 @@ public struct CallWatch: Sendable {
     public var recorded: String?
     /// It uses the microphone, but not yet long enough for a call.
     public private(set) var candidate: String?
-    private var detector = MeetingDetector(startDelay: offerDelay)
+    /// The program of the call neither takes nor plays sound.
+    public private(set) var hasLetGo = false
+    /// For how long the microphone was used before it fell silent.
+    public var lasted: TimeInterval { detector.lasted }
+    private var detector = MeetingDetector(startDelay: microphoneOnlyDelay, endDelay: endDelay)
     private var missingSince: Date?
+    /// Neither takes nor plays sound since then.
+    private var unusedSince: Date?
 
     public init() {}
 
     /// When to look again though nothing has changed. Nil: no timer is needed.
     public var deadline: Date? {
-        [detector.deadline, missingSince?.addingTimeInterval(Self.goneDelay)].compactMap { $0 }.min()
+        let letsGoAt = hasLetGo ? nil : unusedSince?.addingTimeInterval(Self.endDelay)
+        return [detector.deadline, letsGoAt, missingSince?.addingTimeInterval(Self.goneDelay)].compactMap { $0 }.min()
     }
 
     /// The owner records: what the program does is a call, however short it has been so far.
     public mutating func beginNow() {
         guard !isOn, let candidate else { return }
-        app = candidate
-        self.candidate = nil
-        missingSince = nil
+        follow(candidate)
         detector.begin()
+    }
+
+    private mutating func follow(_ app: String) {
+        self.app = app
+        (candidate, missingSince, unusedSince, hasLetGo) = (nil, nil, nil, false)
+    }
+
+    private func startDelay(for caller: String?, in snapshot: AudioSnapshot) -> TimeInterval {
+        guard let caller else { return Self.microphoneOnlyDelay }
+        if caller == recorded { return Self.returnDelay }
+        return snapshot.plays(caller) ? Self.offerDelay : Self.microphoneOnlyDelay
     }
 
     /// Whose microphone counts. During a call only its own program, another one is another call.
@@ -98,20 +122,19 @@ public struct CallWatch: Sendable {
         if !isOn {
             if caller != candidate { detector.forget() }
             candidate = caller
-            detector.startDelay = caller != nil && caller == recorded ? Self.returnDelay : Self.offerDelay
+            detector.startDelay = startDelay(for: caller, in: snapshot)
         }
         switch detector.update(micActive: caller != nil, callAppRunning: true, now: now) {
         case .callStarted:
             guard let caller else { break }
-            app = caller
-            candidate = nil
-            missingSince = nil
+            follow(caller)
             events.append(.started(app: caller))
         case .callEnded:
             if let app { events.append(.quiet(app: app)) }
         case nil: break
         }
         guard let app else { return events }
+        if let event = use(of: app, in: snapshot, now: now) { events.append(event) }
         if snapshot.apps().contains(app) {
             missingSince = nil
             return events
@@ -120,8 +143,21 @@ public struct CallWatch: Sendable {
         missingSince = since
         if now.timeIntervalSince(since) >= Self.goneDelay {
             events.append(.gone(app: app))
-            (self.app, missingSince) = (nil, nil)
+            (self.app, missingSince, unusedSince, hasLetGo) = (nil, nil, nil, false)
         }
         return events
+    }
+
+    /// Whether the program still has anything to do with sound, be it the microphone or the other side.
+    private mutating func use(of app: String, in snapshot: AudioSnapshot, now: Date) -> Event? {
+        if snapshot.apps(where: { $0.usesInput || $0.usesOutput }).contains(app) {
+            defer { (unusedSince, hasLetGo) = (nil, false) }
+            return hasLetGo ? .back(app: app) : nil
+        }
+        let since = unusedSince ?? now
+        unusedSince = since
+        if hasLetGo || isOn || now.timeIntervalSince(since) < Self.endDelay { return nil }
+        hasLetGo = true
+        return .letGo(app: app)
     }
 }
