@@ -394,3 +394,31 @@ func titlesFit(lang: Lang) {
     try bench.press(Phrase.restoreSounds(.en) + ": " + EffectTab.state(.flag).name(.en))
     #expect(bench.island.settings.effects[.flag] == .init() && bench.model.isChanged(.state(.rec)))
 }
+
+/// A light and a flash have a colour each: one of the usual ones, or any other by its number.
+@MainActor
+@Test func aColourIsChosenOrTyped() throws {
+    let bench = Bench(.effects, tab: .state(.rec))
+    var chosen: EffectSettings.Choice { bench.island.settings.effects[.rec] }
+    func says(_ phrase: Phrase) -> Bool { bench.controls.contains { ($0.value as? String) == phrase(.en) || $0.label == phrase(.en) } }
+    /// Into the field of the light, which is the first one.
+    func type(_ text: String) throws {
+        try #require(bench.controls.first { $0.label == Phrase.colorByHex(.en) }).use(as: text)
+        bench.settle()
+        bench.window.makeFirstResponder(nil)
+        bench.settle()
+    }
+    // The last one of this name belongs to the flash.
+    try bench.press(Phrase.colorViolet(.en))
+    #expect(chosen == .init(burstColor: Palette.violet))
+    try type(" 75f ")
+    #expect(chosen == .init(burstColor: Palette.violet, lightColor: RGBA(hex: 0x7755ff)))
+    #expect(bench.model.lightColors(of: .rec) == [RGBA(hex: 0x7755ff)] && bench.model.burstColors(of: .rec) == [Palette.violet])
+    #expect(bench.controls.contains { $0.label == Phrase.colorByHex(.en) && $0.value as? String == "#7755FF" })
+    try type("moon")
+    #expect(says(.wrongHex) && chosen.lightColor == RGBA(hex: 0x7755ff))
+    try type("#101040")
+    #expect(!says(.wrongHex) && says(.darkColor) && chosen.lightColor == RGBA(hex: 0x101040))
+    try bench.press(Phrase.restoreSounds(.en) + ": " + EffectTab.state(.rec).name(.en))
+    #expect(chosen == .init() && !says(.darkColor) && !bench.model.isChanged(.state(.rec)))
+}

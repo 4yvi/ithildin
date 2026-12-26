@@ -286,8 +286,18 @@ final class SettingsModel {
     /// Nil: as it is meant to be.
     func setBurst(_ burst: OwnBurst?, of state: StateID) {
         change { $0.effects[state].burst = burst }
+        tryBurst(of: state)
+    }
+
+    /// Nil: as it is meant to be. `tries`: whether the notch shows it.
+    func setBurstColor(_ color: RGBA?, of state: StateID, tries: Bool = true) {
+        change { $0.effects[state].burstColor = color }
+        if tries { tryBurst(of: state) }
+    }
+
+    private func tryBurst(of state: StateID) {
         guard settings.shows(state), let effect = settings.burst(of: state) else { preview?.end(); return }
-        preview?.show(.flash(effect, colors(of: state)))
+        preview?.show(.flash(effect, burstColors(of: state)))
     }
 
     /// Nil: as it is meant to be.
@@ -296,8 +306,17 @@ final class SettingsModel {
         preview?.show(.light(state))
     }
 
-    /// What the light of a state looks like.
-    func colors(of state: StateID) -> [RGBA] {
+    /// Nil: as it is meant to be.
+    func setLightColor(_ color: RGBA?, of state: StateID, tries: Bool = true) {
+        change { $0.effects[state].lightColor = color }
+        if tries { preview?.show(.light(state)) }
+    }
+
+    func burstColors(of state: StateID) -> [RGBA] { settings.effects[state].burstColor.map { [$0] } ?? usualColors(of: state) }
+    func lightColors(of state: StateID) -> [RGBA] { settings.effects[state].lightColor.map { [$0] } ?? usualColors(of: state) }
+
+    /// What the light of a state looks like until another colour is chosen.
+    func usualColors(of state: StateID) -> [RGBA] {
         state == .flag && settings.lightsInFlagColors ? Flags.lightColors(country ?? "NL") : [state.spec.color]
     }
 

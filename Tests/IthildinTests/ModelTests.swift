@@ -246,6 +246,14 @@ private func makeController(_ model: IslandModel, panel: PanelHost? = nil, still
     settings.select(.state(.ask))
     settings.setLight(.work(.dots), of: .ask)
     #expect(controller.main == .ask && controller.presentation.mode == .shut && !controller.isFlashing)
+    settings.setLightColor(Palette.pink, of: .ask)
+    #expect(controller.main == .ask && settings.settings.shine(of: .ask, content: StateContent()).colors == [Palette.pink])
+    settings.setBurstColor(Palette.lime, of: .ask)
+    #expect(controller.flashColors == [[Palette.lime]])
+    // Without a flash there is nothing to show.
+    settings.setBurst(.off, of: .ask)
+    settings.setBurstColor(Palette.violet, of: .ask)
+    #expect(!controller.isFlashing)
     settings.select(.state(.rec))
     #expect(controller.main == .idle && model.guest == nil)
 }
@@ -511,11 +519,13 @@ private struct Desk {
     }
 }
 
-/// The last minute before a meeting: the light goes on until it begins, whatever is clicked.
+/// The last minute before a meeting: the light goes on until it begins, whatever is clicked. Every flash of it has the
+/// colour that was chosen for the flash.
 @MainActor
 @Test func aClickDoesNotPutOutTheLastMinute() throws {
     let controller = makeController(IslandModel(services: NoServices.make()))
     defer { controller.islandWindow?.orderOut(nil) }
+    controller.settings.effects[.last] = .init(burstColor: Palette.lime, lightColor: Palette.pink)
     controller.set([.last], mode: .shut)
     controller.send(.barClicked)
     // Far from any screen nothing ticks by itself.
@@ -523,6 +533,7 @@ private struct Desk {
     for second in 1...60 {
         clock.onTick(begin + Double(second) * 1000)
         #expect(controller.isFlashing && clock.isRunning, "second \(second)")
+        #expect(controller.flashColors.allSatisfy { $0 == [Palette.lime] } && controller.scene?.colors == [Palette.pink])
     }
     controller.set([.idle], mode: .shut)
     clock.onTick(begin + 70_000)

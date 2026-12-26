@@ -1,3 +1,5 @@
+import Foundation
+
 /// An sRGB colour with components from 0 to 1.
 public struct RGBA: Hashable, Sendable, Codable {
     public var r, g, b, a: Double
@@ -27,8 +29,22 @@ public struct RGBA: Hashable, Sendable, Codable {
     public init?(hexString: String) {
         var digits = hexString.hasPrefix("#") ? String(hexString.dropFirst()) : hexString
         if digits.count == 3 { digits = digits.map { "\($0)\($0)" }.joined() }
-        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        guard digits.count == 6, digits.allSatisfy(\.isHexDigit), let value = UInt32(digits, radix: 16) else { return nil }
         self.init(hex: value)
+    }
+
+    /// "#d97857"
+    public var hexString: String {
+        "#" + [r, g, b].map { part in
+            let digits = String(Int((max(0, min(1, part)) * 255).rounded()), radix: 16)
+            return digits.count == 1 ? "0" + digits : digits
+        }.joined()
+    }
+
+    /// From 1, black itself, to 21 for white, as WCAG counts it.
+    public var contrastWithBlack: Double {
+        func linear(_ part: Double) -> Double { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
+        return (0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) + 0.05) / 0.05
     }
 }
 
@@ -41,6 +57,10 @@ public enum Palette {
     public static let teal = RGBA(hex: 0x35c9a5)
     public static let yellow = RGBA(hex: 0xffc14d)
     public static let coral = RGBA(hex: 0xff8f6b)
+    public static let orange = RGBA(hex: 0xff9d2e)
+    public static let lime = RGBA(hex: 0xc3e64e)
+    public static let violet = RGBA(hex: 0xa584ff)
+    public static let pink = RGBA(hex: 0xff7ac8)
     public static let grey = RGBA(hex: 0x8a8a96)
     public static let dim = RGBA(hex: 0xa0a0ab)
     public static let ice = RGBA(hex: 0xbcd9ff)

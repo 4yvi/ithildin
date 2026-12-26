@@ -103,6 +103,8 @@ final class NotchController {
     var film: LightFilm? { stage?.lightWindow.light.film }
     var islandWindow: IslandWindow? { stage?.islandWindow }
     var isFlashing: Bool { !queue.isEmpty }
+    /// Of every flash there is, for the tests.
+    var flashColors: [[RGBA]] { queue.bursts.map(\.colors) }
 
     // MARK: - States
 
@@ -124,7 +126,7 @@ final class NotchController {
     func fire(_ state: StateID, count: Int, effect: BurstEffect? = nil) {
         isTrying = false
         guard !reduceMotion, let effect = effect ?? settings.burst(of: state) else { return }
-        queue.fire(count: count, effect: effect, colors: colors(of: state), nowMs: FrameClock.nowMs)
+        queue.fire(count: count, effect: effect, colors: settings.burstColors(of: state, content: content(state)), nowMs: FrameClock.nowMs)
         stage?.clock.isRunning = !tracker.isAsleep
     }
 
@@ -171,8 +173,6 @@ final class NotchController {
 
     /// The states are the same, their words may be not.
     func contentChanged() { refresh() }
-
-    private func colors(of state: StateID) -> [RGBA] { content(state).lightColors ?? [state.spec.color] }
 
     // MARK: - Input
 
@@ -502,7 +502,7 @@ final class NotchController {
         }
         let isAlarm = isAlarm(main, content)
         if isAlarm, queue.wantsAnother(nowMs: nowMs, speed: light.speed), let effect = settings.burst(of: main) {
-            queue.fire(count: 1, effect: effect, colors: shine.colors, nowMs: nowMs)
+            queue.fire(count: 1, effect: effect, colors: settings.burstColors(of: main, content: content), nowMs: nowMs)
         }
         let frame = LightComposer.frame(scene, light, bursts: &queue, nowMs: nowMs, hoverSeed: hoverSeed)
         let target = stage.animator.target, isMoving = stage.animator.isRunning(nowMs: nowMs) || isFading || isAlarm

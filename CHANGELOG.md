@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- **Settings > Effects**: a color of its own for the light and for the flash of everything the notch lights up for, one of twelve or any other by its HEX number. Icons and buttons keep theirs.
+
 ### Changed
 
 - The day in the panel is drawn as **Timeline** unless another look is chosen in the settings.

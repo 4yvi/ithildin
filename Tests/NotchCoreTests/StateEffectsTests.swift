@@ -35,6 +35,41 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     #expect(try decode("{\"fx_states\": \(states), \"glow\": 90}") == expected)
 }
 
+@Test func coloursAreKeptAndRubbishIsNot() throws {
+    var settings = Settings()
+    // Nothing but a colour is enough to be remembered.
+    settings.effects[.flag].burstColor = Palette.violet
+    settings.effects[.rec] = .init(light: .blink, burstColor: Palette.ice, lightColor: RGBA(hex: 0x0a00ff))
+    let data = try JSONEncoder().encode(settings)
+    #expect(try JSONDecoder().decode(Settings.self, from: data) == settings)
+    #expect(String(decoding: data, as: UTF8.self).contains(##""lightColor":"#0a00ff""##))
+
+    let states = ##"{"rec": {"light": "dash", "lightColor": 5, "burstColor": "#fff"}, "err": {"burst": "px", "burstColor": "#zzzzzz", "lightColor": "#7c5cff"}}"##
+    var expected = Settings()
+    expected.effects[.rec].light = .work(.dash)
+    expected.effects[.err] = .init(burst: .effect(.px), lightColor: RGBA(hex: 0x7c5cff))
+    #expect(try decode("{\"fx_states\": \(states)}") == expected)
+}
+
+/// The colour of the light and that of the flash know nothing of each other, and need no effect of their own.
+@Test func aChosenColourTakesThePlaceOfThatOfTheState() {
+    var settings = Settings(), flag = StateContent()
+    flag.lightColors = [Palette.red, Palette.white]
+    settings.effects[.rec].lightColor = Palette.violet
+    settings.effects[.flag] = .init(burstColor: Palette.lime, lightColor: Palette.pink)
+    settings.effects[.begun].lightColor = Palette.pink
+    let recording = settings.shine(of: .rec, content: flag)
+    #expect(recording.colors == [Palette.violet] && recording.motion == .breath)
+    #expect(settings.burstColors(of: .rec, content: StateContent()) == [Palette.red])
+    // The light may be calm, its colour is there all the same.
+    #expect(settings.shine(of: .begun, content: StateContent()).colors == [Palette.pink])
+    // News have a flash only, and the outline goes along with it.
+    #expect(settings.burstColors(of: .flag, content: flag) == [Palette.lime])
+    #expect(settings.shine(of: .flag, content: flag).colors == [Palette.lime])
+    settings.effects[.flag].burstColor = nil
+    #expect(settings.shine(of: .flag, content: flag).colors == [Palette.red, Palette.white])
+}
+
 /// Nothing looks different until something is chosen.
 @Test func theUsualLightIsThatOfTheState() {
     let settings = Settings()

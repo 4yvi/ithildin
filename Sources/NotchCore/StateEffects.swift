@@ -46,8 +46,12 @@ public struct EffectSettings: Codable, Equatable, Sendable {
     public struct Choice: Equatable, Sendable {
         public var burst: OwnBurst?
         public var light: LastingLight?
+        /// They belong to the state and stay when another effect is chosen for it.
+        public var burstColor, lightColor: RGBA?
 
-        public init(burst: OwnBurst? = nil, light: LastingLight? = nil) { (self.burst, self.light) = (burst, light) }
+        public init(burst: OwnBurst? = nil, light: LastingLight? = nil, burstColor: RGBA? = nil, lightColor: RGBA? = nil) {
+            (self.burst, self.light, self.burstColor, self.lightColor) = (burst, light, burstColor, lightColor)
+        }
     }
 
     private var choices: [StateID: Choice] = [:]
@@ -61,7 +65,7 @@ public struct EffectSettings: Codable, Equatable, Sendable {
 
     // MARK: - Coding
 
-    private enum ChoiceKey: String, CodingKey { case burst, light }
+    private enum ChoiceKey: String, CodingKey { case burst, light, burstColor, lightColor }
 
     /// The names of the states are the keys, those of another version are passed over.
     private struct StateKey: CodingKey {
@@ -79,7 +83,11 @@ public struct EffectSettings: Codable, Equatable, Sendable {
             func read<T: RawRepresentable>(_ key: ChoiceKey) -> T? where T.RawValue == String {
                 (try? one.decode(String.self, forKey: key)).flatMap(T.init)
             }
-            self[state] = Choice(burst: read(.burst), light: read(.light))
+            // Only as they are written: "#rrggbb".
+            func color(_ key: ChoiceKey) -> RGBA? {
+                (try? one.decode(String.self, forKey: key)).flatMap { $0.count == 7 ? RGBA(hexString: $0) : nil }
+            }
+            self[state] = Choice(burst: read(.burst), light: read(.light), burstColor: color(.burstColor), lightColor: color(.lightColor))
         }
     }
 
@@ -89,6 +97,8 @@ public struct EffectSettings: Codable, Equatable, Sendable {
             var one = box.nestedContainer(keyedBy: ChoiceKey.self, forKey: StateKey(state))
             try one.encodeIfPresent(choice.burst?.rawValue, forKey: .burst)
             try one.encodeIfPresent(choice.light?.rawValue, forKey: .light)
+            try one.encodeIfPresent(choice.burstColor?.hexString, forKey: .burstColor)
+            try one.encodeIfPresent(choice.lightColor?.hexString, forKey: .lightColor)
         }
     }
 
@@ -162,12 +172,19 @@ extension Settings {
         }
     }
 
+    /// The colours of a flash, whichever it is.
+    public func burstColors(of state: StateID, content: StateContent) -> [RGBA] {
+        effects[state].burstColor.map { [$0] } ?? content.lightColors ?? [state.spec.color]
+    }
+
     /// The light of a state: the usual one or that of the owner. The last minute and the beginning of a meeting get his only
-    /// while they may be loud: not during another call, and not when their endless light is switched off.
+    /// while they may be loud: not during another call, and not when their endless light is switched off. His colour is there always.
     public func shine(of state: StateID, content: StateContent) -> Shine {
         var shine = Shine()
         (shine.motion, shine.progress) = (state.spec.motion, content.progress)
-        shine.colors = content.lightColors ?? [state.spec.color]
+        // News are all flash: the outline under it goes along.
+        let ownColor = state.lasts ? effects[state].lightColor : effects[state].burstColor
+        shine.colors = ownColor.map { [$0] } ?? content.lightColors ?? [state.spec.color]
         let isLoud = state != .last && state != .begun || content.repeatsEffect && keepsLastMinuteLit
         guard state.lasts, isLoud, let own = effects[state].light else { return shine }
         shine.goesOnUnderBursts = state.spec.motion != .run

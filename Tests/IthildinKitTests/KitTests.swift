@@ -5,7 +5,9 @@ import Testing
 @Test func hexColours() {
     #expect(RGBA(hexString: "#fff") == Palette.white)
     #expect(RGBA(hexString: "d97857") == Palette.claude)
-    #expect(RGBA(hexString: "nope") == nil)
+    for wrong in ["nope", "+12345", "#12345", "##12345", ""] { #expect(RGBA(hexString: wrong) == nil, "\(wrong)") }
+    #expect(RGBA(hexString: "#75f")?.hexString == "#7755ff" && RGBA(hexString: "7C0AFF")?.hexString == "#7c0aff")
+    #expect(Palette.black.contrastWithBlack == 1 && abs(Palette.white.contrastWithBlack - 21) < 0.001)
 }
 
 @Test func homeFolderCanBeMoved() {

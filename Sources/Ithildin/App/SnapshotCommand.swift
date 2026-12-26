@@ -56,13 +56,15 @@ enum SnapshotCommand {
         scene.isOpen = isOpen
         scene.hover = hover
         var light = options.settings.light(reduceMotion: false)
-        let shine = options.settings.shine(of: main, content: builder.content(of: main))
+        let content = builder.content(of: main), shine = options.settings.shine(of: main, content: content)
         shine.light(&scene, &light)
         if main == .idle && hover > 0 { scene.colors = [Palette.white] }
         // The same picture every time.
         let seed = (0..<120).map { (Double($0) * 0.618034).truncatingRemainder(dividingBy: 1) }
         var queue = BurstQueue()
-        if let burst = options.burst { queue.fire(count: 1, effect: burst, colors: shine.colors, nowMs: 0, seed: { seed }) }
+        if let burst = options.burst {
+            queue.fire(count: 1, effect: burst, colors: options.settings.burstColors(of: main, content: content), nowMs: 0, seed: { seed })
+        }
         let frame = LightComposer.frame(scene, light, bursts: &queue, nowMs: options.timeMs, hoverSeed: seed)
 
         let canvas = CGSize(width: options.screenWidth, height: options.height ?? ((size.height + 90) * zoom).rounded(.up))
