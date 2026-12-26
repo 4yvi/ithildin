@@ -138,7 +138,8 @@ Ithildin replaces [Meeting Reporter](https://github.com/4yvi/MeetingReporter), C
 - Another app that draws in the notch lies over Ithildin or under it. Use one at a time.
 - Everyone else on a call is one speaker in the transcript.
 - Calendar sync works only while Ithildin runs.
-- When a call ends, Ithildin may have to ask whether to stop the recording: silence alone does not stop it.
+- When a call ends, Ithildin may have to ask whether to stop the recording: a silent microphone alone does not stop it. After two hours of that (four in a recording without a call) it asks again, unless the call can still be heard, and stops after 30 seconds without an answer. What is recorded is kept.
+- It cannot tell a call from other sound of the Mac: with a browser left open after the call and music playing, the recording goes on.
 - A call is noticed after 20 seconds with the microphone, so that voice messages are not offered for recording.
 
 ## Build
