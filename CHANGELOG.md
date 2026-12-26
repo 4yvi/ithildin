@@ -4,8 +4,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- The last three recordings in the panel, with their summary and transcript.
+
 ### Changed
 
+- Summaries and transcripts are shown in the Finder instead of being opened in another program.
+- The light of the last minute before a meeting goes on after a click on the notch.
 - A call is offered for recording after 3 seconds when its program uses the microphone and plays sound, after 10 with the microphone alone. It was 20.
 - The question at the end of a call comes after 2 seconds instead of 10. When the program plays nothing either, the recording stops after 30 seconds without an answer, also in a browser that stays open.
 - A declined voice message does not keep the next call from being offered.
