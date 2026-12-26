@@ -238,3 +238,62 @@ func nonsenseIsNoEvent(line: String) {
     #expect(try question("Write", #"{"file_path":"/a","content":"x\ny"}"#) == "Write\nfile_path: /a\ncontent: x\ny")
     #expect(try question("mcp__x", #"{"dry":false,"list":[1,{"a":null}]}"#) == "mcp__x\ndry: false\nlist: [1,{\"a\":null}]")
 }
+
+// MARK: - The notes of Claude Code
+
+private let begun = 1_800_000_000.0
+
+private func file(_ more: String, pid: Int32 = 100, session: String = "a") throws -> SessionFile? {
+    let text = #"{"sessionId":"\#(session)","cwd":"/work/moon-base","startedAt":\#(Int(begun) * 1000)\#(more)}"#
+    return SessionFile(try JSON(Data(text.utf8)), pid: pid, begun: at(begun))
+}
+
+@Test func aFileOfASession() throws {
+    let whole = try #require(try file(#","pid":100,"name":" Star\nmap ","nameSource":"user","kind":"interactive","status":"idle","statusUpdatedAt":1800000600000"#))
+    #expect(whole.name == "Star map" && whole.folder == "moon-base" && !whole.isBusy && !whole.isBackground && whole.workedAt == at(begun + 600))
+    #expect(try file(#","name":"moon-base-63","nameSource":"derived""#)?.name == nil)
+    // It has only started.
+    #expect(try file(#","status":"idle","statusUpdatedAt":1800000002000"#)?.workedAt == nil)
+    #expect(try file(#","kind":"background""#)?.isBackground == true)
+    let strange = try #require(try file(#","name":7,"nameSource":[],"kind":{},"status":null,"statusUpdatedAt":"soon","procStart":true"#))
+    #expect(strange.name == nil && !strange.isBusy && !strange.isBackground && strange.workedAt == nil)
+    #expect(try file(#","pid":101"#) == nil && SessionFile(.object([]), pid: 1, begun: at(begun)) == nil)
+}
+
+/// The number of the process may have gone to another one.
+@Test func aFileBelongsToOneProcess() throws {
+    // 15 January 2027, 08:00 in Greenwich.
+    for same in ["1800000001", "1800000000500", #""Fri Jan 15 08:00:01 2027""#, #""Fri Jan 15 13:30:00 2027""#, #""2027-01-15T08:00:00Z""#, #""somewhen""#] {
+        #expect(try file(#","procStart":\#(same)"#) != nil, "\(same)")
+    }
+    for other in ["1800000060", #""Fri Jan 15 08:05:00 2027""#, #""Tue Jan 12 08:00:00 2027""#] {
+        #expect(try file(#","procStart":\#(other)"#) == nil, "\(other)")
+    }
+    // The process is younger than the file.
+    #expect(try SessionFile(JSON(Data(#"{"sessionId":"a","startedAt":1800000000000}"#.utf8)), pid: 100, begun: at(begun + 60)) == nil)
+}
+
+@Test func theFilesFillInWhatTheEventsDoNotTell() throws {
+    var story = Story()
+    story.time = begun + 1000
+    let old = try #require(try file(#","name":"Star map","status":"busy","statusUpdatedAt":1800000600000"#))
+    story.tracker.learn([100: .file(old)], isAll: true)
+    #expect(story.first?.isSilent == true && story.first?.status == .working && story.tracker.pids == [100])
+    // The events know better what it does, the file what it is called.
+    story.tell(try event("Notification", #","notification_type":"idle_prompt""#))
+    #expect(story.tracker.sessions.count == 1 && story.first?.isSilent == false && story.first?.status == .idle)
+    #expect(story.first?.name == "Star map" && story.first?.workedAt == at(begun + 600))
+    story.tell(try event("UserPromptSubmit"))
+    story.tell(try event("Stop"))
+    let end = at(story.time)
+    story.tracker.learn([100: .unclear], isAll: false)
+    story.tracker.settle(now: at(story.time + 30))
+    #expect(story.first?.name == "Star map" && story.first?.status == .idle && story.first?.workedAt == end)
+    // Another conversation in the same process: the file still tells about the old one.
+    story.tell(try event("SessionEnd"))
+    #expect(story.tracker.sessions.isEmpty)
+    story.tell(try event("SessionStart", session: "b", #","source":"clear""#))
+    #expect(story.first?.id == "b" && story.first?.name == nil && story.first?.workedAt == nil)
+    _ = story.tracker.quit(pid: 100)
+    #expect(story.tracker.sessions.isEmpty && story.tracker.pids.isEmpty)
+}

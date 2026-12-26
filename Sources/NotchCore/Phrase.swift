@@ -29,8 +29,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     case workBreath, workDash, workWave, workDots, workFill, workMeter, workCrabs, workStill, meetingInAMinute
     case hoverSpring, hoverFollow, hoverRipple, hoverGlint, hoverStars, calendarRadio, calendarSound, calendarCity
     case calendarSpace, keepLastMinute, lastMinuteNote, now, inProgress, ended, endedShort, planned, free
-    case nothingPlanned, noMoreMeetings, overlaps, openSummary, dismiss, sessionIdle, syncPaused, syncRunning
-    case syncDone, tapeHint, wholeDay, openInNarsil, claudeHasQuestion, claudeNotConnected, noCalendarAccess
+    case nothingPlanned, noMoreMeetings, overlaps, openSummary, dismiss, syncPaused, syncRunning
+    case syncDone, tapeHint, wholeDay, claudeHasQuestion, claudeNotConnected, noCalendarAccess
     case allowAccess, chooseCalendars, syncStandby, syncBlocked, syncFailed, syncNoAccess, noConnection
     case checkingCountry, openNotch, closeNotch, quit
     case claudeCode, connection, hooksInstalled, hooksPartial, hooksMissing, hooksNote
@@ -284,13 +284,11 @@ public enum Phrase: String, CaseIterable, Sendable {
     overlaps|Overlaps:|Пересекается:
     openSummary|Open summary|Открыть конспект
     dismiss|Dismiss|Убрать
-    sessionIdle|idle|ждёт задачи
     syncPaused|calendar sync paused|календари на паузе
     syncRunning|syncing calendars|сверяю календари
     syncDone|calendars in sync|календари совпали
     tapeHint|The strip below is the whole day. Click a meeting for details.|Полоска ниже ленты это весь день. Нажми на встречу, чтобы увидеть подробности.
     wholeDay|Whole day, click to jump|Весь день, нажми, чтобы перейти
-    openInNarsil|Open in Narsil|Открыть в Narsil
     claudeHasQuestion|Claude has a question|У Claude вопрос
     claudeNotConnected|Claude Code is not connected|Claude Code не подключён
     noCalendarAccess|Ithildin cannot see your calendars|Ithildin не видит календари

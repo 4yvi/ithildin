@@ -171,9 +171,12 @@ struct ButtonRow: View {
     var body: some View {
         ForEach(Array(item.content.buttons.prefix(isSmall && item.content.quote == nil ? 2 : 9).enumerated()), id: \.offset) { index, button in
             Button(button.title) { actions.perform(button.action) }
-                .buttonStyle(PanelButtonStyle(fill: index == 0 ? Color(item.id.spec.color) : nil, isSmall: isSmall))
+                .buttonStyle(PanelButtonStyle(fill: index == 0 && !Self.isQuiet(button) ? Color(item.id.spec.color) : nil, isSmall: isSmall))
         }
     }
+
+    /// Going to another program answers nothing, so it does not call for a click.
+    private static func isQuiet(_ button: StateButton) -> Bool { if case .openHost = button.action { true } else { false } }
 }
 
 /// A lighter ground under the pointer.

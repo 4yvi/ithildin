@@ -201,6 +201,16 @@ public struct Formatters: Equatable, Sendable {
         return "\(day), \(clock(DayMinute.of(start, calendar: calendar)))"
     }
 
+    /// When a session was last at work: "just now", "5 min ago", and from an hour on "today, 10:00" or "Dec 23, 12:10".
+    public func workedAt(_ moment: Date, now: Date, calendar: Calendar) -> String {
+        let minutes = Int(now.timeIntervalSince(moment) / 60)
+        if minutes < 1 { return pick("just now", "только что") }
+        if minutes < 60 { return self.minutes(minutes) + pick(" ago", " назад") }
+        let text = recordedAt(moment, now: now, calendar: calendar)
+        // A month keeps its capital.
+        return Self.days(from: moment, to: now, calendar) < 2 ? text.lowercased() : text
+    }
+
     private static func days(from start: Date, to now: Date, _ calendar: Calendar) -> Int {
         calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: now)).day ?? 0
     }

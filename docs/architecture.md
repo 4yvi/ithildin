@@ -60,6 +60,10 @@ app → helper   <text>         what the helper prints for Claude Code
 - A closed connection means no answer. The helper then prints nothing and exits with 0, and Claude Code asks in the terminal. It never exits with 2, which would block the tool.
 - An answer is sent only from a click. When the session moves on or Claude Code quits, the request is dropped without a decision.
 
+Claude Code also keeps `sessions/<pid>.json` beside its settings. Its form is not documented, so `SessionFile` takes what it understands and leaves out the rest. `SessionFolder` reads the files away from the main thread, only those of living processes of the same user, and compares the start of the process with what the file says, because process numbers are used again. `SessionTracker` puts both together: the events are right about what a session does, the file knows its name and when it worked before we came. A session known only from its file (`isSilent`) stands in the list and nowhere else: no state, no light, no card. Its program is looked for among the parents of the process. The files are read at the start, when the notch opens, after the events of a session, and every 10 seconds while the open panel shows a silent session. At rest nothing is read.
+
+The list has those that ask first, then errors, work, and the finished ones by the time of their last work. Whoever has done nothing since its start is left out. In the open panel "done" is told by the list alone. During a call and a recording `ContentBuilder.name(of:)` gives the folder instead of the name.
+
 ## Calendar and sync
 
 One service reads events through EventKit and sets a single timer for the next moment that matters. Mirrored events carry a marker at the end of their notes, in the form CalMirror used: `[calmirror:…]`. The marker tells a mirror from a real event, links it to its source, and only events with it are ever changed or deleted.

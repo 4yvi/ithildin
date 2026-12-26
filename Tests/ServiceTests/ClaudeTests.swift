@@ -185,7 +185,7 @@ struct ClaudeTests {
         }
         try await stage.tell(event("Stop"))
         try await wait { stage.active == [.done] }
-        #expect(stage.model.builder.content(of: .done).buttons.first?.title == Phrase.openInNarsil(.en))
+        #expect(stage.model.builder.content(of: .done).buttons.first?.title == Phrase.open(.en))
     }
 
     @Test func twoSessionsAtOnce() async throws {
@@ -276,6 +276,66 @@ struct ClaudeTests {
         try server.start()
         server.stop()
         #expect(!FileManager.default.fileExists(atPath: home.path + "/hook.sock"))
+    }
+
+    // MARK: - The notes of Claude Code
+
+    /// Only small plain files of the sessions, whatever else lies in the folder.
+    @Test func onlyTheFilesOfSessionsAreRead() throws {
+        let home = try temporaryHome(), folder = SessionFolder(url: home, processes: Processes(begun: { $0 == 19 ? nil : Date() }, host: { _ in "example.terminal" }))
+        defer { try? FileManager.default.removeItem(at: home) }
+        func note(_ pid: Int) -> String { #"{"pid":\#(pid),"sessionId":"s\#(pid)","name":"Star map"}"# }
+        func put(_ name: String, _ text: String) throws { try Data(text.utf8).write(to: home.appendingPathComponent(name)) }
+        try put("11.json", note(11))
+        for name in ["12.key", "013.json", "+14.json", "1.json"] { try put(name, note(12)) }
+        try put("15.json", note(15) + String(repeating: " ", count: SessionFolder.largest))
+        try put("16.json", #"{"pid":16,"sess"#)
+        try put("19.json", note(19))
+        try FileManager.default.createSymbolicLink(atPath: home.path + "/17.json", withDestinationPath: home.path + "/11.json")
+        #expect(mkfifo(home.path + "/18.json", 0o600) == 0)
+        let found = folder.readAll()
+        #expect(Set(found.keys) == [11, 15, 16, 17, 18] && found[16] == .unclear)
+        #expect([15, 17, 18].allSatisfy { found[$0] == SessionReading.none })
+        guard case .file(let file)? = found[11] else { throw TooLong() }
+        #expect(file.name == "Star map" && file.host == "example.terminal")
+        #expect(SessionFolder(url: home.appendingPathComponent("nowhere")).readAll().isEmpty)
+    }
+
+    /// Sessions that were there before us are listed, but they are no news. Their names come along with the events.
+    @Test func sessionsFromBeforeAreListed() async throws {
+        let home = try temporaryHome(), sessions = home.appendingPathComponent("claude/sessions")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let places = ClaudePlaces(
+            home: HomeFolder(environment: ["ITHILDIN_HOME": home.path], applicationSupport: URL(fileURLWithPath: "/nowhere")),
+            environment: ["CLAUDE_CONFIG_DIR": "/nowhere/else"], userHome: URL(fileURLWithPath: "/nowhere"), bundledHelper: builtHelper
+        )
+        #expect(places.sessions.path == sessions.path)
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        // The parent of the helper is this very process.
+        let pid = getpid(), now = Int(Date().timeIntervalSince1970 * 1000)
+        func write(_ name: String, _ status: String) throws {
+            let text = #"{"pid":\#(pid),"sessionId":"a","cwd":"/work/moon-base","name":"\#(name)","status":"\#(status)","startedAt":\#(now - 900_000),"statusUpdatedAt":\#(now - 60_000)}"#
+            try Data(text.utf8).write(to: sessions.appendingPathComponent("\(pid).json"), options: .atomic)
+        }
+        try write("Star map", "busy")
+        let begun = Date().addingTimeInterval(-901)
+        let claude = ClaudeService(places: places, processes: Processes(begun: { _ in begun }, host: { _ in "example.terminal" }))
+        defer { claude.stop() }
+        claude.start()
+        try await Task.sleep(for: .milliseconds(100))
+        // Nobody has connected it.
+        #expect(claude.sessions.isEmpty)
+        _ = try claude.connect()
+        try await wait { !claude.sessions.isEmpty }
+        #expect(claude.sessions.first?.status == .working && claude.sessions.first?.host == "example.terminal" && claude.states.isEmpty)
+        try write("Star map", "idle")
+        claude.presentationChanged(.full)
+        try await wait { claude.sessions.first?.status == .idle }
+        #expect(claude.sessions.first?.workedAt != nil && claude.states.isEmpty)
+        try write("Star map in colour", "busy")
+        _ = try await Hook(event("Stop"), home: home).end()
+        try await wait { claude.sessions.first?.name == "Star map in colour" }
+        #expect(claude.sessions.count == 1 && Array(claude.states.keys) == [.done])
     }
 
     // MARK: - Connecting

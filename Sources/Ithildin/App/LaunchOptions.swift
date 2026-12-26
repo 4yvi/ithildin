@@ -64,6 +64,7 @@ struct LaunchOptions: Equatable {
       --country <code>
       --settings \(SettingsSection.allCases.map(\.rawValue).joined(separator: "|"))
       --tab \(EffectTab.allCases.map(\.name).joined(separator: "|")), --find <country>
+      --sessions \(DemoWorld.History.allCases.map(\.rawValue).joined(separator: "|"))
       --no-hooks, --old-programs, --failed-recordings, --no-services
       --zoom 1|1.4
       --work, --hover, --burst <effect>, --reach c|n|e, --hovering
@@ -167,6 +168,7 @@ struct LaunchOptions: Equatable {
             guard Settings.zooms.contains(zoom) else { throw Problem(message: "--zoom is 1 or 1.4") }
             settings.zoom = zoom
         case "--no-hooks": scene.hasHooks = false
+        case "--sessions": scene.history = try reader.choice(name)
         case "--old-programs": scene.hasOldPrograms = true
         case "--failed-recordings": scene.hasFailedRecordings = true
         case "--no-services": hasNoServices = true

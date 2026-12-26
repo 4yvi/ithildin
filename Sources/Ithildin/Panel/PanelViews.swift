@@ -70,8 +70,7 @@ struct CardView: View {
                 .frame(height: 3).padding(.top, 16)
                 .accessibilityElement().accessibilityLabel("\(left)")
             }
-            // Work goes on in the list of sessions below, no need to say it twice.
-            let rest = state.items.dropFirst().filter { isCard || $0.id != .work }
+            let rest = state.items.dropFirst()
             if !rest.isEmpty {
                 Rule()
                 ForEach(rest) { OtherRow(item: $0, hasButtons: !isCard, texts: state.texts) }
@@ -173,9 +172,9 @@ struct FullPanelView: View {
             DayView(day: day, lang: state.lang)
         }
         Rule()
-        if state.hasClaude { SessionsList(state: state) }
+        if state.hasSessions { SessionsList(state: state) }
         if let recorder = state.recorder {
-            if state.hasClaude { Rule() }
+            if state.hasSessions { Rule() }
             RecorderHeader(recorder: recorder)
             RecordingsList(recordings: state.recordings)
         }
@@ -209,21 +208,23 @@ struct DayHeader: View {
     }
 }
 
+/// The sessions of Claude Code: what they do, or when they were last at work.
 struct SessionsList: View {
     var state: PanelState
+    @Environment(PanelActions.self) private var actions
 
     var body: some View {
         if !state.isClaudeConnected {
             row(mode: "still", Line(Phrase.claudeNotConnected(state.lang)).foregroundStyle(Ink.dim)) { EmptyView() }
-        } else if state.sessions.isEmpty {
-            row(mode: "still", name("Claude Code", Phrase.sessionIdle(state.lang))) { EmptyView() }
         }
         ForEach(state.sessions.prefix(ContentBuilder.sessionLimit)) { session in
-            let spec = session.state.spec
-            row(mode: spec.artMode, name(session.name, label(session.state))) {
-                if session.state != .idle {
-                    if let progress = session.progress { Blocks(progress: progress, count: 7, color: Color(Palette.claude)) }
-                    if let mark = session.content.mark { PixelView(content: .mark(mark), size: 15, color: Palette.claude) }
+            row(mode: session.state.spec.artMode, name(session.name, session.detail)) {
+                if let progress = session.progress { Blocks(progress: progress, count: 7, color: Color(Palette.claude)) }
+                if let mark = session.mark { PixelView(content: .mark(mark), size: 15, color: Palette.claude) }
+                if let button = session.button {
+                    Button(button.title) { actions.perform(button.action) }
+                        .buttonStyle(PanelButtonStyle(isSmall: true))
+                        .accessibilityLabel(button.title + ", " + session.name)
                 }
             }
         }
@@ -232,14 +233,10 @@ struct SessionsList: View {
         }
     }
 
-    private func label(_ id: StateID) -> String {
-        id == .idle ? Phrase.sessionIdle(state.lang) : id.name(state.lang).lowercased()
-    }
-
     private func name(_ name: String, _ detail: String) -> some View {
-        HStack(spacing: 0) {
-            Line(name + " ")
-            Line(detail).foregroundStyle(Ink.dim).layoutPriority(1)
+        HStack(spacing: 5) {
+            Line(name)
+            Line(detail).fixedSize().foregroundStyle(Ink.dim)
         }
     }
 
@@ -250,7 +247,7 @@ struct SessionsList: View {
             Spacer(minLength: 0)
             trailing()
         }
-        .frame(height: 32)
+        .frame(height: 34)
     }
 }
 

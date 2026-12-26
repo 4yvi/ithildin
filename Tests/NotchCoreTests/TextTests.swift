@@ -83,6 +83,10 @@ import Testing
     #expect(try ru.recorded(day(23, 12), minutes: 8, now: now, calendar: calendar) == "23 декабря 12:00, 8 мин")
     #expect(try [25, 24, 23].map { try en.recordedAt(day($0, 10), now: now, calendar: calendar) } == ["Today, 10:00", "Yesterday, 10:00", "Dec 23, 10:00"])
     #expect(try [25, 24, 23].map { try ru.recordedAt(day($0, 10), now: now, calendar: calendar) } == ["Сегодня, 10:00", "Вчера, 10:00", "23 дек, 10:00"])
+    func worked(_ minutes: Double, _ texts: Formatters) -> String { texts.workedAt(now.addingTimeInterval(-60 * minutes), now: now, calendar: calendar) }
+    #expect([-3, 0.9, 5, 59.9].map { worked($0, en) } == ["just now", "just now", "5 min ago", "59 min ago"])
+    #expect(worked(5, ru) == "5 мин назад" && worked(60, ru).hasPrefix("сегодня, ") && worked(24 * 60, en).hasPrefix("yesterday, "))
+    #expect(worked(3 * 24 * 60, en).hasPrefix("Dec 22, "))
 }
 
 @Test func aLargePassReadsWell() {

@@ -9,6 +9,13 @@ import SyncCore
 /// A made-up day that answers for all the services. Every button works, nothing outside of the app is touched.
 @MainActor
 final class DemoWorld {
+    /// Sessions of Claude Code that have finished before.
+    enum History: String, CaseIterable {
+        case none, some
+        /// More than the panel has room for, one of them with a long name.
+        case many
+    }
+
     struct Scene: Equatable {
         var states: [StateID] = [.idle]
         /// The minute of the day it begins at.
@@ -21,6 +28,7 @@ final class DemoWorld {
         /// The programs this one is to replace are still there.
         var hasOldPrograms = false
         var hasHooks = true
+        var history = History.some
         /// The recordings of the days before have long names and have failed.
         var hasFailedRecordings = false
         /// Pictures stand still.
@@ -90,7 +98,10 @@ final class DemoWorld {
     /// Friday, 25 December 2026.
     private var midnight: Date { Date(timeIntervalSince1970: 1_798_156_800) }
 
-    var now: Date { midnight.addingTimeInterval(Double(scene.minute * 60) + (scene.isFrozen ? 0 : Date().timeIntervalSince(begun))) }
+    /// The moment the scene begins at.
+    private var opening: Date { midnight.addingTimeInterval(Double(scene.minute * 60)) }
+
+    var now: Date { opening.addingTimeInterval(scene.isFrozen ? 0 : Date().timeIntervalSince(begun)) }
 
     private var minute: Int { DayTime(now, calendar: calendar).minute }
 
@@ -199,13 +210,32 @@ extension DemoWorld: ClaudeProviding {
     var sessions: [ClaudeSession] {
         let states = Ordering.visible(active, Settings()).filter { $0.spec.part == .claude }
         let known: [StateID: SessionStatus] = [.work: .working, .ask: .waiting, .done: .done, .err: .failed]
-        return (states.isEmpty ? [.idle] : states).enumerated().map { index, state in
+        return states.enumerated().map { index, state in
             let request = ClaudeSession.Request(id: "0", question: ShownText("npm run build"), rules: [.init("Bash(npm run build)", .localSettings)])
             let error = isRussian ? "сервер не отвечает" : "the server does not answer"
             return ClaudeSession(
-                id: "\(index)", project: index == 0 ? "moon-base" : "star-map", host: "example.narsil", status: known[state] ?? .idle,
+                id: "\(index)", project: index == 0 ? "moon-base" : "star-map",
+                name: index == 0 ? isRussian ? "Сайт лунной базы" : "Moon base website" : isRussian ? "Карта звёзд" : "Star map",
+                host: "example.terminal", status: known[state] ?? .idle,
                 steps: ClaudeSession.Steps(done: state == .done ? 7 : 4, total: 7),
-                note: state == .err ? error : nil, request: state == .ask ? request : nil, updatedAt: midnight.addingTimeInterval(-Double(index))
+                note: state == .err ? error : nil, request: state == .ask ? request : nil, updatedAt: opening.addingTimeInterval(-Double(index)),
+                workedAt: opening
+            )
+        } + finished
+    }
+
+    private var finished: [ClaudeSession] {
+        let long = isRussian ? "Собрать отчёт за неделю из всех таблиц, писем и заметок и разложить по темам" : "Put the weekly report together from all the tables, letters and notes and sort it by topic"
+        let all: [(project: String, name: String, minutes: Double)] = [
+            ("moon-base", isRussian ? "Порядок в документации" : "Tidy up the docs", 5),
+            ("star-map", scene.history == .many ? long : isRussian ? "Отчёт за неделю" : "Weekly report", 18 * 60 + 13),
+            ("moon-base", isRussian ? "Тесты для карты" : "Tests for the map", 2 * 24 * 60)
+        ]
+        let count = [History.none: 0, .some: 2][scene.history] ?? all.count
+        return all.prefix(count).enumerated().map { index, item in
+            let moment = opening.addingTimeInterval(-60 * item.minutes)
+            return ClaudeSession(
+                id: "finished \(index)", project: item.project, name: item.name, host: "example.terminal", status: .idle, updatedAt: moment, workedAt: moment
             )
         }
     }
@@ -214,6 +244,7 @@ extension DemoWorld: ClaudeProviding {
     func answer(_ decision: PermissionDecision, request: String) { step(from: .ask, to: .work) }
 
     func openHost(session: String) {
+        if session.hasPrefix("finished") { return }
         if let state = first(of: .err, .done, .ask) { step(from: state, to: nil) }
     }
 }

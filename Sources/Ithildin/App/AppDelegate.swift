@@ -104,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         live.claude.canShow = { [weak model, weak controller] in
             controller?.isSeen == true && model?.settings.enabledParts.contains(.claude) == true
         }
+        live.claude.isWanted = { [weak model] in model?.settings.enabledParts.contains(.claude) == true }
         live.recorder.adopt = { [weak model] in model?.settings = $0 }
         let onSettings = model.onSettings
         model.onSettings = { [weak live] in
@@ -113,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         controller.onPresentation = { [weak live] presentation in
             live?.states.presentationChanged(presentation)
+            live?.claude.presentationChanged(presentation.mode)
             // The notch is being drawn right now, so its states change a moment later.
             DispatchQueue.main.async { live?.claude.visibilityChanged() }
         }

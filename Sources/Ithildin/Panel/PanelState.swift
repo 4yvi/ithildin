@@ -4,6 +4,7 @@ import CountryCore
 import Foundation
 import IthildinKit
 import NotchCore
+import PixelCore
 import RecorderCore
 import SyncCore
 
@@ -24,8 +25,12 @@ struct PanelState: Equatable {
         var id: String
         var name: String
         var state: StateID
+        /// "working", or when it was last at work.
+        var detail: String
         var progress: Double?
-        var content: StateContent
+        var mark: Mark?
+        /// Nil when nobody knows where it runs.
+        var button: StateButton?
     }
 
     struct Recording: Equatable, Identifiable {
@@ -70,9 +75,12 @@ struct PanelState: Equatable {
     var items: [Item] = []
     var cardSecondsLeft = 0
     var day: Day?
+    /// Those that work, wait or have done something, the most urgent ones first.
     var sessions: [Session] = []
     var isClaudeConnected = true
     var hasClaude = true
+    /// Whether anything about Claude Code stands under the day.
+    var hasSessions: Bool { hasClaude && (!isClaudeConnected || !sessions.isEmpty) }
     /// The way to record something that has not been noticed as a call. Nil during a call and a recording: they have their own.
     struct Recorder: Equatable {
         var title: String
@@ -107,18 +115,49 @@ extension ContentBuilder {
         state.day = day(offset: dayOffset, selected: selected)
         state.hasClaude = settings.enabledParts.contains(.claude)
         // Hooks may also stand in the settings of a single project.
-        state.isClaudeConnected = services.claude.hookStatus != .notInstalled || !services.claude.sessions.isEmpty
-        state.sessions = sessions.map { session in
-            let id = Self.state(of: session.status)
-            return PanelState.Session(
-                id: session.id, name: session.project, state: id,
-                progress: id == .idle ? nil : session.steps.map { Double($0.done) / Double(max(1, $0.total)) }, content: content(of: id)
-            )
-        }
+        state.isClaudeConnected = services.claude.hookStatus != .notInstalled || services.claude.sessions.contains { !$0.isSilent }
+        state.sessions = state.isClaudeConnected ? listed.map(row) : []
+        state.items.removeAll { isListed($0.id, main: visible.first, in: state.sessions) }
         (state.recorder, state.recordings) = (recorder, latest)
         state.country = settings.enabledParts.contains(.flag) && services.country.isReady ? country : nil
         state.sync = settings.enabledParts.contains(.mirror) && services.sync.isReady ? sync : nil
         return state
+    }
+
+    // MARK: - Sessions
+
+    /// Asking, stopped, working, then those that have finished, the latest first. Not those still waiting for a first task.
+    private var listed: [ClaudeSession] {
+        let order: [StateID: Int] = [.ask: 0, .err: 1, .work: 2]
+        func place(_ session: ClaudeSession) -> Int { order[Self.state(of: session.status)] ?? 3 }
+        return sessions.filter { !$0.isBackground && ($0.status != .idle || $0.workedAt != nil) }.enumerated().sorted { a, b in
+            let first = place(a.element), second = place(b.element)
+            if first != second { return first < second }
+            let left = a.element.workedAt ?? .distantPast, right = b.element.workedAt ?? .distantPast
+            // The others keep the order they have in the notch.
+            return first == 3 && left != right ? left > right : a.offset < b.offset
+        }.map(\.element)
+    }
+
+    private func row(_ session: ClaudeSession) -> PanelState.Session {
+        let id = Self.state(of: session.status), isOver = id == .done || id == .idle, states = services.states
+        return PanelState.Session(
+            id: session.id, name: name(of: session), state: id,
+            detail: isOver
+                ? texts.workedAt(session.workedAt ?? session.updatedAt, now: states.now, calendar: states.calendar)
+                : id.name(settings.language).lowercased(),
+            progress: isOver ? nil : session.steps.map { Double($0.done) / Double(max(1, $0.total)) }, mark: isOver ? nil : Self.marks[id],
+            button: open(session)
+        )
+    }
+
+    /// Whether the list below says it already. An error stays above too: only there is its reason.
+    private func isListed(_ id: StateID, main: StateID?, in rows: [PanelState.Session]) -> Bool {
+        switch id {
+        case .work: main != .work
+        case .done: settings.enabledParts.contains(.claude) && rows.prefix(Self.sessionLimit).contains { $0.state == .done }
+        default: false
+        }
     }
 
     private func day(offset: Int, selected: String?) -> PanelState.Day {

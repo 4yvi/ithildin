@@ -1,3 +1,5 @@
+import Foundation
+
 /// Somebody else's text made safe to decide upon: nothing in it is invisible, and what is left out is counted.
 public struct ShownText: Equatable, Sendable {
     public var text: String
@@ -36,6 +38,15 @@ public struct ShownText: Equatable, Sendable {
         }
         return isInvisible ? "\\u{" + String(scalar.value, radix: 16, uppercase: true) + "}" : String(scalar)
     }
+
+    /// The name of a session, in one line. Nil when there is nothing in it.
+    static func title(_ raw: String) -> String? {
+        let line = name(raw.trimmingCharacters(in: .whitespacesAndNewlines), longest: 80)
+        return line.isEmpty ? nil : line
+    }
+
+    /// The last part of a path.
+    static func folder(_ path: String) -> String { name(path.split(separator: "/").last.map(String.init) ?? "Claude Code") }
 
     /// One short line, for names. The middle gives way.
     static func name(_ raw: String, longest: Int = 40) -> String {
