@@ -34,6 +34,12 @@ public enum Mark: String, CaseIterable, Codable, Sendable {
         centres.map { PixelRect($0.0 - 2, $0.1 - 2, 4.05, 4.05, opacity: opacity) }
     }
 
+    /// One column of the equalizer by itself, 1…6 high, in the place it has among the others.
+    public static func column(_ index: Int, height: Int) -> PixelFrame {
+        PixelFrame(viewBox: viewBox, rects: (0..<height).map { PixelRect(Double(1 + index * 6), Double(26 - $0 * 5), 4, 4) })
+    }
+
+    /// The one of the mock-up, for a recording that is only drawn. A real one shows `VoicePicture.heights`.
     private static func equalizer(_ f: Int) -> [PixelRect] {
         (0..<5).flatMap { i -> [PixelRect] in
             let wave = 3 * sin(Double(f) * 0.9 + Double(i) * 1.9) + 2 * sin(Double(f) * 0.37 + Double(i))

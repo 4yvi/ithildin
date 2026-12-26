@@ -102,6 +102,10 @@ The microphone and the sound of the Mac are recorded into two files. One of them
 
 Old sound is looked for 20 seconds after the start, a minute after the setting has changed or the work has been taken over, and once a day. It goes only when an earlier look, at least 20 hours before, has found it too old as well (`DueLog`), so that a clock that jumps deletes nothing. Only `me.m4a` and `others.m4a` named by our own manifest in a folder named by a date can go, only with a transcript next to them, and never through a link.
 
+### Loudness
+
+The threads of the sound leave the loudness of each buffer (root of the mean square) in an atomic number, `Loudest`, without a lock and apart from the files. `VoiceBeat` takes it 12 times a second, only while the notch shows a recording, the screen is awake and motion is not reduced. `VoiceMeter` in `PixelCore` is pure: decibels with a floor for the noise of a room, up within 60 ms and down within 300, a microphone much quieter than the call counts as its echo from the loudspeakers. It gives a `VoicePicture`, one of 19 frames of the microphone and five columns of six heights, so there are only so many pictures to keep. A picture like the last one is not told about: silence draws nothing. The loudness is never logged or stored. In the demo they talk in turns; `--my-voice` and `--their-voice` hold a loudness, for pictures too.
+
 ### Reading
 
 `IslandModel.read` opens the one `ReaderWindow`, only after a click. `ReaderModel` asks `RecorderProviding` for facts and texts and knows no files. The recorder reads away from the main thread, only `summary.md` and `transcript.md` in a folder named by a date, and opens neither the folder nor the file through a link. It reads anew when the list of recordings says that there is another file, when the window comes to the front, and never on a clock.

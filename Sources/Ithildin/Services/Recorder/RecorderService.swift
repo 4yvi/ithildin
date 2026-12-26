@@ -1,6 +1,7 @@
 import AppKit
 import CalendarCore
 import NotchCore
+import PixelCore
 import RecorderCore
 
 /// Notices calls, records them when the owner says so and has them written down.
@@ -950,6 +951,8 @@ final class RecorderService: RecorderProviding {
         guard let lost = current?.lost, !lost.isEmpty else { return nil }
         return lost.count > 1 ? .nothingIsHeard : lost.contains(.microphone) ? .microphoneIsLost : .callIsLost
     }
+
+    func voices() -> Voices { recording?.sound.voices() ?? Voices() }
 
     var soundAccess: AccessState { world.access.permissions().state }
     var lacksOnlyCallAudio: Bool { world.access.permissions().lacksOnlyCallAudio }

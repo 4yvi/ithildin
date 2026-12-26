@@ -2,8 +2,10 @@ import Accelerate
 import AppKit
 import AVFoundation
 import CoreMedia
+import PixelCore
 import RecorderCore
 import ScreenCaptureKit
+import Synchronization
 
 /// What happens to a recording while it runs.
 enum SoundEvent: Equatable, Sendable {
@@ -27,6 +29,38 @@ protocol SoundRecording: AnyObject, Sendable {
     func stopNow()
     /// Seconds since anything but silence has come from the Mac.
     var silentFor: TimeInterval { get }
+    /// How loud both sides have been since the last question.
+    func voices() -> Voices
+}
+
+extension SoundRecording {
+    func voices() -> Voices { Voices() }
+}
+
+/// The loudest buffer since the last question. The thread of the sound only leaves a number here and waits for nobody.
+final class Loudest: Sendable {
+    /// Numbers above zero are in the same order as their bits. 0: nothing has come.
+    private let bits = Atomic<UInt32>(0)
+
+    func add(_ buffer: AVAudioPCMBuffer) {
+        // A format that cannot be looked into tells nothing about the voice.
+        guard let data = buffer.floatChannelData, buffer.frameLength > 0 else { return }
+        let isInterleaved = buffer.format.isInterleaved, channels = Int(buffer.format.channelCount)
+        for channel in 0..<(isInterleaved ? 1 : channels) {
+            var mean: Float = 0
+            vDSP_rmsqv(data[channel], 1, &mean, vDSP_Length(Int(buffer.frameLength) * (isInterleaved ? channels : 1)))
+            add(mean)
+        }
+    }
+
+    func add(_ value: Float) {
+        bits.max((value > 0 && value.isFinite ? value : .leastNonzeroMagnitude).bitPattern, ordering: .relaxed)
+    }
+
+    func take() -> Double? {
+        let taken = bits.exchange(0, ordering: .relaxed)
+        return taken == 0 ? nil : Double(Float(bitPattern: taken))
+    }
 }
 
 /// A moment written by the thread of the sound and read by others.
@@ -71,6 +105,7 @@ final class SoundRecorder: SoundRecording {
     }
 
     var silentFor: TimeInterval { system.silentFor }
+    func voices() -> Voices { Voices(me: microphone.loudest.take(), others: system.loudest.take()) }
 
     /// Closing a file blocks, and the threads of tasks are few.
     fileprivate static func aside(_ work: @escaping @Sendable () -> Void) async {
@@ -108,6 +143,7 @@ private final class MicrophoneTrack: @unchecked Sendable {
     private var isUnclear = false
     private var listensSince = 0.0
     private let lastSound = Moment()
+    let loudest = Loudest()
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
@@ -138,12 +174,13 @@ private final class MicrophoneTrack: @unchecked Sendable {
     private func listen() throws {
         silence()
         guard let writer else { return }
-        let engine = AVAudioEngine(), format = engine.inputNode.outputFormat(forBus: 0), began = began, lastSound = lastSound
+        let engine = AVAudioEngine(), format = engine.inputNode.outputFormat(forBus: 0), began = began, lastSound = lastSound, loudest = loudest
         // A Mac without a microphone. A tap on nothing would bring the app down.
         guard format.sampleRate > 0, format.channelCount > 0 else { throw Problem.none }
         engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
             let now = Self.now
             lastSound.value = now
+            loudest.add(buffer)
             writer.append(buffer, end: now - began)
         }
         self.engine = engine
@@ -236,6 +273,7 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     /// Below this it is only the noise of an empty line.
     private static let audible: Float = 0.002
     private let lastLoud = Moment()
+    fileprivate let loudest = Loudest()
     var silentFor: TimeInterval { max(0, Self.now - lastLoud.value) }
     private var observers: [(NotificationCenter, any NSObjectProtocol)] = []
 
@@ -386,6 +424,7 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, sample.isValid, self.stream === stream, let writer, let buffer = Self.buffer(sample) else { return }
         if Self.peak(buffer) > Self.audible { lastLoud.value = Self.now }
+        loudest.add(buffer)
         writer.append(buffer, end: ProcessInfo.processInfo.systemUptime - began)
     }
 

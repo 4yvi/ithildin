@@ -17,6 +17,7 @@ public enum Art: String, CaseIterable, Codable, Sendable {
     }
 
     /// `mode` is what the icon does: "work", "ask", "rec"… For a flag it is the country code, with "~" when it waves.
+    /// In the mode "voice" of the microphone the tick is no time but `VoicePicture.frame`.
     public func frame(mode: String, tick: Int) -> PixelFrame {
         let rects = switch self {
         case .crab: Self.crab(mode, tick)
@@ -37,7 +38,7 @@ public enum Art: String, CaseIterable, Codable, Sendable {
         if mode == "still" { return 1 }
         return switch self {
         case .crab: mode == "err" ? 4 : mode == "done" ? 156 : 52
-        case .mic: mode == "rec" ? 12 : 1
+        case .mic: mode == "rec" ? 12 : mode == "voice" ? VoicePicture.frames : 1
         case .moff: 1
         case .tel: 12
         case .doc: mode == "type" ? 16 : 1
@@ -81,10 +82,23 @@ public enum Art: String, CaseIterable, Codable, Sendable {
     private static let stand = ["#.......#", "#.......#", "#.......#", ".#.....#.", "..#####..", "....#....", "..#####.."]
 
     private static func mic(_ mode: String, _ f: Int) -> [PixelRect] {
+        if mode == "voice" { return voice(f) }
         guard mode == "rec" else { return cells(stand, y: 4) + cells(capsule) }
         let level = [2, 5, 7, 4, 6, 3][(f / 2) % 6]
         let loud = capsule.enumerated().map { $0 >= 7 - level ? $1 : "" }
         return cells(stand, y: 4) + cells(capsule, .fixed(RGBA(hex: 0x6b2a26))) + cells(loud)
+    }
+
+    /// Only the inside of the capsule moves. The top of the filling leans to one side and then to the other.
+    private static func voice(_ frame: Int) -> [PixelRect] {
+        let isSilent = frame == 0, (step, crest) = max(0, frame - 1).quotientAndRemainder(dividingBy: VoicePicture.crests)
+        let level = isSilent ? 1 : step + 2, top = capsule.count - level
+        let filled = capsule.enumerated().map { y, row in
+            if y < top { return "" }
+            if y > top || isSilent { return row }
+            return String(row.enumerated().map { (crest + 2..<crest + 5).contains($0) ? $1 : "." })
+        }
+        return cells(stand, y: 4) + cells(capsule, .fixed(RGBA(hex: 0x6b2a26))) + cells(filled)
     }
 
     private static let mutedMic: [PixelRect] = cells(stand, y: 4) + cells(capsule) + (0..<9).map {

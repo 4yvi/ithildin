@@ -2,6 +2,7 @@ import AppKit
 import IthildinKit
 import LightCore
 import NotchCore
+import PixelCore
 
 /// Holds the notch together: the states come in, the windows, the light and the pointer live here.
 @MainActor
@@ -27,6 +28,8 @@ final class NotchController {
     var onPresentation: (Presentation) -> Void = { _ in }
     /// Called every second while something counts time, before the notch is drawn again.
     var onSecond: () -> Void = {}
+    /// How loud the voices in the recording are. Asked only while it can be seen.
+    var voices: () -> Voices = { Voices() }
     /// A card has not been answered in time.
     var onTimeout: (StateID) -> Void = { _ in }
     var onSettings: () -> Void = {}
@@ -61,6 +64,7 @@ final class NotchController {
     private var shine = Shine()
     private var timers: [NotchTimer: Task<Void, Never>] = [:]
     private var clockwork: Timer?
+    let voiceBeat = VoiceBeat()
     private var settle: Task<Void, Never>?
     private var outsideClicks: Any?
     private var hint: Task<Void, Never>?
@@ -82,6 +86,8 @@ final class NotchController {
         reduceMotion = stillness ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         self.settings = settings
         self.tracker = tracker
+        voiceBeat.listen = { [weak self] in self?.voices() ?? Voices() }
+        voiceBeat.onPicture = { [weak self] in self?.show($0) }
         tracker.onChange = { [weak self] in self?.screenChanged() }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
@@ -223,6 +229,7 @@ final class NotchController {
     private func takeStageDown() {
         settle?.cancel()
         settle = nil
+        voiceBeat.isRunning = false
         watchOutsideClicks(false)
         guard let stage else { return }
         self.stage = nil
@@ -283,6 +290,7 @@ final class NotchController {
     private func refresh() {
         scheduleClockwork()
         guard let stage else { return }
+        voiceBeat.isRunning = visibleInBar.contains(.rec) && !tracker.isAsleep && !reduceMotion
         let presentation = presentation, visible = visible, metrics = stage.metrics, isOpen = presentation.mode != .shut
         stage.bar.show(isHidden ? .empty : Ordering.bar(visibleInBar, content: content))
         stage.bar.describe(visible.map(content), isOpen: isOpen, lang: settings.language)
@@ -292,6 +300,7 @@ final class NotchController {
             mode: presentation.mode, sideWidth: side, cameraWidth: metrics.cameraWidth, screenWidth: metrics.screenWidth
         )
         panel.update(presentation, visible: visible)
+        if isOpen { panel.show(voiceBeat.picture) }
         let size = SizeRules.island(
             mode: presentation.mode, magnification: presentation.isHovering ? light.hover.magnification : 1,
             sideWidth: side, cameraWidth: metrics.cameraWidth, barHeight: metrics.barHeight, screenWidth: metrics.screenWidth,
@@ -373,6 +382,11 @@ final class NotchController {
         if stage == nil || tracker.isAsleep { return nil }
         if presentation.mode != .shut || machine.wantsSeconds || !Set(visible).isDisjoint(with: [.rec, .stop, .last, .begun]) { return 1 }
         return Set(visible).isDisjoint(with: [.soon, .call]) ? nil : 60
+    }
+
+    private func show(_ voice: VoicePicture) {
+        stage?.bar.show(voice)
+        if presentation.mode != .shut { panel.show(voice) }
     }
 
     private func scheduleClockwork() {

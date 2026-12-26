@@ -1,6 +1,7 @@
 import AppKit
 import CalendarCore
 import NotchCore
+import PixelCore
 import SwiftUI
 
 /// What the views inside the panel can ask for.
@@ -32,6 +33,7 @@ final class PanelHost: IslandPanel {
     let strip = StripModel()
     private let scroll = PanelScroll()
     let list = RecordingsScroll()
+    private let voice = PanelVoice()
     private var state = PanelState()
     private(set) var dayOffset: Int
     private(set) var selected: String?
@@ -170,16 +172,27 @@ final class PanelHost: IslandPanel {
         return rest + fitted
     }
 
+    func show(_ voice: VoicePicture) {
+        if voice.frame != self.voice.frame { self.voice.frame = voice.frame }
+    }
+
     func edgeMoved(to height: Double) { list.edgeMoved(by: height - shownHeight) }
 
     private func render() {
         if state.mode == .shut || shownWidth == 0 { return }
         hosting.rootView = AnyView(
             ScrolledPanel(content: PanelRoot(state: state, width: shownWidth, listHeight: listHeight))
-                .environment(actions).environment(strip).environment(scroll).environment(list)
+                .environment(actions).environment(strip).environment(scroll).environment(list).environment(voice)
                 .environment(\.displayScale, hosting.pixelsPerPoint)
         )
     }
+}
+
+/// By itself, so that a word changes one icon and not the whole panel.
+@MainActor @Observable
+final class PanelVoice {
+    /// Of the microphone, see `VoicePicture.frame`.
+    var frame = VoicePicture.rest.frame
 }
 
 /// How far the panel is scrolled when it does not fit on the screen.

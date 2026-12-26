@@ -3,6 +3,7 @@ import ImageIO
 import IthildinKit
 import LightCore
 import NotchCore
+import PixelCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -33,12 +34,15 @@ enum SnapshotCommand {
         let bar = BarView(barHeight: metrics.barHeight, scale: metrics.pictureScale)
         bar.show(Ordering.bar(visible, content: builder.content), isPlaying: false)
         bar.freeze(tick: options.tick)
+        let voice = voice(scenery)
+        bar.show(voice)
 
         let hover = isOpen ? 0 : options.hovering ?? 0
         let width = SizeRules.openWidth(
             mode: mode, sideWidth: bar.sideWidth, cameraWidth: metrics.cameraWidth, screenWidth: metrics.screenWidth
         )
         panel.update(machine.presentation, visible: visible)
+        panel.show(voice)
         let highest = options.height.map { $0 / zoom } ?? (PixelSize.limit / metrics.pictureScale).rounded(.down) - 17, limit = max(0, highest - metrics.barHeight - 40)
         let panelHeight = isOpen ? panel.height(mode: mode, width: width, limit: limit) : 0
         let size = SizeRules.island(
@@ -86,6 +90,18 @@ enum SnapshotCommand {
         bar.arrange(viewWidth: size.width, barWidth: size.barWidth, scale: size.barScale)
         bar.render(in: context)
         try write(context, to: path)
+    }
+
+    /// Two seconds into the talk. Both speak when nothing else is said.
+    private static func voice(_ scene: DemoWorld.Scene) -> VoicePicture {
+        var scene = scene, meter = VoiceMeter()
+        if scene.myVoice == nil && scene.theirVoice == nil { (scene.myVoice, scene.theirVoice) = (0.8, 0.8) }
+        let world = DemoWorld(scene)
+        for beat in 0...24 {
+            let seconds = Double(beat) * VoiceBeat.interval
+            meter.hear(world.voices(at: seconds), nowMs: seconds * 1000)
+        }
+        return meter.picture
     }
 
     private static func paintSettings(_ options: LaunchOptions, path: String) throws {

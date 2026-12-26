@@ -3,6 +3,7 @@ import ClaudeCore
 import CountryCore
 import Foundation
 import NotchCore
+import PixelCore
 import RecorderCore
 import SyncCore
 
@@ -35,6 +36,8 @@ final class DemoWorld {
         var recordings = 13
         /// The sound of all recordings has been deleted.
         var hasNoSound = false
+        /// How loud somebody speaks all the time, 0…1. Without both of them they take turns.
+        var myVoice, theirVoice: Double?
         /// Pictures stand still.
         var isFrozen = false
 
@@ -346,6 +349,25 @@ extension DemoWorld: RecorderProviding {
                 stage: .ready, hasTranscript: true, hasSummary: true
             )
         }
+    }
+
+    func voices() -> Voices { voices(at: Date().timeIntervalSince(begun)) }
+
+    /// I speak, the others answer, and then everybody thinks for a while.
+    func voices(at seconds: Double) -> Voices {
+        let turn = seconds.truncatingRemainder(dividingBy: 12), takesTurns = scene.myVoice == nil && scene.theirVoice == nil
+        let me = takesTurns ? turn < 4.5 ? 0.75 : 0 : scene.myVoice ?? 0
+        let others = takesTurns ? (5..<10).contains(turn) ? 0.85 : 0 : scene.theirVoice ?? 0
+        return Voices(
+            me: LoudnessScale.microphone.amplitude(Self.spoken(me, at: seconds)),
+            others: LoudnessScale.call.amplitude(Self.spoken(others, at: seconds + 0.4))
+        )
+    }
+
+    /// Four or five syllables in a second, some of them stressed. Between them the voice goes down by a third of the scale.
+    private static func spoken(_ share: Double, at seconds: Double) -> Double {
+        let sound = abs(sin(seconds * 14)), stress = 0.5 + 0.5 * sin(seconds * 5.3)
+        return share <= 0 ? 0 : max(0, share - 0.35 * (1 - sound * (0.4 + 0.6 * stress)))
     }
 
     func start() { step(from: first(of: .offer, .call) ?? .idle, to: .rec) }
