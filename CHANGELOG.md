@@ -4,9 +4,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.1.1]
+
 ### Added
 
 - The last three recordings in the panel, with their summary and transcript.
+- **Start recording** in the panel, for a meeting that has not been noticed as a call.
 
 ### Changed
 

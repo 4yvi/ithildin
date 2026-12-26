@@ -343,7 +343,9 @@ final class RecorderService: RecorderProviding {
     private func callFellSilent() {
         (callSince, callMeeting, offeredAt) = (nil, nil, nil)
         if watch.lasted >= Self.shortestCall { handled?.isLong = true }
-        if handled?.isLong == true { handled?.quietSince = world.now() } else { handled = nil }
+        // One that still plays something is a call with the microphone switched off, however short it has been.
+        let isMuted = watch.app.map { lastSnapshot?.plays($0) == true } ?? false
+        if handled?.isLong == true || isMuted { handled?.quietSince = world.now() } else { handled = nil }
         if let recording, !recording.goesOn, asked == nil, settings.asksWhenCallEnds { asked = (world.now(), .silence) }
         // A browser stays when its call is over. Without this nobody would ever ask.
         checkLater()
@@ -352,6 +354,7 @@ final class RecorderService: RecorderProviding {
 
     /// The program neither listens nor plays. Unlike silence this ends the recording, unless the owner says no.
     private func callLetGo(_ app: String) {
+        if handled?.isLong == false { handled = nil }
         guard let recording, recording.app == app, !recording.isEndSettled, asked == nil || asked?.why == .silence else { return }
         let now = world.now()
         if let wentOnAt = recording.wentOnAt, now.timeIntervalSince(wentOnAt) < Self.sameEnd {
@@ -368,6 +371,8 @@ final class RecorderService: RecorderProviding {
     private func callIsBack(_ app: String) {
         guard let recording, recording.app == app else { return }
         self.recording?.endsSince = nil
+        // It was only taken for the end he had answered about.
+        if recording.wentOnAt != nil { self.recording?.isEndSettled = false }
         if asked?.why == .callIsOver {
             asked = recording.goesOn || !settings.asksWhenCallEnds ? nil : (world.now(), .silence)
         }
@@ -464,7 +469,9 @@ final class RecorderService: RecorderProviding {
     func keepRecording() {
         change {
             checkLater()
-            if let asked, asked.why != .silence { recording?.isEndSettled = true } else { recording?.wentOnAt = world.now() }
+            let isOver = asked.map { $0.why != .silence } ?? false
+            recording?.isEndSettled = isOver
+            recording?.wentOnAt = isOver ? nil : world.now()
             asked = nil
             recording?.goesOn = true
             recording?.endsSince = nil

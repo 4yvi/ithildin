@@ -73,6 +73,15 @@ struct PanelState: Equatable {
     var sessions: [Session] = []
     var isClaudeConnected = true
     var hasClaude = true
+    /// The way to record something that has not been noticed as a call. Nil during a call and a recording: they have their own.
+    struct Recorder: Equatable {
+        var title: String
+        /// Why nothing has come of it.
+        var problem: String?
+        var button: StateButton
+    }
+
+    var recorder: Recorder?
     /// The latest ones, the newest first.
     var recordings: [Recording] = []
     /// The bottom line. Nil for a part that is switched off.
@@ -106,7 +115,7 @@ extension ContentBuilder {
                 progress: id == .idle ? nil : session.steps.map { Double($0.done) / Double(max(1, $0.total)) }, content: content(of: id)
             )
         }
-        state.recordings = latest
+        (state.recorder, state.recordings) = (recorder, latest)
         state.country = settings.enabledParts.contains(.flag) && services.country.isReady ? country : nil
         state.sync = settings.enabledParts.contains(.mirror) && services.sync.isReady ? sync : nil
         return state
@@ -133,15 +142,29 @@ extension ContentBuilder {
         )
     }
 
+    /// Neither a call nor a recording is on.
+    private var isRecorderFree: Bool {
+        let recorder = services.recorder
+        guard settings.enabledParts.contains(.meet), recorder.isReady, recorder.recorderTakeover == nil, recorder.callName == nil else { return false }
+        return switch recorder.phase {
+        case .idle, .noPermission: true
+        case .standby, .inCall, .offering, .recording, .askingStop: false
+        }
+    }
+
+    var recorder: PanelState.Recorder? {
+        if !isRecorderFree { return nil }
+        let lang = settings.language
+        return PanelState.Recorder(
+            title: (latest.isEmpty ? Phrase.meetingRecorder : .recentMeetings)(lang), problem: services.recorder.recorderNote?(lang),
+            button: StateButton(Phrase.startRecording(lang), .record)
+        )
+    }
+
     /// Not during a call: whoever sees the screen then need not know what the others were about.
     var latest: [PanelState.Recording] {
-        let recorder = services.recorder
-        guard settings.enabledParts.contains(.meet), recorder.recorderTakeover == nil, recorder.callName == nil else { return [] }
-        switch recorder.phase {
-        case .idle, .noPermission: break
-        case .standby, .inCall, .offering, .recording, .askingStop: return []
-        }
-        return recorder.recent.sorted { ($0.startedAt, $0.id) > ($1.startedAt, $1.id) }.prefix(Self.recordingLimit).map(recording)
+        if !isRecorderFree { return [] }
+        return services.recorder.recent.sorted { ($0.startedAt, $0.id) > ($1.startedAt, $1.id) }.prefix(Self.recordingLimit).map(recording)
     }
 
     private func recording(_ row: RecordingRow) -> PanelState.Recording {

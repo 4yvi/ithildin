@@ -135,11 +135,21 @@ func calendarsScrollBothWays(style: CalendarStyle) {
     #expect(model.builder.latest.map(\.buttons.count) == [2, 2, 0])
     for state in [StateID.rec, .call, .offer, .stop] {
         world.set([state])
-        #expect(model.builder.latest.isEmpty)
+        #expect(model.builder.latest.isEmpty && model.builder.recorder == nil)
     }
     world.set([.idle])
     settings.enabledParts.remove(.meet)
     #expect(!model.builder.latest.isEmpty && ContentBuilder(services: world.services, settings: settings).latest.isEmpty)
+}
+
+/// A meeting nobody has noticed: one click in the panel records it.
+@MainActor
+@Test func aRecordingCanBeStartedInThePanel() throws {
+    var scene = DemoWorld.Scene()
+    (scene.states, scene.isFrozen) = ([.idle], true)
+    let (model, world) = model(scene)
+    model.perform(try #require(model.builder.recorder).button.action)
+    #expect(world.active.contains(.rec) && model.builder.recorder == nil)
 }
 
 @MainActor

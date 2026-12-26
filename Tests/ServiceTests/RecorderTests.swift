@@ -581,6 +581,32 @@ struct RecorderTests {
     }
 
     /// Nothing is learned from it about the call that follows. The same message does not ask twice.
+    @Test func aDeclinedCallIsNotOfferedAfterEveryMute() throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.call()
+        stage.model.perform(.notNow)
+        for _ in 0..<3 {
+            stage.sound(zoom, seconds: 5)
+            stage.call()
+            #expect(stage.states.active == [.call])
+        }
+    }
+
+    @Test func theEndIsAskedAboutAfterAShortPauseToo() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.call()
+        try await stage.record()
+        stage.sound(zoom, seconds: 5)
+        stage.recorder.keepRecording()
+        stage.sound(zoom, plays: false, seconds: 5)
+        stage.sound(zoom, seconds: 70)
+        #expect(stage.states.active == [.rec])
+        stage.sound(zoom, plays: false, seconds: 5)
+        #expect(stage.recorder.stopReason == .callIsOver && stage.states.active == [.stop])
+    }
+
     @Test func aDeclinedVoiceMessageDoesNotSilenceTheNextCall() throws {
         let stage = try Stage()
         defer { stage.end() }

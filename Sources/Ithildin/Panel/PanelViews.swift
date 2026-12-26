@@ -174,8 +174,9 @@ struct FullPanelView: View {
         }
         Rule()
         if state.hasClaude { SessionsList(state: state) }
-        if !state.recordings.isEmpty {
+        if let recorder = state.recorder {
             if state.hasClaude { Rule() }
+            RecorderHeader(recorder: recorder)
             RecordingsList(recordings: state.recordings)
         }
         FooterView(state: state)
@@ -250,6 +251,28 @@ struct SessionsList: View {
             trailing()
         }
         .frame(height: 32)
+    }
+}
+
+/// Records at once, for a call that has not been noticed.
+struct RecorderHeader: View {
+    var recorder: PanelState.Recorder
+    @Environment(PanelActions.self) private var actions
+
+    var body: some View {
+        HStack(spacing: 11) {
+            Line(recorder.title, size: 15, weight: .semibold, lineHeight: 21.75)
+            Spacer(minLength: 0)
+            Button { actions.perform(recorder.button.action) } label: {
+                HStack(spacing: 7) {
+                    Circle().fill(Ink.red).frame(width: 8, height: 8)
+                    Text(recorder.button.title)
+                }
+            }
+            .buttonStyle(PanelButtonStyle(isSmall: true))
+        }
+        .frame(height: 34)
+        if let problem = recorder.problem { Line(problem, limit: 2).foregroundStyle(Ink.red).padding(.bottom, 6) }
     }
 }
 
