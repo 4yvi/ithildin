@@ -111,9 +111,9 @@ public struct EffectSettings: Codable, Equatable, Sendable {
         }
     }
 
-    /// Every state gets what it has had from its part.
-    init(old box: KeyedDecodingContainer<OldKey>) {
-        for key in OldKey.allCases {
+    /// Every state gets what it has had from its part. Chance was stronger than the parts, so with it there was nothing.
+    init(old box: KeyedDecodingContainer<OldKey>, isRandom: Bool) {
+        for key in OldKey.allCases where !isRandom {
             guard let part = key.part, let burst = try? box.decode(BurstEffect.self, forKey: key) else { continue }
             for state in StateID.allCases where state.spec.part == part && state.spec.bursts > 0 { self[state].burst = .effect(burst) }
         }

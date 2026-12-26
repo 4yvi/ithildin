@@ -21,6 +21,14 @@ final class NotchPreview {
 
     private let model: IslandModel, panel: PanelHost, controller: NotchController
     private var world: DemoWorld?
+    /// Takes the light of a state away again. Nil when there is none.
+    private var lightEnd: Task<Void, Never>?
+    var lightSeconds = 6.0
+    /// Nothing made up may cover these.
+    private static let important: Set<StateID> = [.rec, .offer, .stop, .ask, .last, .begun]
+    private var isBusy: Bool {
+        !Self.important.isDisjoint(with: Ordering.visible(model.services.states.active, model.settings))
+    }
 
     init(model: IslandModel, panel: PanelHost, controller: NotchController) {
         self.model = model
@@ -29,15 +37,12 @@ final class NotchPreview {
     }
 
     func show(_ trial: Trial) {
+        lightEnd?.cancel()
+        lightEnd = nil
         switch trial {
         case .hint: controller.showHint()
-        case .flash(let effect, let colors): controller.flash(effect, colors: colors)
-        case .light(let state):
-            // It is on already and changes with the settings by itself.
-            if controller.main == state && controller.presentation.mode == .shut { return }
-            invite([state], isQuiet: true)
-            // Some open their card, and the light is seen best around the closed notch.
-            controller.send(.present(.shut))
+        case .flash(let effect, let colors): if isBusy { end() } else { controller.flash(effect, colors: colors) }
+        case .light(let state): light(state)
         case .calendar:
             invite([.soon], isQuiet: true)
             panel.look(at: "1")
@@ -49,7 +54,28 @@ final class NotchPreview {
         }
     }
 
+    /// The picture on the page is enough when there is something real to see, or when the state never gets to the notch.
+    private func light(_ state: StateID) {
+        if isBusy || !model.settings.shows(state) { return end() }
+        // What is on already changes with the settings by itself.
+        if controller.main != state || controller.presentation.mode != .shut {
+            invite([state], isQuiet: true)
+            // Some open their card, and the light is seen best around the closed notch.
+            controller.send(.present(.shut))
+        }
+        if model.guest == nil { return }
+        lightEnd = Task { [weak self, lightSeconds] in
+            try? await Task.sleep(for: .seconds(lightSeconds))
+            if !Task.isCancelled { self?.endLight() }
+        }
+    }
+
+    /// Nobody looks at the settings any more. The other trials have buttons of their own to be pressed.
+    func endLight() { if lightEnd != nil { end() } }
+
     func end() {
+        lightEnd?.cancel()
+        lightEnd = nil
         // Without a trial there may be a real flash, and it is not ours to end.
         if model.guest == nil && !controller.isTrying {
             world = nil

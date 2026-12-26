@@ -225,6 +225,9 @@ final class SettingsModel {
         preview?.end()
     }
 
+    /// The window is behind another one or hidden.
+    func windowLeft() { preview?.endLight() }
+
     func select(_ tab: EffectTab) {
         if tab == self.tab { return }
         self.tab = tab
@@ -283,7 +286,8 @@ final class SettingsModel {
     /// Nil: as it is meant to be.
     func setBurst(_ burst: OwnBurst?, of state: StateID) {
         change { $0.effects[state].burst = burst }
-        if let effect = settings.burst(of: state) { preview?.show(.flash(effect, colors(of: state))) } else { preview?.end() }
+        guard settings.shows(state), let effect = settings.burst(of: state) else { preview?.end(); return }
+        preview?.show(.flash(effect, colors(of: state)))
     }
 
     /// Nil: as it is meant to be.

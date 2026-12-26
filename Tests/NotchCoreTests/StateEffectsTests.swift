@@ -21,6 +21,9 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     #expect(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings)) == settings)
     #expect(try decode("{\(old), \"fx_states\": {}}").effects == EffectSettings())
     #expect(try decode(#"{"wk": "spark"}"#) == Settings())
+    // Chance was stronger than the parts.
+    let random = try decode("{\(old), \"rnd\": true}")
+    #expect(StateID.allCases.allSatisfy { random.effects[$0].burst == nil } && random.effects[.work].light == .work(.crabs))
 }
 
 @Test func unknownEffectsLeaveTheOthersAlone() throws {
