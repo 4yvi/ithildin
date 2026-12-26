@@ -4,6 +4,7 @@ import ClaudeCore
 import Foundation
 import ImageIO
 import IthildinKit
+import PixelCore
 import Testing
 import UniformTypeIdentifiers
 @testable import Ithildin
@@ -552,4 +553,48 @@ private struct Desk {
     controller.set([.last], mode: .shut)
     pass(1400)
     #expect(!controller.isFlashing && !clock.isRunning)
+}
+
+/// The voices are asked only while a recording is seen, and nobody is told about silence.
+@MainActor
+@Test(arguments: [false, true]) func voicesAreAskedOnlyWhileTheyAreSeen(isStill: Bool) {
+    let model = IslandModel(services: DemoWorld(DemoWorld.Scene()).services), panel = PanelHost(model: model)
+    let controller = makeController(model, panel: panel, stillness: isStill), beat = controller.voiceBeat
+    var voices = Voices(me: 0, others: 0), pictures = 0
+    controller.voices = { voices }
+    #expect(!beat.isRunning)
+    controller.show([.rec])
+    #expect(beat.isRunning == !isStill && beat.picture == .rest)
+    if !isStill {
+        let show = beat.onPicture
+        beat.onPicture = {
+            pictures += 1
+            show($0)
+        }
+        let start = FrameClock.nowMs
+        for index in 0..<24 { beat.beat(nowMs: start + Double(index) * 80) }
+        #expect(pictures == 0)
+        voices = Voices(me: 0.1, others: 0)
+        beat.beat(nowMs: start + 2000)
+        #expect(pictures == 1 && beat.picture.level > 3)
+    }
+    // With reduced motion there is the usual picture, not the one of silence.
+    controller.send(.barClicked)
+    #expect(panel.voice.frame == (isStill ? nil : beat.picture.frame))
+    controller.send(.escape)
+    let bar = BarView(barHeight: 32, scale: 2, reduceMotion: isStill)
+    bar.show(Ordering.bar([.rec], content: model.builder.content))
+    #expect(bar.followsVoices == !isStill)
+    controller.show([.idle])
+    #expect(!beat.isRunning && beat.picture == .rest)
+}
+
+/// What the thread of the sound leaves is the loudest since the last question.
+@Test func theLoudestIsTakenOnce() {
+    let loudest = Loudest()
+    #expect(loudest.take() == nil)
+    for value: Float in [0.25, 0.5, 0.125, .nan, 0] { loudest.add(value) }
+    #expect(loudest.take() == 0.5 && loudest.take() == nil)
+    loudest.add(0)
+    #expect(loudest.take().map { $0 < 0.001 } == true)
 }

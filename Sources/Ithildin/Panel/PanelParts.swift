@@ -156,11 +156,17 @@ struct Rule: View {
 struct StateIcon: View {
     var item: PanelState.Item
     var size: Double
+    @Environment(PanelVoice.self) private var voice
 
     var body: some View {
         let spec = item.id.spec
-        PixelView(content: .art(spec.art, mode: item.content.artMode ?? spec.artMode), size: size, color: spec.iconColor ?? spec.color)
+        PixelView(content: content(spec), size: size, color: spec.iconColor ?? spec.color, isStill: item.id == .rec)
             .accessibilityHidden(true)
+    }
+
+    private func content(_ spec: StateSpec) -> PixelView.Content {
+        if item.id == .rec, let frame = voice.frame { return .voice(frame) }
+        return .art(spec.art, mode: item.content.artMode ?? spec.artMode)
     }
 }
 

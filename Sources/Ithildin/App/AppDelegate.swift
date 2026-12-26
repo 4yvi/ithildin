@@ -1,6 +1,7 @@
 import AppKit
 import IthildinKit
 import NotchCore
+import PixelCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -146,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onLeave = { [weak controller] in controller?.send(.dismiss) }
         model.onContent = { [weak controller] in controller?.contentChanged() }
         controller.content = { [weak model] in model?.builder.content(of: $0) ?? StateContent() }
+        controller.voices = { [weak model] in model?.shown.recorder.voices() ?? Voices() }
         controller.onSecond = { [weak model] in model?.secondPassed() }
         controller.onPress = { [weak model] in if let ago = $0 { model?.pressBegan(ago: ago) } else { model?.pressEnded() } }
         controller.onTimeout = { [weak model] in model?.timedOut($0) }

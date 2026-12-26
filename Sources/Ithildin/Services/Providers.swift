@@ -3,6 +3,7 @@ import ClaudeCore
 import CountryCore
 import Foundation
 import NotchCore
+import PixelCore
 import RecorderCore
 import SyncCore
 
@@ -161,6 +162,8 @@ protocol RecorderProviding: Provider {
     var cutOffNote: Phrase? { get }
     func dismissCutOff()
     var stopReason: StopReason { get }
+    /// How loud both sides of the recording are. Only for the pictures: it is neither kept nor written down.
+    func voices() -> Voices
     /// Nobody has answered whether to stop.
     func leaveStopUnanswered()
     /// Shows the recordings in the Finder.
@@ -173,6 +176,7 @@ extension RecorderProviding {
     var recordingTrouble: Phrase? { nil }
     var cutOffNote: Phrase? { nil }
     func dismissCutOff() {}
+    func voices() -> Voices { Voices() }
     var stopReason: StopReason { .silence }
     var takeoverPlan: RecorderTakeoverPlan? { nil }
     func planTakeover() {}

@@ -10,6 +10,8 @@ enum PixelImages {
         var art: Art?
         var mode = ""
         var mark: Mark?
+        /// Only this column of the equalizer. Its pictures are heights and not ticks.
+        var column: Int?
         var size: Double
         var color: RGBA
         var scale: Double
@@ -29,9 +31,9 @@ enum PixelImages {
     static func strip(_ key: Key) -> Strip {
         if let strip = strips[key] { return strip }
         var made: [PixelFrame: CGImage] = [:]
-        let count = key.mark?.period ?? key.art?.period(mode: key.mode) ?? 1
+        let count = key.column != nil ? VoicePicture.heights : key.mark?.period ?? key.art?.period(mode: key.mode) ?? 1
         let images = (0..<count).compactMap { tick -> CGImage? in
-            guard let frame = key.mark?.frame(tick: tick) ?? key.art?.frame(mode: key.mode, tick: count == 1 ? 1 : tick)
+            guard let frame = key.column.map({ Mark.column($0, height: tick + 1) }) ?? key.mark?.frame(tick: tick) ?? key.art?.frame(mode: key.mode, tick: count == 1 ? 1 : tick)
             else { return nil }
             if let image = made[frame] { return image }
             made[frame] = image(frame, size: key.size, color: key.color, scale: key.scale)
@@ -134,6 +136,8 @@ struct PixelView: NSViewRepresentable {
     enum Content: Equatable {
         case art(Art, mode: String)
         case mark(Mark)
+        /// The microphone of a recording, on this frame until another one comes.
+        case voice(Int)
     }
 
     var content: Content
@@ -157,6 +161,7 @@ struct PixelView: NSViewRepresentable {
     struct Shown: Equatable {
         var key: PixelImages.Key
         var isStill: Bool
+        var frame: Int?
     }
 
     func makeNSView(context: Context) -> View {
@@ -168,22 +173,30 @@ struct PixelView: NSViewRepresentable {
 
     func updateNSView(_ view: View, context: Context) {
         var key = PixelImages.Key(size: size, color: color, scale: context.environment.displayScale)
+        var frame: Int?
         switch content {
         case .art(let art, let mode):
             key.art = art
             key.mode = mode
         case .mark(let mark):
             key.mark = mark
+        case .voice(let number):
+            (key.art, key.mode) = (.mic, "voice")
+            frame = number
         }
-        let shown = Shown(key: key, isStill: isStill || reduceMotion)
+        let shown = Shown(key: key, isStill: isStill || reduceMotion || frame != nil, frame: frame)
         if shown == view.shown { return }
+        if let frame, let icon = view.icon, view.shown?.key == key {
+            view.shown = shown
+            return icon.show(tick: frame)
+        }
         view.shown = shown
         view.icon?.removeFromSuperlayer()
         let icon = PixelLayer(key)
         icon.place(x: 0, middleY: size / 2)
         view.layer?.addSublayer(icon)
         view.icon = icon
-        if !shown.isStill { icon.play() }
+        if let frame { icon.show(tick: frame) } else if !shown.isStill { icon.play() }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: View, context: Context) -> CGSize? {

@@ -26,8 +26,11 @@ public struct AudioSnapshot: Equatable, Sendable {
     public var processes: [AudioProcess]
     /// Bundle identifiers of the running programs.
     public var runningApps: Set<String>
+    /// What the Mac plays is surely not heard in the room.
+    public var isOnHeadphones: Bool
 
-    public init(processes: [AudioProcess] = [], runningApps: Set<String> = []) {
+    public init(processes: [AudioProcess] = [], runningApps: Set<String> = [], isOnHeadphones: Bool = false) {
+        self.isOnHeadphones = isOnHeadphones
         self.processes = processes
         self.runningApps = runningApps
     }

@@ -1,6 +1,7 @@
 import AppKit
 import IthildinKit
 import NotchCore
+import PixelCore
 
 /// The strip at the height of the menu bar: icons on the left of the camera, their values on the right.
 @MainActor
@@ -11,6 +12,10 @@ final class BarView: NSView {
     private let scale, barHeight: Double
     private let reduceMotion: Bool
     private var icons: [PixelLayer] = []
+    /// The icon of a recording and the columns of its equalizer move with the voices, not with the time. With reduced
+    /// motion they are drawn once like the others: standing at silence they would say that nothing is heard.
+    private var microphones: [PixelLayer] = [], columns: [PixelLayer] = []
+    private var voice = VoicePicture.rest
     private var texts: [CATextLayer] = []
     private var isPlaying = false
     /// Whether the light is being painted on every tick at the moment.
@@ -84,7 +89,7 @@ final class BarView: NSView {
         CATransaction.setDisableActions(true)
         left.sublayers = nil
         right.sublayers = nil
-        icons = []
+        (icons, microphones, columns) = ([], [], [])
         texts = []
 
         var x = Self.padding
@@ -92,7 +97,13 @@ final class BarView: NSView {
             x += addText("+\(layout.overflow)", size: 12, weight: .medium, color: Palette.dim, to: left, x: x) + Self.gap
         }
         for icon in layout.icons {
-            addIcon(PixelImages.Key(art: icon.art, mode: icon.mode, size: icon.size, color: icon.color, scale: iconScale), to: left, x: x)
+            var key = PixelImages.Key(art: icon.art, mode: icon.mode, size: icon.size, color: icon.color, scale: iconScale)
+            if icon.state == .rec && !reduceMotion {
+                key.mode = "voice"
+                microphones.append(addLayer(key, to: left, x: x))
+            } else {
+                icons.append(addLayer(key, to: left, x: x))
+            }
             x += icon.size + Self.gap
         }
         leftWidth = layout.icons.isEmpty ? 0 : (x - Self.gap + Self.padding).rounded()
@@ -104,15 +115,30 @@ final class BarView: NSView {
                 if value.mark != nil { x += Self.innerGap }
             }
             if let mark = value.mark {
-                addIcon(PixelImages.Key(mark: mark, size: Self.markSize, color: value.color, scale: iconScale), to: right, x: x)
+                addMark(PixelImages.Key(mark: mark, size: Self.markSize, color: value.color, scale: iconScale), x: x)
                 x += Self.markSize
             }
             x += Self.gap
         }
         rightWidth = layout.values.isEmpty ? 0 : (x - Self.gap + Self.padding).rounded()
+        drawVoice()
         CATransaction.commit()
         self.isPlaying = isPlaying && !reduceMotion
         if self.isPlaying { icons.forEach { $0.play(inStep: isInStep) } }
+    }
+
+    func show(_ voice: VoicePicture) {
+        if voice == self.voice { return }
+        self.voice = voice
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        drawVoice()
+        CATransaction.commit()
+    }
+
+    private func drawVoice() {
+        microphones.forEach { $0.show(tick: voice.frame) }
+        for (column, height) in zip(columns, voice.heights) { column.show(tick: height - 1) }
     }
 
     /// A clock that ticks: only the digits are new and they are all of one width, so the icons go on as they were.
@@ -150,6 +176,9 @@ final class BarView: NSView {
         CATransaction.commit()
     }
 
+    /// Whether the icons of a recording follow the voices.
+    var followsVoices: Bool { !microphones.isEmpty }
+
     /// For pictures: every icon on the same frame.
     func freeze(tick: Int) { icons.forEach { $0.show(tick: tick) } }
 
@@ -159,11 +188,20 @@ final class BarView: NSView {
     /// Drawn on whole pixels of the screen. The growing notch enlarges them a little.
     private var iconScale: Double { scale }
 
-    private func addIcon(_ key: PixelImages.Key, to group: CALayer, x: Double) {
+    private func addMark(_ key: PixelImages.Key, x: Double) {
+        guard key.mark == .eq && !reduceMotion else { return icons.append(addLayer(key, to: right, x: x)) }
+        columns = (0..<VoicePicture.columns).map { index in
+            var key = key
+            key.column = index
+            return addLayer(key, to: right, x: x)
+        }
+    }
+
+    private func addLayer(_ key: PixelImages.Key, to group: CALayer, x: Double) -> PixelLayer {
         let icon = PixelLayer(key)
         icon.place(x: x, middleY: barHeight / 2)
         group.addSublayer(icon)
-        icons.append(icon)
+        return icon
     }
 
     private func addText(

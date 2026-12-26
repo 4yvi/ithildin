@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Changed
+
+- While a recording runs, the capsule of the microphone fills up as loud as you speak, and the columns on the right run with the voices of the others. In silence both stand still, and with **Reduce motion** always. The loudness is taken from the sound that is being recorded and is not kept.
+
 ## [0.1.3]
 
 ### Added

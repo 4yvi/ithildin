@@ -76,6 +76,7 @@ struct LaunchOptions: Equatable {
       --sessions \(DemoWorld.History.allCases.map(\.rawValue).joined(separator: "|"))
       --reader summary|transcript, --recording <id>, --no-sound
       --recordings <n>      how many there are, 13 without it
+      --my-voice <0…1>, --their-voice <0…1>  how loud they speak in a recording
       --no-hooks, --old-programs, --failed-recordings, --no-services
       --zoom 1|1.4
       --work <effect>       the light of everything that lasts, "blink" too
@@ -198,6 +199,8 @@ struct LaunchOptions: Equatable {
         switch name {
         case "--reader": reader = try arguments.choice(name)
         case "--recording": recording = try arguments.value(name)
+        case "--my-voice": scene.myVoice = try arguments.number(name, orZero: true, upTo: 1)
+        case "--their-voice": scene.theirVoice = try arguments.number(name, orZero: true, upTo: 1)
         case "--no-sound": scene.hasNoSound = true
         case "--recordings": scene.recordings = Int(try arguments.number(name, orZero: true, upTo: 1000))
         case "--recordings-shown": recordingsShown = max(ContentBuilder.recordingLimit, Int(try arguments.number(name, upTo: 1000)))
