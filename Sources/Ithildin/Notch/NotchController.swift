@@ -62,6 +62,8 @@ final class NotchController {
     private var hover = HoverFade(), outline = HoverFade(), seen = HoverFade(), presence = HoverFade()
     /// The light of the last state. It stays as it was while it goes.
     private var shine = Shine()
+    /// What was painted last, for the tests.
+    private(set) var scene: LightScene?
     private var timers: [NotchTimer: Task<Void, Never>] = [:]
     private var clockwork: Timer?
     let voiceBeat = VoiceBeat()
@@ -461,11 +463,13 @@ final class NotchController {
     }
 
     /// The light of the state, or of the one that is on its way out, over that of the notch at rest.
-    private func light(_ scene: inout LightScene, _ settings: inout LightSettings) {
+    private func light(_ scene: inout LightScene, _ settings: inout LightSettings, isIdle: Bool) {
         var rest = StateID.idle.spec.color
         if scene.isHovering { rest = rest.mixed(with: Palette.white, scene.hover / max(scene.hover, scene.outline)) }
-        if scene.presence <= 0 { return scene.colors = [rest] }
+        if isIdle && scene.presence <= 0 { return scene.colors = [rest] }
         shine.light(&scene, &settings)
+        // A flash lights the whole outline up at once, and it has the colour of the state from the first frame on.
+        if !isIdle && isFlashing { return }
         // Where there was no outline there is no colour to begin with.
         let part = scene.presence + (1 - scene.presence) * (1 - scene.outline)
         if part < 1 { scene.colors = scene.colors.map { rest.mixed(with: $0, part) } }
@@ -488,7 +492,8 @@ final class NotchController {
         if main != .idle { shine = settings.shine(of: main, content: content) }
         let isFading = fade(&scene, isIdle: main == .idle, nowMs: nowMs)
         scene.pointer = pointer
-        self.light(&scene, &light)
+        self.light(&scene, &light, isIdle: main == .idle)
+        self.scene = scene
 
         if tracker.isAsleep {
             stage.lightWindow.light.film.stop()

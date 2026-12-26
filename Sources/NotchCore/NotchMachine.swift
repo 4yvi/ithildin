@@ -1,3 +1,8 @@
+extension Settings {
+    /// Whether this state gets to the notch as itself: its part is on, and nothing else takes its place.
+    public func shows(_ state: StateID) -> Bool { Ordering.visible(NotchMachine.accepted([state], self), self) == [state] }
+}
+
 /// How the notch stands right now.
 public struct Presentation: Equatable, Sendable {
     public var mode = NotchMode.shut

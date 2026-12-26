@@ -118,6 +118,15 @@ private func frame(
     #expect(frame(scene(.run) { $0.presence = 0.5 }).isLevelChanging && !frame(scene(.run)).isLevelChanging)
 }
 
+/// The flash that brings a state lights the outline up before the state has come: with the movement of the state.
+@Test func theFirstFrameMovesLikeTheState() {
+    var queue = BurstQueue()
+    queue.fire(count: 1, effect: .check, colors: [Palette.red], nowMs: 9_900)
+    let first = frame(scene(.run) { ($0.presence, $0.goesOnUnderBursts) = (0, true) }, bursts: queue)
+    let rest = frame(scene(.idle), bursts: queue)
+    #expect(first.contour != nil && first.contour != rest.contour)
+}
+
 /// A light the owner has chosen for a state that flashes again and again is seen under the flashes.
 @Test func aChosenLightGoesOnUnderBursts() {
     var queue = BurstQueue(), settings = LightSettings()

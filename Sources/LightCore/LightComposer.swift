@@ -148,7 +148,7 @@ public enum LightComposer {
         bursts.prune(nowMs: nowMs, speed: settings.speed)
         let active = bursts.bursts.filter { nowMs >= $0.startMs }
         let hover = scene.hover
-        let motion = scene.isHidden || scene.presence <= 0 ? .idle : scene.motion
+        let motion = scene.isHidden ? .idle : scene.motion
         let isRunning = motion == .run && (active.isEmpty || scene.goesOnUnderBursts), part = scene.seen * scene.presence
 
         var frame = LightFrame(geometry: geometry)

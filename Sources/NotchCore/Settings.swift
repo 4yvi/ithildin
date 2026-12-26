@@ -176,7 +176,7 @@ public struct Settings: Codable, Equatable, Sendable {
         if box.contains(.effects) {
             read(.effects, &effects)
         } else if let old = try? decoder.container(keyedBy: EffectSettings.OldKey.self) {
-            effects = EffectSettings(old: old)
+            effects = EffectSettings(old: old, isRandom: picksRandomBurst)
         }
         read(.reach, &reach)
         read(.speed, &speed, if: Self.speedRange.contains)
