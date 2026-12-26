@@ -396,3 +396,25 @@ private struct Desk {
     _ = panel.height(mode: .full, width: width, limit: 2000)
     #expect(panel.strip.offset == 0 && panel.strip.viewport == width)
 }
+
+/// The notch stays dark over a program that fills the screen, but not about a recording.
+@MainActor
+@Test func aRecordingIsSeenOverAFullScreen() throws {
+    let model = IslandModel(services: NoServices.make())
+    var place = NotchMetrics(screenWidth: 1440, cameraWidth: 200, barHeight: 32, scale: 2)
+    place.screenFrame.origin = CGPoint(x: -30_000, y: -30_000)
+    _ = NSApplication.shared
+    for (metrics, isFull) in [(place, true), (place, false), (nil, true)] as [(NotchMetrics?, Bool)] {
+        let controller = NotchController(
+            panel: PanelHost(model: model), tracker: ScreenTracker(fixed: metrics, isFullScreen: isFull), stillness: true
+        )
+        defer { controller.islandWindow?.orderOut(nil) }
+        #expect(controller.hasNotch == (metrics != nil))
+        controller.set([.work, .rec, .trans], mode: .shut)
+        #expect(controller.visibleInBar == (isFull ? [.rec] : [.rec, .trans, .work]))
+        controller.set([.work, .soon], mode: .shut)
+        #expect(controller.visibleInBar == (isFull ? [] : [.soon, .work]))
+        controller.settings.hidesInFullScreen = false
+        #expect(controller.visibleInBar == [.soon, .work])
+    }
+}

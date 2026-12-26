@@ -1,0 +1,55 @@
+import AVFoundation
+import Foundation
+import IthildinKit
+import RecorderCore
+import Testing
+@testable import Ithildin
+
+private let speech = ProcessInfo.processInfo.environment["ITHILDIN_SPEECH"]
+
+/// With the real models, by hand only: they need gigabytes. Make two short files and name their folder:
+///
+///     say -o /tmp/speech/me.aiff "…"; say -o /tmp/speech/others.aiff "…"
+///     ITHILDIN_SPEECH=/tmp/speech swift test --filter SpeechTests
+///
+/// The transcript and the summary stay in that folder.
+@MainActor
+struct SpeechTests {
+    @Test(.enabled(if: speech != nil), .timeLimit(.minutes(3))) func aRecordingIsWrittenDown() async throws {
+        let base = URL(fileURLWithPath: try #require(speech), isDirectory: true)
+        let home = HomeFolder(environment: ["ITHILDIN_HOME": base.path], applicationSupport: base)
+        let recorder = Transcriber(engines: engines(home))
+        let start = Date(timeIntervalSince1970: 1_790_000_000)
+        let folder = try SessionStore.create(in: base.appendingPathComponent("Recordings"), RecordingManifest(
+            startedAt: start, endedAt: start + 20, trigger: .manual, tracks: RetentionPolicy.audioFiles, eventTitle: "Moon base"
+        ))
+        for name in ["me", "others"] {
+            let file = try AVAudioFile(forReading: base.appendingPathComponent(name + ".aiff"))
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
+            try file.read(into: buffer)
+            let seconds = Double(file.length) / file.processingFormat.sampleRate, offset = name == "me" ? 0.0 : 8.0
+            let writer = try TrackWriter(url: folder.appendingPathComponent(name + ".m4a"), channels: name == "me" ? 1 : 2, bitRate: 64_000)
+            writer.append(buffer, end: offset + seconds)
+            writer.finish()
+        }
+        var states: [String] = []
+        recorder.onChange = {
+            let status = recorder.live[folder.lastPathComponent]
+            states.append("\(status?.state.rawValue ?? "none") \(status?.overallPercent ?? 0)")
+        }
+        recorder.enqueue(folder)
+        while recorder.isWorking { try await Task.sleep(for: .milliseconds(50)) }
+        print(states)
+        #expect(recorder.live[folder.lastPathComponent]?.state == .done, "\(recorder.live)")
+        #expect(SessionStore.hasText(SessionStore.transcriptFile, in: folder) && SessionStore.hasText(SessionStore.summaryFile, in: folder))
+    }
+
+    private func engines(_ home: HomeFolder) -> LocalEngines {
+        let models = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MeetingReporter/models")
+        let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return LocalEngines(
+            models: ModelLocator(own: home.url.appendingPathComponent("models"), others: [models]),
+            server: package.appendingPathComponent("Vendor/bin/llama-server"), mayDownload: false
+        )
+    }
+}

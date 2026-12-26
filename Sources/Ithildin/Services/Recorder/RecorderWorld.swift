@@ -1,0 +1,84 @@
+import AppKit
+import Foundation
+import IthildinKit
+import RecorderCore
+
+/// A meeting of the calendar.
+struct CurrentMeeting: Equatable, Sendable {
+    /// The same as the one of its `DayEvent`.
+    var id: String
+    var title: String
+}
+
+/// Whoever knows the calendar. The recorder only wants to know what a call is about.
+@MainActor
+protocol MeetingLookup: AnyObject {
+    /// The meeting that is on. Nil when there is none.
+    func currentMeeting(at date: Date) -> CurrentMeeting?
+}
+
+/// Everything around the recorder: files, sound, other programs, time. Tests put something of their own in its place.
+@MainActor
+struct RecorderWorld {
+    var memory: ServiceMemory
+    var usualFolder: URL
+    /// A debug run records only inside of this folder.
+    var onlyInside: URL?
+    var signals: any CallSignalling
+    var makeSound: () -> any SoundRecording
+    var access: SoundAccess
+    var engines: any TextEngines
+    /// Somebody has recorded here before, or it cannot be told.
+    var hasPredecessor: () -> Bool
+    var isOldAppRunning: () -> Bool
+    /// Its settings as they are right now.
+    var oldSettings: () -> MeetingReporterImport = { .absent }
+    /// Bytes on the disk of this folder. Nil when it cannot be told.
+    var freeSpace: (URL) -> Int64? = RecorderWorld.freeSpace
+    /// Remembers which recordings have been found too old.
+    var dueLog: URL
+    var now: () -> Date = { Date() }
+    var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
+
+    static func live(home: HomeFolder, programs: OtherPrograms) -> RecorderWorld {
+        let files = FileManager.default, support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let movies = files.homeDirectoryForCurrentUser.appendingPathComponent("Movies/MeetingReporter", isDirectory: true)
+        let isDebug = home.isOverridden, memory = ServiceMemory(home: home)
+        return RecorderWorld(
+            memory: memory,
+            usualFolder: isDebug ? home.url.appendingPathComponent("Recordings", isDirectory: true) : movies,
+            onlyInside: isDebug ? home.url : nil,
+            signals: CallSignals(), makeSound: { SoundRecorder() }, access: .real,
+            engines: LocalEngines(
+                models: ModelLocator(
+                    own: home.url.appendingPathComponent("models", isDirectory: true),
+                    others: [support.appendingPathComponent("MeetingReporter/models", isDirectory: true)]
+                ),
+                server: LocalEngines.bundledServer(Bundle.main.executableURL), mayDownload: !isDebug
+            ),
+            hasPredecessor: {
+                memory.hasDomain(.meetingReporter) || programs.isRunning(.meetingReporter) || programs.isInstalled(.meetingReporter)
+                    || files.fileExists(atPath: movies.path)
+            },
+            isOldAppRunning: { programs.isRunning(.meetingReporter) },
+            oldSettings: { memory.oldRecorderSettings() },
+            dueLog: home.url.appendingPathComponent("recordings-due.v1.json")
+        )
+    }
+
+    /// What the system can make free by itself counts too. Other disks do not know that number.
+    nonisolated static func freeSpace(_ folder: URL) -> Int64? {
+        var place = folder.standardizedFileURL
+        while place.path != "/" && !FileManager.default.fileExists(atPath: place.path) { place.deleteLastPathComponent() }
+        // A new one, because an address keeps what it has been told.
+        place = URL(fileURLWithPath: place.path)
+        guard let facts = try? place.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        else { return nil }
+        let free = max(facts.volumeAvailableCapacityForImportantUsage ?? 0, Int64(facts.volumeAvailableCapacity ?? 0))
+        return free > 0 || facts.volumeAvailableCapacity != nil ? free : nil
+    }
+}
+
+extension CalendarService: MeetingLookup {
+    func currentMeeting(at date: Date) -> CurrentMeeting? { meeting(at: date).map { CurrentMeeting(id: $0.id, title: $0.title) } }
+}

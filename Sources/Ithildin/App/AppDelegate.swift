@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var model: IslandModel?
     private var settings: SettingsWindowController?
     private var live: LiveServices?
+    private var recordingItem: RecordingItem?
 
     init(options: LaunchOptions) { self.options = options }
 
@@ -43,7 +44,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings?.languageChanged(new.language)
         }
         if let live { Self.connect(live, model, controller) }
-        model.onChange = { [weak settings] in settings?.model.refresh() }
+        let item = RecordingItem(model: model) { [weak controller] in controller?.openSettings() }
+        recordingItem = item
+        let showItem = { [weak item, weak controller] in item?.update(hasNotch: controller?.hasNotch == true) ?? () }
+        controller.onScreen = showItem
+        model.onChange = { [weak settings] in
+            settings?.model.refresh()
+            showItem()
+        }
         NSApp.mainMenu = MainMenu.make(model.settings.language, settings: settings)
 
         switch options.command {
@@ -83,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         live.claude.canShow = { [weak model, weak controller] in
             controller?.isSeen == true && model?.settings.enabledParts.contains(.claude) == true
         }
+        live.recorder.adopt = { [weak model] in model?.settings = $0 }
         let onSettings = model.onSettings
         model.onSettings = { [weak live] in
             onSettings($0)

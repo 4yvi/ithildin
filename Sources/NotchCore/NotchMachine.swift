@@ -143,7 +143,6 @@ public struct NotchMachine: Sendable {
     static func accepted(_ states: [StateID], _ settings: Settings) -> [StateID] {
         var states = states.map { id in
             if id == .offer && !settings.offersToRecord { return StateID.call }
-            if id == .stop && !settings.asksWhenCallEnds { return .trans }
             return id
         }
         if settings.isSyncPaused { states.removeAll { $0.spec.part == .mirror } }

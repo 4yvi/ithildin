@@ -284,6 +284,9 @@ extension DemoWorld: RecorderProviding {
 
     var usualFolder: String { NSHomeDirectory() + "/Movies/MeetingReporter" }
 
+    var takeoverPlan: RecorderTakeoverPlan? { recorderTakeover == nil ? nil : RecorderTakeoverPlan(keepAudioDays: 30, losingSound: 2) }
+    func planTakeover() { onChange() }
+
     func takeOverRecording() {
         recorderTakeover = nil
         onChange()

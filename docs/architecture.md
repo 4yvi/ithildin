@@ -72,7 +72,11 @@ Dates of a series that has only been moved count neither as lost nor as changes.
 
 ## Recorder
 
-The microphone and the sound of the Mac are recorded into two files. After the call `whisper.cpp`, linked into the app, writes the transcript, and `llama-server` from llama.cpp, a separate program inside the app that listens on 127.0.0.1 only, writes the summary. They are apart because both contain their own copy of ggml. `scripts/build-native.sh` builds them into `Vendor/`.
+Core Audio says which processes use a microphone, without a permission and without polling: `CallSignals` listens for changes, `CallWatch` makes calls of them. A silent microphone may only be muted, so it leads to a question at most. A microphone in use for less than 20 seconds is a voice message or a dictation and no call. While something is recorded, its program keeps its place as long as it can be seen: a browser that takes the microphone for a moment changes nothing. A program that has quit or has had nothing to do with sound for a minute is gone, then a recording begun in its call stops by itself. If the owner has chosen to go on before, he is asked once more, and again every two hours; a recording without a call is asked about every four hours. These questions stop the recording after 30 seconds without an answer.
+
+The microphone and the sound of the Mac are recorded into two files. One of them is enough to go on: a lost microphone is looked for with growing pauses for as long as the recording runs, the sound of the calls is begun anew three times and once more after every change of the screens, and the notch says what is missing. A file that cannot be written, or less than 150 MB of free space, ends the recording, keeps what is there and opens a card; its mark stays until the owner closes it. The button of the system ends the whole recording too. They are written in fragments: a crash costs the last seconds, and the next start gives the recording its end. After the call `whisper.cpp`, linked into the app, writes the transcript, and `llama-server` from llama.cpp, a separate program inside the app that listens on 127.0.0.1 only, writes the summary. The app checks that whoever answers on the port knows the key before it sends anything. The server ends with the app even after a crash, because it waits on a pipe from it. They are apart because both contain their own copy of ggml. `scripts/build-native.sh` builds them into `Vendor/`. Without that folder the package builds too, but does not transcribe; after adding it run `swift package clean`. The models are named with their SHA-256 in `ModelCatalog`: a download is compared before it gets its place, a file that is there already once, until its size or date changes.
+
+Old sound is looked for 20 seconds after the start, a minute after the setting has changed or the work has been taken over, and once a day. It goes only when an earlier look, at least 20 hours before, has found it too old as well (`DueLog`), so that a clock that jumps deletes nothing. Only `me.m4a` and `others.m4a` named by our own manifest in a folder named by a date can go, only with a transcript next to them, and never through a link.
 
 ## Country
 
@@ -80,7 +84,7 @@ A request to `ip-api.com` every 30 seconds and after a change of the network. Ne
 
 ## Taking over from older apps
 
-While CalMirror or Meeting Reporter still does the work of a part, that part is on standby: sync allows only a dry run, the recorder neither listens for calls nor touches recordings. "Take over" ends that and works only after the other program has quit.
+While CalMirror or Meeting Reporter still does the work of a part, that part is on standby: sync allows only a dry run, the recorder neither listens for calls nor touches recordings; only a recording that already runs goes on. "Take over" ends that and works only after the other program has quit. For the recorder it reads the settings of Meeting Reporter at that moment, shows for how long sound will be kept and how many recordings are older, and wants a second press.
 
 ## Settings and files
 

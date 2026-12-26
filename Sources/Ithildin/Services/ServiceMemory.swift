@@ -1,6 +1,7 @@
 import Foundation
 import IthildinKit
 import NotchCore
+import RecorderCore
 
 /// What the services have to remember between the starts besides the settings: which parts have been taken over, and that
 /// the settings of the old programs have been read. In the defaults, or in a file of its own under `ITHILDIN_HOME`.
@@ -11,6 +12,9 @@ final class ServiceMemory {
         /// What the owner has seen at the takeover has been done to the end.
         case firstSyncIsDone = "takeover.sync.done"
         case calMirrorWasRead = "migration.sync.v1"
+        case recorderIsOurs = "takeover.recorder"
+        /// Its settings are there, but could not be understood. No sound is deleted on a guess.
+        case meetingReporterWasUnreadable = "migration.recorder.unreadable"
     }
 
     private let home: HomeFolder, defaults: UserDefaults
@@ -33,6 +37,14 @@ final class ServiceMemory {
         } catch {
             NSLog("Ithildin cannot remember %@: %@", mark.rawValue, error.localizedDescription)
         }
+    }
+
+    /// Whether another program has left its settings on this Mac. Yes, when it must not be looked at.
+    func hasDomain(_ program: OtherPrograms.Program) -> Bool { home.isOverridden || defaults.persistentDomain(forName: program.rawValue) != nil }
+
+    /// The settings of Meeting Reporter as they are now. They are read when it is taken over, an earlier copy may be old.
+    func oldRecorderSettings(domain: String = OtherPrograms.Program.meetingReporter.rawValue) -> MeetingReporterImport {
+        home.isOverridden ? .absent : .read(defaults.persistentDomain(forName: domain))
     }
 
     private var marks: [String: Bool] { (try? JSONDecoder().decode([String: Bool].self, from: Data(contentsOf: file))) ?? [:] }
