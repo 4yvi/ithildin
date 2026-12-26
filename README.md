@@ -13,7 +13,7 @@ A macOS app that lives in the notch and lights up when something needs you: Clau
 
 ## Features
 
-- **Claude Code**: see whether it works, waits, is done or has stopped, and answer permission requests with Allow, Always or Deny. Several sessions are listed one under another.
+- **Claude Code**: see whether it works, waits, is done or has stopped, and answer permission requests with Allow, Always or Deny. The open sessions are listed by name, with the time they were last at work.
 - **Calendar**: minutes to the next meeting, its link, and the days ahead in one of eight views.
 - **Meeting recorder**: notices a call, offers to record it, then writes a transcript and a summary on your Mac.
 - **Calendar sync**: personal events become "Busy" blocks in the work calendar, work events are copied to the personal one.
@@ -81,6 +81,8 @@ Nothing is written before you press **Connect**. Then Ithildin
 For `PermissionRequest` the timeout is 86400 seconds, so that you can take your time. Your other settings and hooks stay. If the file is not valid JSON, it is left alone.
 
 The helper passes each event to the app through a socket on your Mac. If Ithildin is closed or does not answer, the helper leaves without a word and Claude Code asks in the terminal as usual. **Always** appears only when Claude Code itself suggests a rule, and keeps that rule. Questions with several choices and plans are answered in the terminal, the notch only opens it.
+
+Once connected, Ithildin also reads the small files Claude Code keeps about its running sessions, `~/.claude/sessions/<pid>.json`: the name of a session, its folder, whether it is busy and since when. That is how the list knows names and sessions opened before Ithildin. Nothing is written there, no other file of that folder is opened, and nothing of it leaves the Mac. The names are hidden during a call and a recording, when others may see your screen. The form of these files is not documented: if it changes, you see the name of the folder instead. **Open** brings the program with the session to the front, not yet its tab.
 
 To undo it, press **Disconnect**: only Ithildin's hooks are taken out. The copies of the settings file stay, delete them when you no longer need them.
 

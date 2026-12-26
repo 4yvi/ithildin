@@ -1,6 +1,6 @@
 import Foundation
 
-/// Follows all the sessions of Claude Code by their events. Knows no sockets and no clock.
+/// Follows all the sessions of Claude Code by their events, and by its own notes where those say more. Knows no sockets and no clock.
 public struct SessionTracker: Sendable {
     /// What has to be done with the hooks that wait.
     public struct Outcome: Equatable, Sendable {
@@ -28,14 +28,23 @@ public struct SessionTracker: Sendable {
         var list = StepList()
         var requests: [Request] = []
         var since: Date
+        var workedAt: Date?
+        /// It has begun before our eyes, so nothing was done in it before.
+        var isNew = false
 
         var status: SessionStatus { requests.isEmpty ? base : .waiting }
 
-        var session: ClaudeSession {
-            ClaudeSession(
-                id: id, project: project, host: host, status: status, steps: list.steps(isWorking: status != .done && status != .idle),
-                note: requests.isEmpty ? note : nil, request: requests.first?.shown, updatedAt: since
+        /// The events are right about what it does, the file knows its name and what was before them.
+        func session(_ file: SessionFile?) -> ClaudeSession {
+            let isOver = status == .done || status == .idle || status == .failed
+            var session = ClaudeSession(
+                id: id, project: project, name: file?.name, host: host ?? file?.host, status: status,
+                steps: list.steps(isWorking: status != .done && status != .idle), note: requests.isEmpty ? note : nil,
+                // Work in progress has no end yet. Its every step would look like a change.
+                request: requests.first?.shown, updatedAt: since, workedAt: isOver ? workedAt ?? (isNew ? nil : file?.workedAt) : since
             )
+            session.isBackground = file?.isBackground == true
+            return session
         }
     }
 
@@ -44,18 +53,65 @@ public struct SessionTracker: Sendable {
     private static let questions: Set = ["AskUserQuestion", "ExitPlanMode"]
 
     private var entries: [Entry] = []
+    /// The notes of Claude Code, by process.
+    private var files: [Int32: SessionFile] = [:]
+    /// Sessions that have ended while their process still runs: its file may lag behind.
+    private var ended: [Int32: String] = [:]
 
     public init() {}
 
-    public var sessions: [ClaudeSession] { entries.map(\.session) }
-    public var pids: Set<Int32> { Set(entries.map(\.pid)) }
+    /// Those that have sent events, then those only the files tell about.
+    public var sessions: [ClaudeSession] {
+        entries.map { entry in entry.session(files[entry.pid].flatMap { $0.session == entry.id ? $0 : nil }) } + silent
+    }
+    public var pids: Set<Int32> { Set(entries.map(\.pid)).union(files.keys).union(ended.keys) }
+    /// Whether the hooks have told anything.
+    public var hasEvents: Bool { !entries.isEmpty }
+
+    private var silent: [ClaudeSession] {
+        var known = Set(entries.map(\.id)), sessions: [ClaudeSession] = []
+        let heard = Set(entries.map(\.pid))
+        for file in files.values.sorted(by: { $0.pid < $1.pid }) where !heard.contains(file.pid) && ended[file.pid] != file.session {
+            if !known.insert(file.session).inserted { continue }
+            var session = ClaudeSession(
+                id: file.session, project: file.folder, name: file.name, host: file.host, status: file.isBusy ? .working : .idle,
+                updatedAt: file.workedAt ?? .distantPast, workedAt: file.workedAt
+            )
+            (session.isBackground, session.isSilent) = (file.isBackground, true)
+            sessions.append(session)
+        }
+        return sessions
+    }
+
+    // MARK: - Files
+
+    /// What a look at the files has found. `isAll`: a process that is not named has none.
+    public mutating func learn(_ readings: [Int32: SessionReading], isAll: Bool) {
+        var new = isAll ? [:] : files
+        for (pid, reading) in readings {
+            switch reading {
+            case .file(var file):
+                // Only a look at the whole folder asks for the program.
+                file.host = file.host ?? files[pid]?.host
+                new[pid] = file
+            // It is being written perhaps. What was known stays.
+            case .unclear: new[pid] = files[pid]
+            case .none: new[pid] = nil
+            }
+        }
+        files = new
+    }
 
     // MARK: - Events
 
     /// `request` names the hook that waits for an answer. `canShow`: there is a place to show it at.
     public mutating func apply(_ envelope: HookEnvelope, request: String? = nil, canShow: Bool = true, now: Date) -> Outcome {
         let event = envelope.event
-        if event.name == "SessionEnd" { return Outcome(released: remove { $0.id == event.session }) }
+        if event.name == "SessionEnd" {
+            ended[envelope.pid] = event.session
+            return Outcome(released: remove { $0.id == event.session })
+        }
+        ended[envelope.pid] = nil
         var outcome = Outcome()
         if event.name == "SessionStart" && event.reason != "compact" {
             // The same program has begun another conversation.
@@ -65,14 +121,15 @@ public struct SessionTracker: Sendable {
             if entries.count >= Self.mostSessions, let oldest = entries.min(by: { $0.since < $1.since })?.id {
                 outcome.released += remove { $0.id == oldest }
             }
-            let folder = event.cwd.split(separator: "/").last.map(String.init) ?? "Claude Code"
-            entries.append(Entry(id: event.session, project: ShownText.name(folder), pid: envelope.pid, since: now))
+            entries.append(Entry(id: event.session, project: ShownText.folder(event.cwd), pid: envelope.pid, since: now))
         }
         change(event.session, now) { entry in
             entry.pid = envelope.pid
             if let host = envelope.host { entry.host = host }
             let before = entry.requests
             outcome.isHeld = Self.apply(event, request: canShow ? request : nil, to: &entry)
+            // A notification comes a while after the work it is about.
+            if entry.status != .idle && (event.name != "Notification" || entry.workedAt == nil) { entry.workedAt = now }
             outcome.released += before.map(\.shown.id).filter { id in !entry.requests.contains { $0.shown.id == id } }
         }
         return outcome
@@ -92,6 +149,7 @@ public struct SessionTracker: Sendable {
             if event.reason == "compact" { break }
             endTurn(.idle)
             entry.list = StepList()
+            (entry.workedAt, entry.isNew) = (nil, true)
         case "UserPromptSubmit":
             endTurn(.working)
             entry.list.beginTurn()
@@ -201,7 +259,10 @@ public struct SessionTracker: Sendable {
     }
 
     /// The program has quit without a word.
-    public mutating func quit(pid: Int32) -> [String] { remove { $0.pid == pid } }
+    public mutating func quit(pid: Int32) -> [String] {
+        (files[pid], ended[pid]) = (nil, nil)
+        return remove { $0.pid == pid }
+    }
 
     private mutating func remove(_ isGone: (Entry) -> Bool) -> [String] {
         let gone = entries.filter(isGone)

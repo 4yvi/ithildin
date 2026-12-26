@@ -13,6 +13,9 @@ struct ClaudePlaces: Equatable {
     /// The line for the settings.
     var command: String
 
+    /// Where Claude Code keeps its notes about the sessions that run. Beside its settings, so with a home of our own it is
+    /// never the real one.
+    var sessions: URL { settings.deletingLastPathComponent().appendingPathComponent("sessions", isDirectory: true) }
     var helper: URL { home.appendingPathComponent("bin/\(HooksInstaller.marker)") }
 
     /// With a home of its own the app never comes near the real settings, whatever else is set.

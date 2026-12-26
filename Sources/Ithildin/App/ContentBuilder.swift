@@ -80,40 +80,56 @@ struct ContentBuilder {
         }
     }
 
+    /// A call or a recording is on: others may see the screen.
+    var isOnCall: Bool {
+        if services.recorder.callName != nil { return true }
+        return switch services.recorder.phase {
+        case .inCall, .offering, .recording, .askingStop: true
+        case .idle, .noPermission, .standby: false
+        }
+    }
+
+    /// The name of a session tells what it is about, that of the folder does not.
+    func name(of session: ClaudeSession) -> String { isOnCall ? session.project : session.name ?? session.project }
+
+    /// Without a program there is nothing to open.
+    func open(_ session: ClaudeSession) -> StateButton? {
+        session.host == nil ? nil : StateButton(Phrase.open(lang), .openHost(session.id))
+    }
+
+    static let marks: [StateID: Mark] = [.work: .spin, .ask: .ask, .done: .tick, .err: .bang]
+
     private func claude(_ id: StateID) -> StateContent {
-        let marks: [StateID: Mark] = [.work: .spin, .ask: .ask, .done: .tick, .err: .bang]
-        var content = StateContent(mark: marks[id])
-        guard let session = sessions.first(where: { Self.state(of: $0.status) == id }) else { return content }
-        let steps = session.steps, note = session.note.map { ": \($0)" } ?? ""
-        let isInNarsil = session.host?.lowercased().contains("narsil") == true
-        // Without a host there is nothing to open.
-        let open = session.host == nil ? [] : [StateButton((isInNarsil ? Phrase.openInNarsil : .open)(lang), .openHost(session.id))]
+        var content = StateContent(mark: Self.marks[id])
+        guard let session = sessions.first(where: { Self.state(of: $0.status) == id && !$0.isSilent }) else { return content }
+        let steps = session.steps, note = session.note.map { ": \($0)" } ?? "", name = name(of: session)
+        let open = open(session).map { [$0] } ?? []
         switch id {
         case .work:
             content.title = Phrase.claudeIsWorking(lang)
-            content.detail = steps.map { texts.step(session.project, $0.done, of: $0.total) } ?? session.project
+            content.detail = steps.map { texts.step(name, $0.done, of: $0.total) } ?? name
             content.progress = steps.map { Double($0.done) / Double(max(1, $0.total)) }
         case .ask:
             guard let request = session.request else {
                 content.title = Phrase.claudeHasQuestion(lang)
-                content.detail = session.project + note
+                content.detail = name + note
                 content.buttons = open
                 return content
             }
             let rules = request.rules.map { Self.always($0.place)(lang) + " " + $0.names }.joined(separator: "\n")
             content.title = Phrase.claudeNeedsPermission(lang)
-            content.detail = session.project
+            content.detail = name
             content.quote = Quote(request.question.text, hidden: request.question.hidden, rules: rules.isEmpty ? nil : rules)
             content.buttons = [StateButton(Phrase.allow(lang), .allow(request.id))]
                 + (!rules.isEmpty ? [StateButton(Phrase.always(lang), .always(request.id))] : [])
                 + [StateButton(Phrase.deny(lang), .deny(request.id))]
         case .done:
             content.title = Phrase.claudeIsDone(lang)
-            content.detail = steps.map { texts.finished(session.project, $0.done, of: $0.total) } ?? session.project
+            content.detail = steps.map { texts.finished(name, $0.done, of: $0.total) } ?? name
             content.buttons = open
         default:
             content.title = Phrase.claudeStopped(lang)
-            content.detail = session.project + note
+            content.detail = name + note
             content.buttons = open
         }
         return content

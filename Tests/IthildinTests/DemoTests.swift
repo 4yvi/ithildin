@@ -159,3 +159,34 @@ func calendarsScrollBothWays(style: CalendarStyle) {
     let failed = model(scene).0.builder.latest.filter(\.hasFailed)
     #expect(failed.map(\.note) == ["error"] && failed.first?.buttons.map(\.action) == [.transcribe("release")])
 }
+
+/// What needs the owner first, then the latest. The names are for his eyes only.
+@MainActor
+@Test func theSessionsInThePanel() {
+    var scene = DemoWorld.Scene(), presentation = Presentation()
+    (scene.states, scene.history, scene.isFrozen) = ([.work, .err, .ask], .many, true)
+    presentation.mode = .full
+    let (model, world) = model(scene)
+    func panel(_ states: [StateID]) -> PanelState {
+        world.set(states)
+        return model.builder.panel(presentation, visible: Ordering.visible(states, Settings()), dayOffset: 0, selected: nil)
+    }
+    let rows = panel([.work, .err, .ask]).sessions
+    #expect(rows.map(\.state) == [.ask, .err, .work, .idle, .idle, .idle])
+    #expect(rows.map(\.detail) == ["needs permission", "error", "working", "5 min ago", "yesterday, 18:05", "Dec 23, 12:18"])
+    #expect(rows.allSatisfy { $0.button?.title == "Open" } && rows[3].name == "Tidy up the docs")
+    #expect(panel([.rec, .work]).sessions.map(\.name) == ["moon-base", "moon-base", "star-map", "moon-base"])
+    // The list says it already. Only an error has something to add.
+    #expect(panel([.done, .work]).items.isEmpty && panel([.work]).items.map(\.id) == [.work] && panel([.err]).items.map(\.id) == [.err])
+}
+
+/// A session that waits for its first task is no news, and an empty list leaves no line behind.
+@MainActor
+@Test func aSessionWithoutWorkIsNotListed() {
+    var scene = DemoWorld.Scene(), presentation = Presentation()
+    (scene.history, presentation.mode) = (.none, .full)
+    let state = model(scene).0.builder.panel(presentation, visible: [], dayOffset: 0, selected: nil)
+    #expect(state.isClaudeConnected && !state.hasSessions)
+    scene.hasHooks = false
+    #expect(model(scene).0.builder.panel(presentation, visible: [], dayOffset: 0, selected: nil).hasSessions)
+}

@@ -6,6 +6,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ### Added
 
+- The names of Claude Code sessions, as Claude Code or you have given them. During a call and a recording the name of the folder is shown instead.
+- Sessions that were open before Ithildin started are listed too.
 - Five more answers to the pointer: needles, two lights that meet, running dashes, a rainbow and crabs.
 
 ### Fixed
@@ -15,6 +17,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ### Changed
 
+- The list of sessions shows what needs you first, then the others with the time they were last at work, each with an **Open** button. Sessions that have done nothing yet are left out.
+- **Open** of a session is grey everywhere, and a finished session is not told about twice in the open panel.
 - In the last minute before a meeting the outline shines evenly instead of blinking, only the effect repeats.
 - Calendar sync is off until you switch it on. Whoever has it on keeps it.
 - The panel opens with a click unless you choose hovering. Whoever has chosen already keeps the choice.
