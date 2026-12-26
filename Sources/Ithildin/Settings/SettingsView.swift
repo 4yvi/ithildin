@@ -80,10 +80,17 @@ private struct HeaderBar: View {
     }
 }
 
-/// The window is moved by its header.
-private struct DragArea: NSViewRepresentable {
+/// The window is moved by its header, and two clicks there make it large.
+struct DragArea: NSViewRepresentable {
     final class View: NSView {
-        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount > 0 && event.clickCount.isMultiple(of: 2) {
+                (window as? GlassWindow)?.headerDoubleClicked()
+            } else {
+                window?.performDrag(with: event)
+            }
+        }
+
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     }
 
@@ -122,7 +129,6 @@ private struct SideButton: View {
     var title: String
     var isOn: Bool
     var action: () -> Void
-    @State private var isHovering = false
 
     var body: some View {
         Press(name: title, isSelected: isOn, radius: 10, action: action) {
@@ -132,9 +138,9 @@ private struct SideButton: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10).frame(height: 32)
-            .background(isOn ? Look.fill : isHovering ? Look.card : .clear, in: .rect(cornerRadius: 10, style: .circular))
+            .modifier(Lit(radius: 10))
+            .background(isOn ? Look.fill : .clear, in: .rect(cornerRadius: 10, style: .circular))
         }
-        .onHover { isHovering = $0 }
     }
 }
 

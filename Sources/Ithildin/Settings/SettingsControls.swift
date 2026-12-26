@@ -9,7 +9,7 @@ enum Look {
     static let panel = Color(hex: 0x080a0c), side = Color(RGBA(hex: 0x050505, alpha: 0.82))
     static let fill = Color.white.opacity(0.08), card = Color.white.opacity(0.045), line = Color.white.opacity(0.08)
     static let on = Color.white.opacity(0.2), edge = Color.white.opacity(0.16), green = Color(hex: 0x4fae60)
-    static let accent = Color(Palette.claude), link = Color(hex: 0x7dbdff)
+    static let accent = Color(Palette.claude), link = Color(hex: 0x7dbdff), brightLink = Color(hex: 0xcbe4ff)
     static let tint = RGBA(hex: 0x05080a, alpha: 0.62)
     static let windowRadius = 22.0, sideRadius = 22.0, panelRadius = 20.0, sideWidth = 264.0
     static let rowRadius = 14.0
@@ -23,6 +23,32 @@ final class KeyboardFocus {
     var isVisible = false
 }
 
+/// What the pointer does with a thing that can be pressed. The label reads it and gets lighter, without any colour.
+enum Touch {
+    case none, hover, down
+
+    /// How much white comes over the ground, and around it.
+    var light: Double { [.none: 0, .hover: 0.1, .down: 0.2][self] ?? 0 }
+    var rim: Double { [.none: 0, .hover: 0.3, .down: 0.45][self] ?? 0 }
+}
+
+extension EnvironmentValues {
+    @Entry var touch = Touch.none
+}
+
+/// The light under the pointer. Nothing at rest, and it takes no room.
+struct Lit: ViewModifier {
+    var radius: Double
+    @Environment(\.touch) private var touch
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .circular)
+        content
+            .background(.white.opacity(touch.light), in: shape)
+            .overlay { shape.strokeBorder(.white.opacity(touch.rim), lineWidth: 1).allowsHitTesting(false) }
+    }
+}
+
 /// Everything that can be pressed: with the pointer, with Space or Return, and by VoiceOver.
 struct Press<Label: View>: View {
     var name: String
@@ -34,8 +60,13 @@ struct Press<Label: View>: View {
     var action: () -> Void
     @ViewBuilder var label: () -> Label
     @FocusState private var isFocused: Bool
+    @State private var isHovering = false
+    @GestureState private var isDown = false
     @Environment(KeyboardFocus.self) private var keyboard: KeyboardFocus?
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var touch: Touch { !isEnabled || !isHovering ? .none : isDown ? .down : .hover }
 
     private var traits: AccessibilityTraits {
         var traits: AccessibilityTraits = isLink ? .isLink : .isButton
@@ -46,8 +77,13 @@ struct Press<Label: View>: View {
 
     var body: some View {
         label()
+            .foregroundStyle(touch == .none ? Look.text : .white)
+            .environment(\.touch, touch)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: touch)
             .contentShape(.rect)
             .onTapGesture { if isEnabled { action() } }
+            .simultaneousGesture(DragGesture(minimumDistance: 0).updating($isDown) { _, isDown, _ in isDown = true })
+            .onHover { isHovering = $0 }
             .opacity(isEnabled ? 1 : 0.4)
             .focusable(isEnabled)
             .focused($isFocused)
@@ -83,13 +119,23 @@ struct Switch: View {
 
     var body: some View {
         Press(name: name, value: isOn ? "1" : "0", isSwitch: true, radius: 11) { set(!isOn) } label: {
-            Capsule().fill(isOn ? Look.green : Look.on)
+            SwitchGround(color: isOn ? Look.green : Look.on)
                 .overlay(alignment: isOn ? .trailing : .leading) {
                     Circle().fill(.white).shadow(color: .black.opacity(0.4), radius: 1, y: 1).frame(width: 18, height: 18).padding(2)
                 }
                 .frame(width: 38, height: 22)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isOn)
         }
+    }
+}
+
+private struct SwitchGround: View {
+    var color: Color
+    @Environment(\.touch) private var touch
+
+    var body: some View {
+        // It has no frame, so it gets twice the light.
+        Capsule().fill(color).overlay { Capsule().fill(.white.opacity(touch.light * 2)) }
     }
 }
 
@@ -106,6 +152,7 @@ struct Segments<Value: Hashable>: View {
                 let isOn = choice.value == selected
                 Press(name: choice.title, isSelected: isOn, radius: 7) { set(choice.value) } label: {
                     Line(choice.title).fixedSize().padding(.horizontal, 10).frame(height: 26)
+                        .modifier(Lit(radius: 7))
                         .background(isOn ? Look.on : .clear, in: .rect(cornerRadius: 7, style: .circular))
                 }
             }
@@ -244,6 +291,7 @@ private struct Bordered: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(Lit(radius: radius))
             .background(Look.fill, in: .rect(cornerRadius: radius, style: .circular))
             .overlay { RoundedRectangle(cornerRadius: radius, style: .circular).strokeBorder(border, lineWidth: 1) }
     }
@@ -283,7 +331,6 @@ struct TextButton: View {
     /// Everything it may be called later: it is wide enough for all of that from the beginning.
     var otherTitles: [String] = []
     var action: () -> Void
-    @State private var isHovering = false
 
     init(_ title: String, name: String? = nil, icon: SettingsIcon? = nil, otherTitles: [String] = [], action: @escaping () -> Void) {
         self.title = title
@@ -303,9 +350,7 @@ struct TextButton: View {
                 }
             }
             .padding(.horizontal, 12).frame(height: 30).modifier(Bordered())
-            .brightness(isHovering ? 0.08 : 0)
         }
-        .onHover { isHovering = $0 }
     }
 }
 
@@ -316,9 +361,23 @@ struct LinkButton: View {
 
     var body: some View {
         Press(name: name, isLink: true, radius: 3, action: action) {
-            Line(title).fixedSize().foregroundStyle(Look.link)
-                .overlay(alignment: .bottom) { Look.link.frame(height: 1).offset(y: -1) }
+            LinkLabel(title: title)
         }
+    }
+}
+
+private struct LinkLabel: View {
+    var title: String
+    @Environment(\.touch) private var touch
+
+    var body: some View {
+        let color = switch touch {
+        case .none: Look.link
+        case .hover: Look.brightLink
+        case .down: Color.white
+        }
+        Line(title).fixedSize().foregroundStyle(color)
+            .overlay(alignment: .bottom) { color.frame(height: 1).offset(y: -1) }
     }
 }
 
@@ -347,7 +406,6 @@ struct PictureCard<Picture: View>: View {
     var isOn: Bool
     var action: () -> Void
     @ViewBuilder var picture: () -> Picture
-    @State private var isHovering = false
 
     var body: some View {
         Press(name: title, isSelected: isOn, radius: 14, action: action) {
@@ -356,22 +414,23 @@ struct PictureCard<Picture: View>: View {
                 Line(title).padding(.horizontal, 12).padding(.bottom, 9)
             }
             .padding(1)
-            .modifier(CardGround(isOn: isOn, isHovering: isHovering))
+            .modifier(CardGround(isOn: isOn))
         }
-        .onHover { isHovering = $0 }
     }
 }
 
 struct CardGround: ViewModifier {
     var isOn: Bool
-    var isHovering: Bool
+    @Environment(\.touch) private var touch
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .circular)
+        // Not `Lit`: a shape under the picture would round the corners of the picture too.
         content
-            .background(isHovering ? Look.fill : Look.card)
+            .background(.white.opacity(touch.light))
+            .background(Look.card)
             .clipShape(shape)
-            .overlay { if isOn { shape.strokeBorder(Look.text, lineWidth: 1) } }
+            .overlay { shape.strokeBorder(isOn ? Look.text : .white.opacity(touch.rim), lineWidth: 1) }
     }
 }
 

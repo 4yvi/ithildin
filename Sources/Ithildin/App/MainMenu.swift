@@ -2,10 +2,21 @@ import AppKit
 import IthildinKit
 import NotchCore
 
-/// Nobody sees the menu of an app without a place in the Dock, but its shortcuts work: copying and pasting in the fields
-/// of the settings, searching in a text, closing the window.
+/// It is seen while a window is open. Its shortcuts are those of the fields of the settings, of a text and of the windows.
 @MainActor
 enum MainMenu {
+    private static var lang: Lang?
+
+    /// Does nothing when the menu speaks the language already.
+    static func install(_ lang: Lang, settings: SettingsWindowController) {
+        if lang == self.lang { return }
+        self.lang = lang
+        let menu = make(lang, settings: settings)
+        NSApp.mainMenu = menu
+        // The system lists the open windows there, and takes them along from the menu before.
+        NSApp.windowsMenu = menu.items.last?.submenu
+    }
+
     static func make(_ lang: Lang, settings: SettingsWindowController) -> NSMenu {
         let menu = NSMenu()
         func add(_ title: String, _ items: [NSMenuItem]) {
@@ -26,17 +37,25 @@ enum MainMenu {
         }
         let open = item(.settings, #selector(SettingsWindowController.showFromMenu), ",")
         open.target = settings
-        add("Ithildin", [open, item(.quit, #selector(NSApplication.terminate), "q")])
+        add("Ithildin", [
+            item(.about, #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""), .separator(), open, .separator(),
+            item(.hideApp, #selector(NSApplication.hide), "h"),
+            item(.hideOthers, #selector(NSApplication.hideOtherApplications), "h", [.command, .option]),
+            item(.showAll, #selector(NSApplication.unhideAllApplications), ""), .separator(),
+            item(.quit, #selector(NSApplication.terminate), "q")
+        ])
         add(Phrase.edit(lang), [
-            item(.undo, Selector(("undo:")), "z"), item(.redo, Selector(("redo:")), "z", [.command, .shift]),
+            item(.undo, Selector(("undo:")), "z"), item(.redo, Selector(("redo:")), "z", [.command, .shift]), .separator(),
             item(.cut, #selector(NSText.cut), "x"), item(.copy, #selector(NSText.copy(_:)), "c"),
             item(.copyAll, #selector(ReaderWindow.copyAll), "c", [.command, .shift]),
-            item(.paste, #selector(NSText.paste), "v"), item(.selectAll, #selector(NSText.selectAll), "a"),
+            item(.paste, #selector(NSText.paste), "v"), item(.selectAll, #selector(NSText.selectAll), "a"), .separator(),
             search(.find, .showFindInterface, "f"), search(.findNext, .nextMatch, "g"),
             search(.findPrevious, .previousMatch, "g", [.command, .shift])
         ])
         add(Phrase.window(lang), [
-            item(.closeWindow, #selector(NSWindow.performClose), "w"), item(.minimize, #selector(NSWindow.performMiniaturize), "m")
+            item(.closeWindow, #selector(NSWindow.performClose), "w"), item(.minimize, #selector(NSWindow.performMiniaturize), "m"),
+            item(.zoomWindow, #selector(NSWindow.performZoom), ""), .separator(),
+            item(.allToFront, #selector(NSApplication.arrangeInFront), "")
         ])
         return menu
     }

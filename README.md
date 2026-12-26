@@ -21,7 +21,7 @@ A macOS app that lives in the notch and lights up when something needs you: Clau
 - **Light**: 18 effects for events, 9 for work in progress and 7 answers to the pointer. *Reduce motion* in macOS is respected.
 - Every part can be switched off. English and Russian.
 
-The closed notch shows icons on the left and their values on the right. Click it to open the panel, or let it open on hover in Settings > Notch; Esc or a click elsewhere closes it. Right-click it for Settings and Quit: there is no Dock or menu bar icon.
+The closed notch shows icons on the left and their values on the right. Click it to open the panel, or let it open on hover in Settings > Notch; Esc or a click elsewhere closes it. Right-click it for Settings and Quit: there is no menu bar icon, and the Dock shows one only while the settings or the texts of a recording are open.
 
 ![Five things at once in the closed notch](docs/screenshots/bar.png)
 
