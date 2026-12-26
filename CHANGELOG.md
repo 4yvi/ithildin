@@ -4,6 +4,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.1.2]
+
 ### Added
 
 - A window for the summary and the transcript of a recording, in the style of the settings: search, a button that copies the whole text as Markdown (⇧⌘C), both sides of the call in QuickTime Player, and the folder.
