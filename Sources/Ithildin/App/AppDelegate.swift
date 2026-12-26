@@ -30,12 +30,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.onSettings = { [weak settings] in settings?.show() }
 
         let store = options.keepsSettings(home: home) ? SettingsStore(home: home) : nil
-        model.onSettings = { [weak controller, weak settings, weak world, weak preview] new in
+        model.onSettings = { [weak controller, weak settings, weak world, weak preview, weak live] new in
             store?.save(new)
             world?.isRussian = new.language == .ru
             preview?.languageChanged(new.language)
             controller?.settings = new
             settings?.languageChanged(new.language)
+            live?.recorder.settingsChanged()
         }
         if let live { Self.connect(live, model, controller) }
         model.onChange = { [weak settings] in settings?.model.refresh() }
@@ -71,6 +72,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Whether anything can be seen decides whether Claude waits for an answer from here.
     private static func connect(_ live: LiveServices, _ model: IslandModel, _ controller: NotchController) {
+        live.recorder.settings = { [weak model] in
+            // Without the real ones nothing may be deleted.
+            var settings = model?.settings ?? Settings()
+            if model == nil { settings.keepAudioDays = 0 }
+            return settings
+        }
+        live.recorder.changeSettings = { [weak model] edit in if let model { edit(&model.settings) } }
         live.claude.canShow = { [weak model, weak controller] in
             controller?.isSeen == true && model?.settings.enabledParts.contains(.claude) == true
         }

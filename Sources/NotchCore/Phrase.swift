@@ -35,6 +35,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     case hooksInstalledNote, hooksPartialNote, connect, disconnect, demoNothingWritten
     case backupAt, notAllowed, notYet, partNotReady, loginNotReady
     case takeOver, takeOverReady, takeOverConfirm, recentEmpty, moviesFolder
+    case noSoundRecorded, noSpeechFound, writtenByModel, me, others, recorderNeedsAccess, cannotRecord, cannotTranscribe
+    case switchRecorderOn, oldSettingsUnreadable
     case yesterday, todaySmall, transcribingNow, closeSettings, minimize
     case zoomWindow, notchAtRest, edit, window, undo
     case redo, cut, copy, paste, selectAll, untitled
@@ -308,6 +310,16 @@ public enum Phrase: String, CaseIterable, Sendable {
     moviesFolder|Movies|Фильмы
     yesterday|yesterday|вчера
     todaySmall|today|сегодня
+    noSoundRecorded|There is no sound in the recording|В записи нет звука
+    noSpeechFound|No speech was found|Речь не найдена
+    writtenByModel|Written on this Mac by a language model, check it against transcript.md:|Написано на этом Mac языковой моделью, сверяй с transcript.md:
+    me|Me|Я
+    others|Others|Собеседники
+    recorderNeedsAccess|Not recording: no access to the microphone or the sound of calls|Запись не идёт: нет доступа к микрофону или звуку звонка
+    cannotRecord|The recording could not start|Не удалось начать запись
+    cannotTranscribe|This build records, but cannot transcribe|Эта сборка записывает, но расшифровывать не умеет
+    switchRecorderOn|Switch the Meeting Recorder on first|Сначала включи запись встреч
+    oldSettingsUnreadable|The settings of Meeting Reporter could not be read. All sound is kept until you choose for how long.|Настройки Meeting Reporter не прочитались. Весь звук хранится, пока не выбран срок.
     transcribingNow|transcribing|расшифровываю
     closeSettings|Close|Закрыть
     minimize|Minimize|Свернуть в Dock

@@ -241,6 +241,8 @@ struct RecorderPage: View {
                 ) { value in model.change { $0.keepAudioDays = value } }
             }
             Row(Phrase.recordingsFolder(lang), note: model.folderTitle) {
+                TextButton(Phrase.open(lang), name: Phrase.open(lang) + ", " + Phrase.recordingsFolder(lang)) { model.openFolder() }
+                    .disabled(!facts.hasRecorder)
                 TextButton(Phrase.choose(lang), name: Phrase.choose(lang) + ", " + Phrase.recordingsFolder(lang)) { model.chooseFolder() }
             }
         }
@@ -257,7 +259,7 @@ struct RecorderPage: View {
             .disabled(!facts.hasRecorder || facts.recorderTakeover != nil)
         }
         .padding(.top, 14)
-        NoticeLine(text: facts.hasRecorder ? model.noticeText : Phrase.partNotReady(lang))
+        NoticeLine(text: facts.hasRecorder ? model.noticeText ?? facts.recorderNote?(lang) : Phrase.partNotReady(lang))
     }
 
     private func recording(_ row: RecordingRow) -> some View {

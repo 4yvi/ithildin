@@ -157,7 +157,7 @@ struct ContentBuilder {
 
     private func meeting(_ id: StateID) -> StateContent {
         let day = schedule(dayOffset: 0), event = day.event(services.recorder.eventID)
-        let title = event?.title ?? Phrase.callWithoutAnEvent(lang)
+        let title = event?.title ?? services.recorder.callName ?? Phrase.callWithoutAnEvent(lang)
         let left = event.flatMap { day.isNow($0) ? ", " + texts.left($0.end - time.minute) : nil } ?? ""
         var content = StateContent()
         switch id {
@@ -175,7 +175,8 @@ struct ContentBuilder {
         case .call:
             content.text = day.current.map { texts.minutes($0.end - time.minute) }
             content.title = Phrase.callTitle(lang)
-            content.detail = title + left
+            // Record has been pressed, and here is why nothing has come of it.
+            content.detail = services.recorder.recorderNote?(lang) ?? title + left
             content.buttons = [StateButton(Phrase.record(lang), .record)]
         case .stop:
             content.mark = .ask

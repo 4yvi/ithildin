@@ -97,6 +97,7 @@ final class SettingsModel {
         var hooks = HookStatus.notInstalled
         var country: String?
         var recorderTakeover, syncTakeover: Takeover?
+        var recorderNote: Phrase?
         var dryRun: SyncReport?
         var mirroredCount = 0
     }
@@ -157,6 +158,7 @@ final class SettingsModel {
         new.hooks = services.claude.hookStatus
         if case .known(let code, _, _, _) = services.country.state { new.country = code }
         (new.recorderTakeover, new.syncTakeover) = (services.recorder.recorderTakeover, services.sync.syncTakeover)
+        new.recorderNote = services.recorder.recorderNote
         (new.dryRun, new.mirroredCount) = (services.sync.dryRunReport, services.sync.mirroredCount)
         if new != facts { facts = new }
     }
@@ -298,6 +300,7 @@ final class SettingsModel {
         return parts.joined(separator: "/")
     }
 
+    func openFolder() { services.recorder.openFolder() }
     func openSummary(_ id: String) { services.recorder.openSummary(id) }
     func openTranscript(_ id: String) { services.recorder.openTranscript(id) }
 

@@ -82,6 +82,21 @@ protocol RecorderProviding: Provider {
     /// Nil once it is done, or when there is nothing to take over.
     var recorderTakeover: Takeover? { get }
     func takeOverRecording()
+    /// The program of the call that is on, for a call that is not in the calendar.
+    var callName: String? { get }
+    /// What the owner should know: why it does not record or transcribe.
+    var recorderNote: Phrase? { get }
+    /// Nobody has answered whether to stop.
+    func leaveStopUnanswered()
+    /// Shows the recordings in the Finder.
+    func openFolder()
+}
+
+extension RecorderProviding {
+    var callName: String? { nil }
+    var recorderNote: Phrase? { nil }
+    func leaveStopUnanswered() { keepRecording() }
+    func openFolder() {}
 }
 
 @MainActor

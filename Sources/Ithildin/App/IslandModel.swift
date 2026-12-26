@@ -159,6 +159,6 @@ final class IslandModel {
     /// The card has not been answered in time.
     func timedOut(_ state: StateID) {
         if state == .offer { shown.recorder.declineOffer() }
-        if state == .stop { shown.recorder.keepRecording() }
+        if state == .stop { shown.recorder.leaveStopUnanswered() }
     }
 }
