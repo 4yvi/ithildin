@@ -91,8 +91,8 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
         defaults?.set(NSStringFromRect(window.frame), forKey: Self.key)
     }
 
-    // The files may have changed while the owner was in the Finder.
-    func windowDidBecomeKey(_ notification: Notification) { model.reload() }
+    // The files may have changed while the owner was in the Finder. A window that has just opened is reading them already.
+    func windowDidBecomeKey(_ notification: Notification) { if !model.isLoading { model.reload() } }
     func windowDidEndLiveResize(_ notification: Notification) { remember() }
 
     func windowWillClose(_ notification: Notification) {

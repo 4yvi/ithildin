@@ -69,7 +69,7 @@ public enum Markdown {
         let text = line.trimmingCharacters(in: .whitespaces)
         guard text.hasPrefix("```") else { return nil }
         let word = text.dropFirst(3)
-        return word.allSatisfy { $0.isLetter || $0.isNumber } ? word.lowercased() : nil
+        return word.allSatisfy { $0.isLetter || $0.isNumber || "+#-_.".contains($0) } ? word.lowercased() : nil
     }
 
     // MARK: - One line
