@@ -21,6 +21,9 @@ COMMON=(-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_OSX_ARCHITECT
         # Apple clang 14 (Xcode 14) does not know -mcpu=native.
         -DGGML_NATIVE=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_METAL_USE_BF16=OFF)
 
+# The names of the source files stay in the libraries. They need not tell where this machine keeps them.
+for language in C CXX OBJC OBJCXX ASM; do COMMON+=("-DCMAKE_${language}_FLAGS=-ffile-prefix-map=$WORK/="); done
+
 # The commits the tags stand for, the same as in the libraries in use. A tag can be moved.
 # With other tags give their commits too.
 WHISPER_COMMIT="${WHISPER_COMMIT:-96ec4d9823e9d0211944172da35f9f29134af990}"
