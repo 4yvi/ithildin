@@ -510,6 +510,24 @@ struct RecorderTests {
         try await wait { !stage.sound.isRunning && stage.manifest?.endedAt != nil }
     }
 
+    @Test func aCallThatFallsSilentBeforeTheSoundIsThereIsAskedAbout() async throws {
+        let stage = try Stage(), browser = "com.google.Chrome"
+        defer { stage.end() }
+        stage.call(browser)
+        stage.sound.opens = false
+        stage.recorder.start()
+        stage.sound(browser, seconds: 12)
+        stage.sound.opens = true
+        try await wait { stage.sound.isRunning && stage.states.active.contains(.rec) }
+        stage.sound.silentFor = 7200
+        stage.now += 2 * 3600
+        stage.recorder.lookAtQuestion()
+        stage.recorder.lookAtQuestion()
+        try await wait { stage.recorder.stopReason == .stillOn }
+        #expect(RecordingItem(model: stage.model) {}.makeMenu().items.map(\.title)
+            == ["Keep recording", "Stop recording", "Without an answer it stops in 30 seconds", "Settings"])
+    }
+
     @Test func aDeclinedCallIsNotOfferedAgain() throws {
         let stage = try Stage()
         defer { stage.end() }

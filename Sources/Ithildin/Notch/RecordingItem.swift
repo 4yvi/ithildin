@@ -76,6 +76,9 @@ final class RecordingItem: NSObject {
         func add(_ title: Phrase, _ action: Selector) { menu.addItem(withTitle: title(lang), action: action, keyEquivalent: "").target = self }
         if isAsking { add(.keepRecording, #selector(keep)) }
         add(.stopRecording, #selector(stop))
+        if isAsking && model.services.recorder.stopReason != .silence {
+            menu.addItem(withTitle: Phrase.stopsWithoutAnswer(lang), action: nil, keyEquivalent: "")
+        }
         if let trouble = model.services.recorder.recordingTrouble { menu.addItem(withTitle: trouble(lang), action: nil, keyEquivalent: "") }
         add(.settings, #selector(settings))
         return menu

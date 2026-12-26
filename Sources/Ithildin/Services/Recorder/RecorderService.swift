@@ -479,6 +479,8 @@ final class RecorderService: RecorderProviding {
         guard let open = starting else { return }
         change {
             (recording, starting) = (open, nil)
+            // The call may have fallen silent before the sound was there.
+            if open.app != nil && open.checkAt == nil && !watch.isOn { checkLater() }
             updateActivity()
             if stopsAtOnce { stop() }
         }
