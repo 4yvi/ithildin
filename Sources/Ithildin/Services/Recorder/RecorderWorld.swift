@@ -31,6 +31,12 @@ struct RecorderWorld {
     /// Somebody has recorded here before, or it cannot be told.
     var hasPredecessor: () -> Bool
     var isOldAppRunning: () -> Bool
+    /// Its settings as they are right now.
+    var oldSettings: () -> MeetingReporterImport = { .absent }
+    /// Bytes on the disk of this folder. Nil when it cannot be told.
+    var freeSpace: (URL) -> Int64? = RecorderWorld.freeSpace
+    /// Remembers which recordings have been found too old.
+    var dueLog: URL
     var now: () -> Date = { Date() }
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
@@ -54,8 +60,22 @@ struct RecorderWorld {
                 memory.hasDomain(.meetingReporter) || programs.isRunning(.meetingReporter) || programs.isInstalled(.meetingReporter)
                     || files.fileExists(atPath: movies.path)
             },
-            isOldAppRunning: { programs.isRunning(.meetingReporter) }
+            isOldAppRunning: { programs.isRunning(.meetingReporter) },
+            oldSettings: { memory.oldRecorderSettings() },
+            dueLog: home.url.appendingPathComponent("recordings-due.v1.json")
         )
+    }
+
+    /// What the system can make free by itself counts too. Other disks do not know that number.
+    nonisolated static func freeSpace(_ folder: URL) -> Int64? {
+        var place = folder.standardizedFileURL
+        while place.path != "/" && !FileManager.default.fileExists(atPath: place.path) { place.deleteLastPathComponent() }
+        // A new one, because an address keeps what it has been told.
+        place = URL(fileURLWithPath: place.path)
+        guard let facts = try? place.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        else { return nil }
+        let free = max(facts.volumeAvailableCapacityForImportantUsage ?? 0, Int64(facts.volumeAvailableCapacity ?? 0))
+        return free > 0 || facts.volumeAvailableCapacity != nil ? free : nil
     }
 }
 

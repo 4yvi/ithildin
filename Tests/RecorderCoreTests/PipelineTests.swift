@@ -45,8 +45,6 @@ final class PipelineTests: XCTestCase {
     func testVADModelIsSmallSileroFile() {
         XCTAssertEqual(ModelCatalog.vad.fileName, "ggml-silero-v5.1.2.bin")
         XCTAssertEqual(ModelCatalog.vad.url.lastPathComponent, ModelCatalog.vad.fileName)
-        XCTAssertTrue(ModelCatalog.looksComplete(actualBytes: 885_098, spec: ModelCatalog.vad))
-        XCTAssertFalse(ModelCatalog.looksComplete(actualBytes: 500_000, spec: ModelCatalog.vad))
     }
 
     // MARK: merger
@@ -120,8 +118,14 @@ final class PipelineTests: XCTestCase {
     }
 
     func testModelCatalog() {
-        XCTAssertTrue(ModelCatalog.looksComplete(actualBytes: 600_000_000, spec: ModelCatalog.whisper))
-        XCTAssertFalse(ModelCatalog.looksComplete(actualBytes: 100_000_000, spec: ModelCatalog.whisper))
+        for spec in [ModelCatalog.whisper, ModelCatalog.vad, ModelCatalog.summarizer] {
+            XCTAssertEqual(spec.sha256.count, 64)
+            XCTAssertTrue(ModelCatalog.mayLoad(from: spec.url))
+        }
+        for (address, isGood) in [
+            ("https://cas-bridge.xethub.hf.co/x", true), ("https://HuggingFace.co/x", true), ("http://huggingface.co/x", false),
+            ("https://huggingface.co.example.com/x", false), ("https://evilhf.co/x", false), ("file:///x", false)
+        ] { XCTAssertEqual(ModelCatalog.mayLoad(from: URL(string: address)), isGood, address) }
         XCTAssertEqual(ModelCatalog.whisper.url.host, "huggingface.co")
     }
 

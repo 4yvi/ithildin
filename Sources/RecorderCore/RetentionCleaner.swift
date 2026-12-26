@@ -3,9 +3,9 @@ import Foundation
 
 /// Deletes the sound of old recordings that have been written down. The texts and the manifest stay.
 public enum RetentionCleaner {
-    /// Returns the number of bytes freed.
-    @discardableResult
-    public static func run(root: URL, retentionDays: Int, now: Date) -> Int64 {
+    /// Recordings whose sound is older than the owner wants. Changes nothing.
+    public static func due(root: URL, retentionDays: Int, now: Date) -> [URL] {
+        if retentionDays <= 0 { return [] }
         var folders: [String: URL] = [:]
         let sessions = SessionStore.sessionFolders(in: root).map { folder -> RetentionSession in
             folders[folder.lastPathComponent] = folder
@@ -15,11 +15,24 @@ public enum RetentionCleaner {
                 hasManifest: manifest != nil, audioDeleted: manifest?.audioDeletedAt != nil
             )
         }
-        var freed: Int64 = 0
-        for name in RetentionPolicy.sessionsToClean(sessions, retentionDays: retentionDays, now: now) {
+        return RetentionPolicy.sessionsToClean(sessions, retentionDays: retentionDays, now: now).compactMap { folders[$0] }
             // Whatever the status says, the sound is all there is without a transcript.
-            guard let folder = folders[name], SessionStore.hasText(SessionStore.transcriptFile, in: folder),
-                  var manifest = SessionStore.manifest(in: folder) else { continue }
+            .filter { SessionStore.hasText(SessionStore.transcriptFile, in: $0) }
+    }
+
+    /// Deletes what an earlier look, written down in `log`, has found due too. Returns the number of bytes freed.
+    @discardableResult
+    public static func run(root: URL, retentionDays: Int, now: Date, log file: URL) -> Int64 {
+        let due = due(root: root, retentionDays: retentionDays, now: now)
+        var log = DueLog.read(file)
+        let old = log
+        let confirmed = Set(log.confirm(due.map(\.lastPathComponent), in: root.path, now: now))
+        if log != old {
+            do { try log.write(to: file) } catch { return 0 }
+        }
+        var freed: Int64 = 0
+        for folder in due where confirmed.contains(folder.lastPathComponent) {
+            guard var manifest = SessionStore.manifest(in: folder) else { continue }
             let result = delete(RetentionPolicy.audioFiles.filter(manifest.tracks.contains), in: folder)
             freed += result.freed
             guard result.isComplete else { continue }

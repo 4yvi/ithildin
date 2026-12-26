@@ -47,11 +47,19 @@ public struct CallWatch: Sendable {
     }
 
     public static let goneDelay: TimeInterval = 60
+    /// A voice message or a dictation uses the microphone too, but not for so long.
+    public static let offerDelay: TimeInterval = 20
+    /// The program that is being recorded speaks again: there is nothing to doubt.
+    public static let returnDelay: TimeInterval = 3
 
     /// The program of the call, until it is gone.
     public private(set) var app: String?
     public var isOn: Bool { detector.inCall }
-    private var detector = MeetingDetector()
+    /// The program that is being recorded. As long as it can be seen, no other one takes its place.
+    public var recorded: String?
+    /// It uses the microphone, but not yet long enough for a call.
+    public private(set) var candidate: String?
+    private var detector = MeetingDetector(startDelay: offerDelay)
     private var missingSince: Date?
 
     public init() {}
@@ -61,15 +69,36 @@ public struct CallWatch: Sendable {
         [detector.deadline, missingSince?.addingTimeInterval(Self.goneDelay)].compactMap { $0 }.min()
     }
 
+    /// The owner records: what the program does is a call, however short it has been so far.
+    public mutating func beginNow() {
+        guard !isOn, let candidate else { return }
+        app = candidate
+        self.candidate = nil
+        missingSince = nil
+        detector.begin()
+    }
+
+    /// Whose microphone counts. During a call only its own program, another one is another call.
+    private func caller(in snapshot: AudioSnapshot) -> String? {
+        let speaking = snapshot.apps { $0.usesInput }
+        let own = isOn ? app : recorded.flatMap { snapshot.apps().contains($0) ? $0 : nil }
+        if isOn || own != nil { return own.flatMap { speaking.contains($0) ? $0 : nil } }
+        return candidate.flatMap { speaking.contains($0) ? $0 : nil } ?? speaking.min()
+    }
+
     public mutating func update(_ snapshot: AudioSnapshot, now: Date) -> [Event] {
         var events: [Event] = []
-        let speaking = snapshot.apps { $0.usesInput }
-        // During a call only its own program counts, another one is another call.
-        let caller = isOn ? app.flatMap { speaking.contains($0) ? $0 : nil } : speaking.min()
+        let caller = caller(in: snapshot)
+        if !isOn {
+            if caller != candidate { detector.forget() }
+            candidate = caller
+            detector.startDelay = caller != nil && caller == recorded ? Self.returnDelay : Self.offerDelay
+        }
         switch detector.update(micActive: caller != nil, callAppRunning: true, now: now) {
         case .callStarted:
             guard let caller else { break }
             app = caller
+            candidate = nil
             missingSince = nil
             events.append(.started(app: caller))
         case .callEnded:
@@ -85,7 +114,7 @@ public struct CallWatch: Sendable {
         missingSince = since
         if now.timeIntervalSince(since) >= Self.goneDelay {
             events.append(.gone(app: app))
-            self = CallWatch()
+            (self.app, missingSince) = (nil, nil)
         }
         return events
     }

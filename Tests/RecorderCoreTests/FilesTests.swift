@@ -29,6 +29,9 @@ private final class Place {
         return folder
     }
 
+    let day = 86_400.0
+    var log: URL { root.deletingLastPathComponent().appendingPathComponent("due.json") }
+    func clean(_ days: Int, _ now: Date) -> Int64 { RetentionCleaner.run(root: root, retentionDays: days, now: now, log: log) }
     func files(_ folder: URL) -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []) }
     func hasSound(_ folder: URL) -> Bool { files(folder).isSuperset(of: RetentionPolicy.audioFiles) }
 }
@@ -43,12 +46,32 @@ struct FilesTests {
             try place.session("2026-01-04_10-00-00", state: nil), try place.session("2026-01-05_10-00-00", transcript: false),
             try place.session("2026-01-06_10-00-00", ended: false), try place.session("Holiday")
         ]
-        #expect(RetentionCleaner.run(root: place.root, retentionDays: 0, now: place.now) == 0 && place.hasSound(old))
-        #expect(RetentionCleaner.run(root: place.root, retentionDays: 30, now: place.now) == 4000)
+        #expect(place.clean(0, place.now) == 0 && place.clean(0, place.now + place.day) == 0 && place.hasSound(old))
+        #expect(RetentionCleaner.due(root: place.root, retentionDays: 30, now: place.now).map(\.lastPathComponent) == [old.lastPathComponent])
+        #expect(place.clean(30, place.now - place.day) == 0 && place.hasSound(old))
+        #expect(place.clean(30, place.now) == 4000)
         #expect(place.files(old) == ["manifest.json", "transcription.json", "transcript.md", "notes.txt"])
         #expect(SessionStore.manifest(in: old)?.audioDeletedAt == place.now)
         for folder in kept { #expect(place.hasSound(folder), "\(folder.lastPathComponent)") }
-        #expect(RetentionCleaner.run(root: place.root, retentionDays: 30, now: place.now) == 0)
+        #expect(place.clean(30, place.now) == 0)
+    }
+
+    /// Everything seems old for a moment. Only what is so on another day too may go.
+    @Test func aClockThatJumpsDeletesNothing() throws {
+        let place = try Place(), folder = try place.session("2026-01-02_10-00-00", ageDays: 5), year = 365 * place.day
+        #expect(place.clean(30, place.now) == 0)
+        #expect(place.clean(30, place.now + year) == 0 && place.clean(30, place.now + year + 3600) == 0)
+        // It is right again: the earlier look does not count any more.
+        #expect(place.clean(30, place.now + place.day) == 0)
+        #expect(place.clean(30, place.now + year + 2 * place.day) == 0 && place.hasSound(folder))
+        // Another folder begins anew, and so does a look from the future.
+        #expect(RetentionCleaner.run(root: place.outside, retentionDays: 30, now: place.now, log: place.log) == 0)
+        #expect(place.clean(30, place.now + 27 * place.day) == 0 && place.clean(30, place.now + 26 * place.day) == 0)
+        #expect(place.clean(30, place.now + 28 * place.day) == 4000)
+        // Without a memory nothing goes.
+        try FileManager.default.removeItem(at: place.log)
+        let other = try place.session("2026-01-03_10-00-00")
+        #expect(place.clean(30, place.now) == 0 && place.hasSound(other))
     }
 
     @Test func linksLeadNowhere() throws {
@@ -64,7 +87,7 @@ struct FilesTests {
         // A track the manifest does not know.
         let foreign = try place.session("2026-01-03_10-00-00", tracks: ["me.m4a"])
 
-        #expect(RetentionCleaner.run(root: place.root, retentionDays: 7, now: place.now) == 4000)
+        #expect(place.clean(7, place.now - place.day) == 0 && place.clean(7, place.now) == 4000)
         #expect(place.hasSound(elsewhere) && files.fileExists(atPath: song.path))
         #expect(place.files(session).contains("me.m4a") && SessionStore.manifest(in: session)?.audioDeletedAt == nil)
         #expect(place.files(foreign).contains("others.m4a") && !place.files(foreign).contains("me.m4a"))
@@ -105,14 +128,30 @@ struct FilesTests {
     }
 
     @Test func theModelsOfMeetingReporterAreUsedInPlace() throws {
-        let place = try Place(), own = place.root, old = place.outside, spec = ModelCatalog.vad
+        let place = try Place(), own = place.root, old = place.outside, zeros = Data(count: 1000)
+        let spec = ModelSpec(
+            id: "x", fileName: "x.bin", url: ModelCatalog.vad.url, bytes: 1000,
+            sha256: "541b3e9daa09b20bf85fa273e5cbd3e80185aa4ec298e765db87742b70138a53"
+        )
         let locator = ModelLocator(own: own, others: [old])
-        #expect(locator.url(for: spec) == nil)
-        try Data(count: 885_098).write(to: old.appendingPathComponent(spec.fileName))
-        #expect(locator.url(for: spec) == old.appendingPathComponent(spec.fileName))
-        // Cut off in the middle.
-        try Data(count: 1000).write(to: own.appendingPathComponent(spec.fileName))
-        #expect(locator.url(for: spec) == old.appendingPathComponent(spec.fileName))
+        #expect(try locator.url(for: spec) == nil)
+        try zeros.write(to: old.appendingPathComponent(spec.fileName))
+        #expect(try locator.url(for: spec) == old.appendingPathComponent(spec.fileName))
+        // Cut off in the middle, and of the right size with something else in it.
+        for wrong in [Data(count: 500), Data(repeating: 1, count: 1000)] {
+            try wrong.write(to: own.appendingPathComponent(spec.fileName))
+            #expect(try locator.url(for: spec) == old.appendingPathComponent(spec.fileName))
+        }
+        // It is not read again while its size and date are the same, and it is once they are not.
+        let file = old.appendingPathComponent(spec.fileName), date = Date(timeIntervalSince1970: 1_790_000_000)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        #expect(try locator.url(for: spec) == file)
+        try Data(repeating: 2, count: 1000).write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path)
+        #expect(try locator.url(for: spec, isCancelled: { true }) == file)
+        try FileManager.default.setAttributes([.modificationDate: date + 1], ofItemAtPath: file.path)
+        #expect(throws: CancellationError.self) { try locator.url(for: spec, isCancelled: { true }) }
+        #expect(try locator.url(for: spec) == nil)
     }
 
     @Test func theSettingsOfMeetingReporter() throws {

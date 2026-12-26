@@ -11,7 +11,8 @@ public enum MeetingEvent: Equatable, Sendable {
 /// Debounced: a call must look active for `startDelay` seconds before it is reported,
 /// and look inactive for `endDelay` seconds before it is reported as ended.
 public struct MeetingDetector: Sendable {
-    public let startDelay: TimeInterval
+    /// May change while nothing is going on.
+    public var startDelay: TimeInterval
     public let endDelay: TimeInterval
     public private(set) var inCall = false
 
@@ -27,6 +28,15 @@ public struct MeetingDetector: Sendable {
     public var deadline: Date? {
         candidateSince?.addingTimeInterval(startDelay) ?? idleSince?.addingTimeInterval(endDelay)
     }
+
+    /// Somebody knows for sure that a call is on.
+    public mutating func begin() {
+        inCall = true
+        forget()
+    }
+
+    /// What has been seen so far was about something else.
+    public mutating func forget() { (candidateSince, idleSince) = (nil, nil) }
 
     /// Feed the current signals; returns an event when the debounced state changes.
     public mutating func update(micActive: Bool, callAppRunning: Bool, now: Date) -> MeetingEvent? {

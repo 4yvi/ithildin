@@ -54,9 +54,8 @@ struct LocalEngines: TextEngines {
         let model = try await model(ModelCatalog.summarizer, progress)
         try Task.checkCancellation()
         progress(.summarizing, 0)
-        let server = try LlamaServer(binary: binary, model: model)
+        let server = try await LlamaServer.ready { try LlamaServer(binary: binary, model: model) }
         defer { server.end() }
-        try await server.waitUntilReady()
         let text = lines.joined(separator: "\n")
         if text.count <= Self.mostCharacters {
             return try await server.complete(system: SummaryPrompt.system, user: SummaryPrompt.single(transcript: text), maxTokens: 2000)
@@ -74,7 +73,8 @@ struct LocalEngines: TextEngines {
     func settle() { _ = WhisperEngine.work.wait(timeout: .now() + 3) }
 
     private func model(_ spec: ModelSpec, _ progress: @escaping @Sendable (TranscriptionState, Int) -> Void) async throws -> URL {
-        if let url = models.url(for: spec) { return url }
+        let models = models
+        if let url = try await Background.run({ try models.url(for: spec, isCancelled: $0) }) { return url }
         guard mayDownload else { throw ModelDownloader.Problem.missing }
         return try await ModelDownloader.download(spec, to: models.own) { progress(.downloadingModel, $0) }
     }

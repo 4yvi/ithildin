@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import CalendarCore
 import Foundation
@@ -33,9 +34,12 @@ private final class FakeSignals: CallSignalling {
 private struct NoMicrophone: Error {}
 
 private final class FakeSound: SoundRecording, @unchecked Sendable {
-    var fails = false, isRunning = false
+    var fails = false, isRunning = false, opens = true
+    var onEvent: @Sendable (SoundEvent) -> Void = { _ in }
 
-    func start(in folder: URL) async throws {
+    func start(in folder: URL, onEvent: @escaping @Sendable (SoundEvent) -> Void) async throws {
+        self.onEvent = onEvent
+        while !opens { try await Task.sleep(for: .milliseconds(2)) }
         for file in RetentionPolicy.audioFiles { try Data(count: 5000).write(to: folder.appendingPathComponent(file)) }
         if fails { throw NoMicrophone() }
         isRunning = true
@@ -47,7 +51,7 @@ private final class FakeSound: SoundRecording, @unchecked Sendable {
 
 /// Hears what it is told, or waits to be let go.
 private final class FakeEngines: TextEngines, @unchecked Sendable {
-    var canTranscribe = true, waits = false
+    var canTranscribe = true, waits = false, summaryFails = false
     var speech = Speech(segments: [TranscriptSegment(start: 1, end: 2, text: "The moon base is ready", speaker: .me)], language: "en")
     var wasStopped = false
 
@@ -62,7 +66,12 @@ private final class FakeEngines: TextEngines, @unchecked Sendable {
         return speech
     }
 
-    func summarize(_ lines: [String], progress: @escaping @Sendable (TranscriptionState, Int) -> Void) async throws -> String { "## " + lines.joined() }
+    func summarize(_ lines: [String], progress: @escaping @Sendable (TranscriptionState, Int) -> Void) async throws -> String {
+        if summaryFails { throw NoMicrophone() }
+        return "## " + lines.joined()
+    }
+
+
     func settle() {}
 }
 
@@ -78,6 +87,7 @@ private final class Stage {
     let signals = FakeSignals(), sound = FakeSound(), engines = FakeEngines(), calendar = FakeCalendar()
     var now = Date(timeIntervalSince1970: 1_790_000_000)
     var isOldRunning = false, access = AccessState.granted, asked = 0, opened: [URL] = []
+    var free: Int64? = 50_000_000_000, oldSettings = MeetingReporterImport.absent
     private(set) var recorder: RecorderService!
     private(set) var model: IslandModel!
     var states: LiveStates!
@@ -88,10 +98,13 @@ private final class Stage {
             asked += 1
             done()
         })
+        let memory = ServiceMemory(home: HomeFolder(environment: ["ITHILDIN_HOME": home.path], applicationSupport: home))
+        if takeOver { memory.set(.recorderIsOurs) }
         let world = RecorderWorld(
-            memory: ServiceMemory(home: HomeFolder(environment: ["ITHILDIN_HOME": home.path], applicationSupport: home)), usualFolder: home.appendingPathComponent("Recordings"), onlyInside: home,
+            memory: memory, usualFolder: home.appendingPathComponent("Recordings"), onlyInside: home,
             signals: signals, makeSound: { [sound] in sound }, access: access, engines: engines,
             hasPredecessor: { hasPredecessor }, isOldAppRunning: { [unowned self] in isOldRunning },
+            oldSettings: { [unowned self] in oldSettings }, freeSpace: { [unowned self] _ in free }, dueLog: home.appendingPathComponent("due.json"),
             now: { [unowned self] in now }, open: { [unowned self] in opened.append($0) }
         )
         recorder = RecorderService(world: world, settings: Settings())
@@ -101,8 +114,8 @@ private final class Stage {
         (services.states, services.recorder) = (states, recorder)
         model = IslandModel(services: services)
         model.onSettings = { [unowned self] in recorder.settings = $0 }
+        recorder.adopt = { [unowned self] in model.settings = $0 }
         recorder.begin()
-        if takeOver { recorder.takeOverRecording() }
     }
 
     func end() {
@@ -126,7 +139,14 @@ private final class Stage {
         }
     }
 
-    func call(_ app: String = zoom, seconds: Double = 5) { sound(app, usesInput: true, seconds: seconds) }
+    /// The owner looks at the plan and agrees.
+    func takeOver() async throws {
+        recorder.planTakeover()
+        try await wait { self.recorder.takeoverPlan != nil }
+        recorder.takeOverRecording()
+    }
+
+    func call(_ app: String = zoom, seconds: Double = 25) { sound(app, usesInput: true, seconds: seconds) }
 
     func record() async throws {
         recorder.start()
@@ -151,11 +171,15 @@ struct RecorderTests {
         stage.recorder.start()
         #expect(!stage.sound.isRunning && stage.sessions.isEmpty)
         stage.oldApp(isRunning: true)
+        stage.recorder.planTakeover()
         stage.recorder.takeOverRecording()
         #expect(!stage.signals.isOn && stage.recorder.recorderTakeover?.isRunning == true)
         stage.oldApp(isRunning: false)
-        #expect(!stage.signals.isOn)
+        #expect(!stage.signals.isOn && stage.recorder.takeoverPlan == nil)
+        // Not without a look at what will happen.
         stage.recorder.takeOverRecording()
+        #expect(!stage.signals.isOn)
+        try await stage.takeOver()
         #expect(stage.signals.isOn && stage.recorder.recorderTakeover == nil)
         // The other one is back.
         stage.oldApp(isRunning: true)
@@ -170,26 +194,93 @@ struct RecorderTests {
         #expect(stage.signals.isOn && stage.recorder.recorderTakeover == nil)
     }
 
-    @Test func theOldSettingsComeAlongOnce() throws {
+    @Test func theOldSettingsAreReadAnewEveryTime() throws {
         let name = "ithildin-test-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name)), domain = name + ".old"
         defer { [name, domain].forEach(defaults.removePersistentDomain) }
         let usual = HomeFolder(environment: [:], applicationSupport: URL(fileURLWithPath: "/nowhere")), memory = ServiceMemory(home: usual, defaults: defaults)
         let old = RecorderSettings(recordingsFolder: URL(fileURLWithPath: "/x/meetings"), suggestOnCall: false, retentionDays: 90, summarize: false)
         defaults.setPersistentDomain(["settings.v1": try JSONEncoder().encode(old)], forName: domain)
-        let new = try #require(memory.migratedRecorder(Settings(), domain: domain))
-        #expect(!new.offersToRecord && !new.writesSummary && new.keepAudioDays == 90 && new.recordingsFolder == "/x/meetings")
-        #expect(memory.migratedRecorder(Settings(), domain: domain) == nil && !memory.has(.meetingReporterWasUnreadable))
-    }
-
-    @Test func unreadableSettingsDeleteNothing() throws {
-        let name = "ithildin-test-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name)), domain = name + ".old"
-        defer { [name, domain].forEach(defaults.removePersistentDomain) }
-        let memory = ServiceMemory(home: HomeFolder(environment: [:], applicationSupport: URL(fileURLWithPath: "/nowhere")), defaults: defaults)
+        #expect(memory.oldRecorderSettings(domain: domain) == .found(old))
         defaults.setPersistentDomain(["settings.v1": "?"], forName: domain)
-        #expect(memory.migratedRecorder(Settings(), domain: domain)?.keepAudioDays == 0 && memory.has(.meetingReporterWasUnreadable))
+        #expect(memory.oldRecorderSettings(domain: domain) == .unreadable)
         // A home of its own never looks.
         let debug = ServiceMemory(home: HomeFolder(environment: ["ITHILDIN_HOME": "/nowhere/x"], applicationSupport: URL(fileURLWithPath: "/nowhere")), defaults: defaults)
-        #expect(debug.migratedRecorder(Settings(), domain: domain) == nil)
+        #expect(debug.oldRecorderSettings(domain: domain) == .absent)
+    }
+
+    /// A finished recording with sound and a transcript.
+    private func old(_ days: Double, _ stage: Stage, in parent: URL? = nil) throws -> URL {
+        let manifest = RecordingManifest(
+            startedAt: stage.now - days * 86_400, endedAt: stage.now - days * 86_400 + 60, trigger: .manual, tracks: RetentionPolicy.audioFiles
+        )
+        let folder = try SessionStore.create(in: parent ?? stage.recordings, manifest)
+        for file in RetentionPolicy.audioFiles { try Data(count: 3000).write(to: folder.appendingPathComponent(file)) }
+        SessionStore.write(TranscriptionStatus(state: .done), in: folder)
+        try Data("text".utf8).write(to: folder.appendingPathComponent("transcript.md"))
+        return folder
+    }
+
+    /// 30 days at the first start, "always" when it is taken over: nothing may go.
+    @Test func whatCountsAreTheSettingsAtTheMomentOfTakingOver() async throws {
+        let stage = try Stage(takeOver: false)
+        defer { stage.end() }
+        let folder = try old(40, stage), other = stage.home.appendingPathComponent("Other")
+        stage.oldSettings = .found(RecorderSettings(retentionDays: 30))
+        stage.recorder.planTakeover()
+        try await wait { stage.recorder.takeoverPlan != nil }
+        #expect(stage.recorder.takeoverPlan == RecorderTakeoverPlan(keepAudioDays: 30, losingSound: 1))
+        // The owner changes it over there and only then agrees: he is asked anew.
+        stage.oldSettings = .found(RecorderSettings(recordingsFolder: other, suggestOnCall: false, retentionDays: 0, summarize: false))
+        stage.recorder.takeOverRecording()
+        #expect(stage.recorder.recorderTakeover != nil)
+        try await wait { stage.recorder.takeoverPlan == RecorderTakeoverPlan(keepAudioDays: 0, losingSound: 0) }
+        stage.recorder.takeOverRecording()
+        let settings = stage.model.settings
+        #expect(stage.recorder.recorderTakeover == nil && settings.keepAudioDays == 0 && !settings.offersToRecord && !settings.writesSummary)
+        #expect(stage.recorder.folder.path == other.path)
+        for _ in 0..<3 {
+            stage.recorder.upkeep()
+            try await Task.sleep(for: .milliseconds(100))
+            stage.now += 86_400
+        }
+        #expect(SessionStore.size(of: "me.m4a", in: folder) == 3000)
+    }
+
+    @Test func unreadableSettingsDeleteNothing() async throws {
+        let stage = try Stage(takeOver: false)
+        defer { stage.end() }
+        stage.oldSettings = .unreadable
+        _ = try old(40, stage)
+        try await stage.takeOver()
+        #expect(stage.model.settings.keepAudioDays == 0 && stage.recorder.recorderNote == .oldSettingsUnreadable)
+    }
+
+    /// A setting that could not be kept must not be worked with.
+    @Test func withoutTheSettingsNothingIsTakenOver() async throws {
+        let stage = try Stage(takeOver: false)
+        defer { stage.end() }
+        stage.recorder.adopt = { _ in }
+        stage.oldSettings = .found(RecorderSettings(retentionDays: 0))
+        try await stage.takeOver()
+        #expect(stage.recorder.recorderTakeover != nil && !stage.signals.isOn)
+    }
+
+    /// However soon the next cleaning would have been.
+    @Test func aChangeGivesTimeToThink() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        func wait() -> Double { stage.recorder.upkeepTimer?.fireDate.timeIntervalSinceNow ?? 0 }
+        #expect(wait() < 21)
+        stage.model.settings.keepAudioDays = 7
+        #expect(wait() > 59 && wait() < 61)
+        stage.now += 50
+        stage.model.settings.recordingsFolder = stage.home.path + "/Other"
+        #expect(wait() > 59)
+        // Meeting Reporter comes and goes in the meantime.
+        stage.now += 10
+        stage.oldApp(isRunning: true)
+        stage.oldApp(isRunning: false)
+        #expect(wait() > 49)
     }
 
     @Test func aDebugRunStaysInItsHome() throws {
@@ -210,7 +301,7 @@ struct RecorderTests {
         defer { stage.end() }
         stage.calendar.meeting = CurrentMeeting(id: "7", title: "Moon base")
         #expect(stage.states.active == [.idle])
-        stage.call(seconds: 2)
+        stage.call(seconds: 15)
         #expect(stage.states.active == [.idle])
         stage.call()
         #expect(stage.states.active == [.offer] && stage.recorder.eventID == "7" && stage.recorder.phase == .offering)
@@ -234,6 +325,59 @@ struct RecorderTests {
         #expect(stage.opened.map(\.lastPathComponent) == ["summary.md"] && !stage.states.active.contains(.ready))
         // The call is still on, but it is not offered again.
         #expect(stage.states.active == [.call])
+    }
+
+    /// Another program takes the microphone for a moment while the owner is muted.
+    @Test func aBrowserDoesNotTakeTheRecordingOver() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.call()
+        try await stage.record()
+        stage.sound(zoom, seconds: 12)
+        stage.model.perform(.keepRecording)
+        let running: Set<String> = [zoom, "com.google.Chrome"]
+        for (seconds, speaks) in [(3, true), (300, false), (40, true), (300, false)] {
+            stage.signals.now = AudioSnapshot(processes: [
+                AudioProcess(bundleID: zoom, usesInput: false), AudioProcess(bundleID: speaks ? "com.google.Chrome" : nil, usesInput: speaks)
+            ], runningApps: running)
+            for _ in 0..<seconds {
+                stage.signals.look()
+                stage.now += 1
+            }
+            #expect(stage.states.active == [.rec] && stage.recorder.callName == "Zoom")
+        }
+        #expect(stage.sound.isRunning)
+    }
+
+    /// The owner has said to go on, and that holds while it is the same program.
+    @Test func goingOnHoldsForTheSameProgram() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.call()
+        try await stage.record()
+        stage.sound(zoom, seconds: 12)
+        #expect(stage.states.active == [.stop])
+        stage.model.perform(.keepRecording)
+        stage.call()
+        stage.sound(nil, seconds: 3600)
+        #expect(stage.states.active == [.rec] && stage.sound.isRunning)
+        // Another program is another call: its end counts again.
+        stage.call("com.google.Chrome")
+        stage.sound("com.google.Chrome", seconds: 12)
+        #expect(stage.states.active == [.stop])
+        stage.sound(nil, seconds: 62)
+        try await wait { !stage.sound.isRunning }
+    }
+
+    @Test func pressedEarlyItStillBelongsToTheCall() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.call(seconds: 5)
+        #expect(stage.states.active == [.idle])
+        try await stage.record()
+        #expect(stage.manifest?.appName == "Zoom" && stage.manifest?.trigger == .callDetected)
+        stage.sound(nil, seconds: 62)
+        try await wait { !stage.sound.isRunning }
     }
 
     @Test func aMutedMicrophoneDoesNotStopTheRecording() async throws {
@@ -339,6 +483,120 @@ struct RecorderTests {
         #expect(stage.recorder.recorderNote == nil)
     }
 
+    /// The microphone may be on before everything else is.
+    @Test func itIsShownAndCanBeStoppedFromTheFirstMoment() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.sound.opens = false
+        stage.recorder.start()
+        #expect(stage.states.active == [.rec] && stage.recorder.running != nil)
+        stage.recorder.stop()
+        #expect(stage.states.active == [.rec])
+        stage.sound.opens = true
+        try await wait { stage.manifest?.endedAt != nil }
+        #expect(!stage.sound.isRunning && !stage.states.active.contains(.rec))
+    }
+
+    @Test func oneSideIsEnoughButItIsSeen() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        try await stage.record()
+        #expect(stage.model.builder.content(of: .rec).mark == .eq)
+        for (event, trouble) in [
+            (SoundEvent.lost(.call), Phrase.callIsLost), (.lost(.microphone), .nothingIsHeard), (.back(.call), .microphoneIsLost), (.back(.microphone), nil)
+        ] {
+            stage.sound.onEvent(event)
+            try await wait { stage.recorder.recordingTrouble == trouble }
+            let content = stage.model.builder.content(of: .rec)
+            #expect(stage.states.active == [.rec] && content.mark == (trouble == nil ? .eq : .bang) && stage.sound.isRunning)
+            if let trouble { #expect(content.detail == trouble(.en)) }
+        }
+    }
+
+    @Test(arguments: [true, false]) func whatCannotBeWrittenIsClosedAndTold(answers: Bool) async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        try await stage.record()
+        stage.now += 90
+        stage.sound.onEvent(.cannotWrite)
+        stage.sound.onEvent(.cannotWrite)
+        try await wait { stage.manifest?.endedAt != nil && !stage.sound.isRunning && stage.states.active.contains(.ready) }
+        #expect(stage.manifest?.duration == 90 && stage.sessions.first.map { SessionStore.size(of: "me.m4a", in: $0) } == 5000)
+        #expect(stage.states.active.contains(.stop) && stage.recorder.phase == .idle)
+        let content = stage.model.builder.content(of: .stop)
+        #expect(content.title == "The recording has stopped" && content.detail == Phrase.recordingCutOff(.en))
+        if answers { stage.model.perform(content.buttons[1].action) } else { stage.model.timedOut(.stop) }
+        #expect(!stage.states.active.contains(.stop) && stage.recorder.recorderNote == .recordingCutOff)
+        try await stage.record()
+        #expect(stage.recorder.recorderNote == nil && stage.states.active.contains(.rec))
+    }
+
+    /// The menu of the system has its own button. The owner knows what he has done.
+    @Test func stoppedInTheMenuOfTheSystemItStopsAltogether() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        try await stage.record()
+        stage.sound.onEvent(.stoppedByOwner)
+        try await wait { !stage.sound.isRunning && stage.manifest?.endedAt != nil }
+        #expect(!stage.states.active.contains(.stop) && !stage.states.active.contains(.rec) && stage.recorder.recorderNote == nil)
+    }
+
+    @Test func aFullDisk() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.free = 400_000_000
+        stage.recorder.start()
+        #expect(stage.recorder.recorderNote == .diskIsFull && stage.sessions.isEmpty && stage.states.active == [.idle])
+        // Not every disk tells.
+        stage.free = nil
+        try await stage.record()
+        stage.free = 200_000_000
+        stage.recorder.lookAtSpace()
+        #expect(stage.states.active == [.rec])
+        stage.free = 100_000_000
+        stage.recorder.lookAtSpace()
+        try await wait { !stage.sound.isRunning && stage.manifest?.endedAt != nil }
+        #expect(stage.states.active.contains(.stop) && stage.recorder.recorderNote == .diskIsFullStopped)
+        #expect((RecorderWorld.freeSpace(stage.home.appendingPathComponent("not/there")) ?? 0) > 0)
+    }
+
+    @Test func aTranscriptWithoutASummaryIsReady() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.engines.summaryFails = true
+        try await stage.record()
+        stage.recorder.stop()
+        try await wait { stage.states.active == [.ready] }
+        let row = try #require(stage.recorder.recent.first), folder = try #require(stage.sessions.first)
+        #expect(row.stage == .ready && row.summaryProblem != nil && SessionStore.status(in: folder)?.state == .done)
+        #expect(stage.model.builder.content(of: .ready).title == "Transcript ready")
+        // Again, and whatever the settings say.
+        stage.engines.summaryFails = false
+        stage.model.settings.writesSummary = false
+        stage.recorder.transcribe(row.id)
+        try await wait { stage.recorder.recent.first.map { $0.stage == .ready && $0.summaryProblem == nil } == true }
+        #expect(SessionStore.hasText("summary.md", in: folder))
+    }
+
+    /// Without a notch, or with a closed lid.
+    @Test func theSignInTheMenuBar() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        _ = NSApplication.shared
+        var opened = 0
+        let item = RecordingItem(model: stage.model) { opened += 1 }
+        #expect(!item.isNeeded(hasNotch: false))
+        try await stage.record()
+        stage.now += 65
+        #expect(item.isNeeded(hasNotch: false) && !item.isNeeded(hasNotch: true) && item.title(at: stage.now).string == "● 01:05")
+        let menu = item.makeMenu()
+        #expect(menu.items.map(\.title) == ["Stop recording", "Settings"])
+        menu.performActionForItem(at: 1)
+        menu.performActionForItem(at: 0)
+        try await wait { !stage.sound.isRunning }
+        #expect(opened == 1 && !item.isNeeded(hasNotch: false))
+    }
+
     @Test func besideMeetingReporterOnlyTheRecordingGoesOn() async throws {
         let stage = try Stage()
         defer { stage.end() }
@@ -405,9 +663,13 @@ struct RecorderTests {
         try await Task.sleep(for: .milliseconds(200))
         #expect(SessionStore.manifest(in: old)?.audioDeletedAt == nil && SessionStore.manifest(in: cut)?.endedAt == nil)
 
-        stage.recorder.takeOverRecording()
+        try await stage.takeOver()
         stage.recorder.upkeep()
         try await wait { SessionStore.status(in: cut)?.state == .done }
+        #expect(SessionStore.size(of: "me.m4a", in: old) == 3000)
+        stage.now += 86_400
+        stage.recorder.upkeep()
+        try await wait { SessionStore.manifest(in: old)?.audioDeletedAt != nil }
         #expect(SessionStore.manifest(in: old)?.audioDeletedAt == stage.now && SessionStore.size(of: "me.m4a", in: old) == nil)
         #expect(SessionStore.manifest(in: cut)?.duration == 60 && SessionStore.size(of: "me.m4a", in: cut) == 3000)
     }
@@ -422,67 +684,7 @@ struct RecorderTests {
         #expect(stage.recorder.recent.map(\.stage) == [.waiting] && stage.sessions.first.flatMap(SessionStore.status) == nil)
     }
 
-    // MARK: - Files and helpers
-
-    private func tone(_ rate: Double, _ channels: AVAudioChannelCount, seconds: Double) throws -> AVAudioPCMBuffer {
-        let layout = try #require(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | channels))
-        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, interleaved: false, channelLayout: layout)
-        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * seconds)))
-        buffer.frameLength = buffer.frameCapacity
-        // Only the last channel says anything.
-        for frame in 0..<Int(buffer.frameLength) {
-            for channel in 0..<Int(channels) {
-                buffer.floatChannelData?[channel][frame] = channel == Int(channels) - 1 ? sinf(Float(Double(frame) / rate * 2 * .pi * 440)) * 0.5 : 0
-            }
-        }
-        return buffer
-    }
-
-    /// Headsets come with 16 kHz, studio devices with many channels.
-    @Test(arguments: [(8000.0, 1), (16_000, 1), (44_100, 1), (48_000, 2), (96_000, 4), (192_000, 1)])
-    func everyMicrophoneFits(rate: Double, channels: Int) throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
-        defer { try? FileManager.default.removeItem(at: url) }
-        let writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000)
-        for second in 1...3 { writer.append(try tone(rate, AVAudioChannelCount(channels), seconds: 1), end: Double(second)) }
-        writer.finish()
-        let samples = try AudioLoader.samples(url)
-        #expect(abs(Double(samples.count) / 16_000 - 3) < 0.15, "\(samples.count)")
-        #expect((samples.map(abs).max() ?? 0) > 0.3)
-    }
-
-    /// Another microphone in the middle and a pause before it: the time stays right.
-    @Test func aPauseBecomesSilence() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
-        defer { try? FileManager.default.removeItem(at: url) }
-        let writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000)
-        writer.append(try tone(48_000, 1, seconds: 1), end: 1)
-        writer.append(try tone(24_000, 1, seconds: 1), end: 5)
-        writer.finish()
-        let samples = try AudioLoader.samples(url)
-        #expect(abs(Double(samples.count) / 16_000 - 5) < 0.15)
-        #expect((samples[24_000..<56_000].map(abs).max() ?? 1) < 0.01 && (samples[66_000..<78_000].map(abs).max() ?? 0) > 0.3)
-    }
-
-    /// As a crash would leave it.
-    @Test func anUnfinishedTrackCanBeRead() async throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a"), copy = url.appendingPathExtension("m4a")
-        defer { [url, copy].forEach { try? FileManager.default.removeItem(at: $0) } }
-        let writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000)
-        for second in 1...20 {
-            writer.append(try tone(48_000, 1, seconds: 1), end: Double(second))
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        var seconds = 0.0
-        for _ in 0..<100 where seconds < 9 {
-            try await Task.sleep(for: .milliseconds(20))
-            try? FileManager.default.removeItem(at: copy)
-            try FileManager.default.copyItem(at: url, to: copy)
-            seconds = Double((try? AudioLoader.samples(copy).count) ?? 0) / 16_000
-        }
-        #expect(seconds >= 9)
-        writer.finish()
-    }
+    // MARK: - The system
 
     /// The server is not left behind when the app is gone: then the pipe ends.
     @Test func theServerEndsWithTheApp() async throws {
@@ -521,5 +723,126 @@ struct RecorderTests {
         let before = answers
         try await Task.sleep(for: .milliseconds(300))
         #expect(answers == before)
+    }
+}
+
+/// Not on the main thread: all of this takes a while, and the hooks of Claude in the other tests wait only for a moment.
+@Suite(.serialized)
+struct SoundFileTests {
+    private func tone(_ rate: Double, _ channels: AVAudioChannelCount, seconds: Double) throws -> AVAudioPCMBuffer {
+        let layout = try #require(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | channels))
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, interleaved: false, channelLayout: layout)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * seconds)))
+        buffer.frameLength = buffer.frameCapacity
+        // Only the last channel says anything.
+        for frame in 0..<Int(buffer.frameLength) {
+            for channel in 0..<Int(channels) {
+                buffer.floatChannelData?[channel][frame] = channel == Int(channels) - 1 ? sinf(Float(Double(frame) / rate * 2 * .pi * 440)) * 0.5 : 0
+            }
+        }
+        return buffer
+    }
+
+    /// Headsets come with 16 kHz, studio devices with many channels.
+    @Test(arguments: [(8000.0, 1), (16_000, 1), (44_100, 1), (48_000, 2), (96_000, 4), (192_000, 1)])
+    func everyMicrophoneFits(rate: Double, channels: Int) throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000)
+        for second in 1...3 { writer.append(try tone(rate, AVAudioChannelCount(channels), seconds: 1), end: Double(second)) }
+        writer.finish()
+        let samples = try AudioLoader.samples(url)
+        #expect(abs(Double(samples.count) / 16_000 - 3) < 0.15, "\(samples.count)")
+        #expect((samples.map(abs).max() ?? 0) > 0.3 / Float(channels))
+    }
+
+    /// Both channels of a loud voice together must not be cut.
+    @Test func aStereoMicrophoneIsNotDistorted() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000), sound = try tone(48_000, 2, seconds: 1)
+        for frame in 0..<Int(sound.frameLength) {
+            let value = (sound.floatChannelData?[1][frame] ?? 0) * 1.8
+            for channel in 0...1 { sound.floatChannelData?[channel][frame] = value }
+        }
+        writer.append(sound, end: 1)
+        writer.finish()
+        let samples = try AudioLoader.samples(url)[4000..<12_000], power = samples.reduce(0) { $0 + $1 * $1 } / 8000
+        // A sine of 0.9. Cut off at 1 the sum would have a power of 0.8.
+        #expect(abs(power - 0.405) < 0.04, "\(power)")
+    }
+
+    /// Another microphone in the middle and a pause before it: the time stays right.
+    @Test func aPauseBecomesSilence() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000)
+        writer.append(try tone(48_000, 1, seconds: 1), end: 1)
+        writer.append(try tone(24_000, 1, seconds: 1), end: 5)
+        writer.finish()
+        let samples = try AudioLoader.samples(url)
+        #expect(abs(Double(samples.count) / 16_000 - 5) < 0.15)
+        #expect((samples[24_000..<56_000].map(abs).max() ?? 1) < 0.01 && (samples[66_000..<78_000].map(abs).max() ?? 0) > 0.3)
+    }
+
+    /// As a crash would leave it.
+    @Test func anUnfinishedTrackCanBeRead() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a"), copy = url.appendingPathExtension("m4a")
+        defer { [url, copy].forEach { try? FileManager.default.removeItem(at: $0) } }
+        let writer = try TrackWriter(url: url, channels: 1, bitRate: 64_000)
+        for second in 1...20 {
+            writer.append(try tone(48_000, 1, seconds: 1), end: Double(second))
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        var seconds = 0.0
+        for _ in 0..<100 where seconds < 9 {
+            try await Task.sleep(for: .milliseconds(20))
+            try? FileManager.default.removeItem(at: copy)
+            try FileManager.default.copyItem(at: url, to: copy)
+            seconds = Double((try? AudioLoader.samples(copy).count) ?? 0) / 16_000
+        }
+        #expect(seconds >= 9)
+        writer.finish()
+    }
+
+    /// Whoever listens on the port has to know the key before anything of a conversation goes there.
+    @Test func onlyOurOwnServerIsTalkedTo() async throws {
+        func server(_ allowed: String) throws -> LlamaServer {
+            let code = """
+            use IO::Socket::INET; my %a = @ARGV;
+            my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $a{"--port"}, Listen => 5, ReuseAddr => 1) or exit 1;
+            while (my $c = $s->accept) {
+                my ($path, $key) = ("", "");
+                while (my $l = <$c>) { $path = $1 if $l =~ m{^GET (\\S+)}; $key = $1 if $l =~ /^Authorization: Bearer (\\S+)/i; last if $l =~ /^\\r?$/; }
+                my $ok = $path eq "/health" || \(allowed);
+                print $c "HTTP/1.1 " . ($ok ? "200 OK" : "401 No") . "\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\n{}";
+                close $c;
+            }
+            """
+            return try LlamaServer(binary: URL(fileURLWithPath: "/usr/bin/perl"), arguments: ["-e", code, "--"])
+        }
+        let ours = try await LlamaServer.ready(seconds: 20) { try server("$key eq $ENV{LLAMA_API_KEY}") }
+        ours.end()
+        for stranger in ["1", "0"] {
+            var tries = 0
+            await #expect(throws: LlamaServer.Problem.stranger) {
+                _ = try await LlamaServer.ready(seconds: 20) {
+                    tries += 1
+                    return try server(stranger)
+                }
+            }
+            #expect(tries == 3)
+        }
+    }
+
+    @Test func aServerThatDoesNotStartIsTriedAgain() async throws {
+        var tries = 0
+        await #expect(throws: LlamaServer.Problem.self) {
+            _ = try await LlamaServer.ready(seconds: 20) {
+                tries += 1
+                return try LlamaServer(binary: URL(fileURLWithPath: "/usr/bin/false"), arguments: [])
+            }
+        }
+        #expect(tries == 3)
     }
 }

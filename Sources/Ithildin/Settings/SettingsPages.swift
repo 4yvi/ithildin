@@ -224,7 +224,11 @@ struct RecorderPage: View {
         let lang = model.lang, settings = model.settings, facts = model.facts
         PageTitle(title: .meetingRecorder, note: .recorderNote, lang: lang)
         if let takeover = facts.recorderTakeover {
-            TakeoverRow(takeover: takeover, lang: lang, isSure: false) { model.takeOverRecording() }.padding(.bottom, 14)
+            VStack(alignment: .leading, spacing: 0) {
+                TakeoverRow(takeover: takeover, lang: lang, isSure: model.isSureOfRecorderTakeover) { model.takeOverRecording() }
+                if model.notice == .askRecorderTakeover { NoticeLine(text: model.noticeText) }
+            }
+            .padding(.bottom, 14)
         }
         Rows {
             SwitchRow(Phrase.meetingRecorder(lang), isOn: settings.enabledParts.contains(.meet)) { model.set(.meet, isOn: $0) }
@@ -260,7 +264,7 @@ struct RecorderPage: View {
             .disabled(!facts.hasRecorder || facts.recorderTakeover != nil)
         }
         .padding(.top, 14)
-        NoticeLine(text: facts.hasRecorder ? model.noticeText ?? facts.recorderNote?(lang) : Phrase.partNotReady(lang))
+        NoticeLine(text: facts.hasRecorder ? (model.notice == .askRecorderTakeover ? nil : model.noticeText) ?? facts.recorderNote?(lang) : Phrase.partNotReady(lang))
     }
 
     private func recording(_ row: RecordingRow) -> some View {
@@ -268,6 +272,9 @@ struct RecorderPage: View {
         let time = model.texts.recorded(row.startedAt, minutes: row.minutes, now: model.facts.now, calendar: model.facts.calendar)
         return Row(title, note: failure(row).map { time + ". " + $0 } ?? time) {
             switch row.stage {
+            case .ready where row.summaryProblem != nil:
+                TextButton(Phrase.writeSummaryAgain(lang), name: Phrase.writeSummaryAgain(lang) + ", " + title) { model.transcribe(row.id) }
+                LinkButton(title: Phrase.transcript(lang), name: Phrase.transcript(lang) + ", " + title) { model.openTranscript(row.id) }
             case .ready:
                 LinkButton(title: Phrase.summary(lang), name: Phrase.summary(lang) + ", " + title) { model.openSummary(row.id) }
                 LinkButton(title: Phrase.transcript(lang), name: Phrase.transcript(lang) + ", " + title) { model.openTranscript(row.id) }
@@ -279,7 +286,7 @@ struct RecorderPage: View {
         }
     }
 
-    private func failure(_ row: RecordingRow) -> String? { if case .failed(let message) = row.stage { message } else { nil } }
+    private func failure(_ row: RecordingRow) -> String? { if case .failed(let message) = row.stage { message } else { row.summaryProblem } }
 }
 
 /// Another program still does the work of this part.

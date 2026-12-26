@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var model: IslandModel?
     private var settings: SettingsWindowController?
     private var live: LiveServices?
+    private var recordingItem: RecordingItem?
 
     init(options: LaunchOptions) { self.options = options }
 
@@ -17,8 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let home = SettingsStore.home
         // The demo, the pictures and the measurements touch nothing real.
         let isLive = options.command == .run && !options.hasNoServices || options.command == .benchLive
-        let memory = ServiceMemory(home: home), synced = isLive ? memory.migrated(options.settings) : nil
-        let migrated = (isLive ? memory.migratedRecorder(synced ?? options.settings) : nil) ?? synced
+        let migrated = isLive ? ServiceMemory(home: home).migrated(options.settings) : nil
         let start = migrated ?? options.settings
         let live = isLive ? LiveServices(home: home, settings: start) : nil
         let services = live?.services ?? (options.hasNoServices ? NoServices.make() : world.services)
@@ -44,7 +44,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings?.languageChanged(new.language)
         }
         if let live { Self.connect(live, model, controller) }
-        model.onChange = { [weak settings] in settings?.model.refresh() }
+        let item = RecordingItem(model: model) { [weak controller] in controller?.openSettings() }
+        recordingItem = item
+        let showItem = { [weak item, weak controller] in item?.update(hasNotch: controller?.hasNotch == true) ?? () }
+        controller.onScreen = showItem
+        model.onChange = { [weak settings] in
+            settings?.model.refresh()
+            showItem()
+        }
         NSApp.mainMenu = MainMenu.make(model.settings.language, settings: settings)
 
         switch options.command {
@@ -84,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         live.claude.canShow = { [weak model, weak controller] in
             controller?.isSeen == true && model?.settings.enabledParts.contains(.claude) == true
         }
+        live.recorder.adopt = { [weak model] in model?.settings = $0 }
         let onSettings = model.onSettings
         model.onSettings = { [weak live] in
             onSettings($0)

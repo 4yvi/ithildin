@@ -17,6 +17,8 @@ final class Transcriber {
 
     private let engines: any TextEngines
     private var queue: [URL] = []
+    /// The owner wants another try, whatever the settings say about summaries.
+    private var wantsSummary: Set<String> = []
     private var current: (folder: URL, task: Task<Void, Never>)?
 
     init(engines: any TextEngines) { self.engines = engines }
@@ -34,7 +36,8 @@ final class Transcriber {
             if isAsked, let index = queue.firstIndex(of: folder) { queue.swapAt(0, index) }
             return
         }
-        let before = isAsked ? 0 : SessionStore.status(in: folder)?.attempts ?? 0
+        let last = SessionStore.status(in: folder), before = isAsked ? 0 : last?.attempts ?? 0
+        if isAsked && last?.state == .done && last?.error != nil { wantsSummary.insert(name) }
         set(folder, TranscriptionStatus(state: .queued, runID: runID, attempts: before + 1))
         if isAsked { queue.insert(folder, at: 0) } else { queue.append(folder) }
         next()
@@ -93,11 +96,14 @@ final class Transcriber {
         do {
             let lines = try await transcript(folder)
             try Task.checkCancellation()
-            if writesSummary() && !lines.isEmpty && !SessionStore.hasText(SessionStore.summaryFile, in: folder) {
-                try await summarize(folder, lines)
+            let wantsSummary = wantsSummary.remove(name) != nil || writesSummary()
+            var problem: String?
+            if wantsSummary && !lines.isEmpty && !SessionStore.hasText(SessionStore.summaryFile, in: folder) {
+                // The transcript is what counts, and it is there.
+                do { try await summarize(folder, lines) } catch { problem = error.localizedDescription }
             }
             try Task.checkCancellation()
-            update(folder, .done, 100)
+            update(folder, .done, 100, error: problem)
             onFinished(name)
         } catch {
             if !Task.isCancelled { update(folder, .failed, live[name]?.progress ?? 0, error: error.localizedDescription) }

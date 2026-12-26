@@ -188,6 +188,9 @@ struct ContentBuilder {
             content = StateContent(text: texts.clock(recordedSeconds), isBold: true, mark: .eq, markIsForMain: true)
             content.title = texts.recording(recordedSeconds)
             content.detail = title + left
+            if let trouble = services.recorder.recordingTrouble {
+                (content.mark, content.markIsForMain, content.detail) = (.bang, false, trouble(lang))
+            }
             content.buttons = [StateButton(Phrase.stopRecording(lang), .stopRecording)]
         case .call:
             content.text = (event.flatMap { day.isNow($0) ? $0 : nil } ?? day.current).map { texts.minutes($0.end - time.minute) }
@@ -196,6 +199,12 @@ struct ContentBuilder {
             content.detail = services.recorder.recorderNote?(lang) ?? title + left
             content.buttons = [StateButton(Phrase.record(lang), .record)]
         case .stop:
+            if let why = services.recorder.cutOffNote {
+                content.mark = .bang
+                (content.title, content.detail) = (Phrase.recordingStopped(lang), why(lang))
+                content.buttons = [StateButton(Phrase.recordAgain(lang), .record), StateButton(Phrase.dismiss(lang), .notNow)]
+                return content
+            }
             content.mark = .ask
             content.title = Phrase.stopTitle(lang)
             content.detail = texts.recorded(recordedSeconds)
@@ -213,7 +222,7 @@ struct ContentBuilder {
         default:
             let row = services.recorder.recent.first { $0.stage == .ready }
             content.mark = .tick
-            content.title = Phrase.summaryReady(lang)
+            content.title = (row?.summaryProblem == nil ? Phrase.summaryReady : .transcriptReady)(lang)
             content.detail = row?.title ?? Phrase.callWithoutAnEvent(lang)
             content.buttons = [
                 StateButton(Phrase.open(lang), .openSummary(row?.id ?? "")), StateButton(Phrase.later(lang), .later)

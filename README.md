@@ -98,9 +98,9 @@ As the app is ad-hoc signed, macOS may ask again after an update.
 
 ## Meetings
 
-Each recording is a folder with `me.m4a` (your microphone), `others.m4a` (everyone else), `transcript.md` and `summary.md`. Sound is deleted 30 days after the meeting, but only once it has a transcript; choose another time or *Always* in Settings. Texts stay.
+Each recording is a folder with `me.m4a` (your microphone), `others.m4a` (everyone else), `transcript.md` and `summary.md`. Sound is deleted 30 days after the meeting, but only once it has a transcript; choose another time or *Always* in Settings. A recording that has become too old loses its sound a day later. Texts stay.
 
-The first transcript needs about 3 GB of models, which are downloaded once: Whisper large-v3-turbo, the Silero voice detector and Qwen3-4B-Instruct. Models that Meeting Reporter has downloaded are used where they are. The summary is written by a small model: check names, numbers and dates against the transcript.
+The first transcript needs about 3 GB of models, which are downloaded once: Whisper large-v3-turbo, the Silero voice detector and Qwen3-4B-Instruct. Every model is compared with a known checksum. Models that Meeting Reporter has downloaded are used where they are. The summary is written by a small model: check names, numbers and dates against the transcript.
 
 > **Recording consent.** Many countries and companies require everyone on the call to agree to being recorded. Tell people you are recording. You are responsible for complying with the law.
 
@@ -117,10 +117,10 @@ Files are kept in `~/Library/Application Support/Ithildin`, recordings in `~/Mov
 
 ## Moving from the older apps
 
-Ithildin replaces [Meeting Reporter](https://github.com/4yvi/MeetingReporter), CalMirror and FlagSentry. At the first start it copies the settings of the first two and only reads them. Two programs must not write to the same calendars or process the same recordings, so sync and recording wait until you press **Take over**.
+Ithildin replaces [Meeting Reporter](https://github.com/4yvi/MeetingReporter), CalMirror and FlagSentry. It copies the settings of the first two and only reads them: those of CalMirror at the first start, those of Meeting Reporter when you take over. Two programs must not write to the same calendars or process the same recordings, so sync and recording wait until you press **Take over**.
 
 1. **CalMirror.** In Settings > Calendar Sync press **Dry run**. The events CalMirror has made are recognised, so little or nothing should be left to add or remove. Quit CalMirror and switch off its start at login. Press **Take over**, look at the dry run it shows, and confirm.
-2. **Meeting Reporter.** Let it finish recording and transcribing, quit it and switch off its start at login. Press **Take over** in Settings > Meeting Recorder. The old recordings stay where they are and appear in the list. Old sound is cleaned up only from then on, by the time you have set.
+2. **Meeting Reporter.** Let it finish recording and transcribing, quit it and switch off its start at login. Press **Take over** in Settings > Meeting Recorder: it shows for how long sound will be kept and how many recordings are older, then press again. The old recordings stay where they are and appear in the list. Old sound is cleaned up only from then on, by the time you have set.
 3. **FlagSentry.** Quit it and switch off its start at login. There is nothing to move.
 
 **Going back:** quit Ithildin, switch off its start at login and open the older apps again. They keep their own settings, and events and recordings are kept in the same form.
@@ -139,6 +139,7 @@ Ithildin replaces [Meeting Reporter](https://github.com/4yvi/MeetingReporter), C
 - Everyone else on a call is one speaker in the transcript.
 - Calendar sync works only while Ithildin runs.
 - When a call ends, Ithildin may have to ask whether to stop the recording: silence alone does not stop it.
+- A call is noticed after 20 seconds with the microphone, so that voice messages are not offered for recording.
 
 ## Build
 

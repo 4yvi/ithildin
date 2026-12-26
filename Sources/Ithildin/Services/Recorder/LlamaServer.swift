@@ -6,12 +6,12 @@ import Foundation
 /// conversation is nothing for the other programs.
 final class LlamaServer: @unchecked Sendable {
     enum Problem: LocalizedError {
-        case missing, notReady, badAnswer
+        case missing, notReady, stranger, badAnswer
 
         var errorDescription: String? {
             switch self {
             case .missing: "This build cannot write summaries"
-            case .notReady: "The language model does not start"
+            case .notReady, .stranger: "The language model does not start"
             case .badAnswer: "The language model gave no answer"
             }
         }
@@ -55,16 +55,51 @@ final class LlamaServer: @unchecked Sendable {
 
     deinit { end() }
 
+    /// Another program may take the port between the moment the system has picked it and the start of the server. Then
+    /// there is another try with another port.
+    static func ready(
+        tries: Int = 3, seconds: Double = 300, isolation: isolated (any Actor)? = #isolation, _ make: () throws -> LlamaServer
+    ) async throws -> LlamaServer {
+        for left in (0..<tries).reversed() {
+            let server = try make()
+            do {
+                try await server.waitUntilReady(seconds: seconds)
+                return server
+            } catch {
+                // One that still runs is slow, not in the way.
+                let mayTryAgain = left > 0 && !Task.isCancelled && (error as? Problem == .stranger || !server.process.isRunning)
+                server.end()
+                if !mayTryAgain { throw error }
+            }
+        }
+        throw Problem.notReady
+    }
+
     /// Loading a model from a slow disk may take minutes.
     func waitUntilReady(seconds: Double = 300) async throws {
         let end = Date().addingTimeInterval(seconds)
         while Date() < end {
             guard process.isRunning else { throw Problem.notReady }
             let question = try request("health", timeout: 5)
-            if let (_, answer) = try? await session.data(for: question), (answer as? HTTPURLResponse)?.statusCode == 200 { return }
+            if let (_, answer) = try? await session.data(for: question), (answer as? HTTPURLResponse)?.statusCode == 200 {
+                guard await isOurs() else { throw Problem.stranger }
+                return
+            }
             try await Task.sleep(for: .milliseconds(500))
         }
         throw Problem.notReady
+    }
+
+    /// Only our server knows the key: it lets nobody in without it, and us with it. Nothing of a conversation is sent before.
+    private func isOurs() async -> Bool {
+        guard await code(key: UUID().uuidString) == 401, await code(key: key) == 200 else { return false }
+        return process.isRunning
+    }
+
+    private func code(key: String) async -> Int? {
+        guard var question = try? request("props", timeout: 10) else { return nil }
+        question.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        return ((try? await session.data(for: question))?.1 as? HTTPURLResponse)?.statusCode
     }
 
     func complete(system: String, user: String, maxTokens: Int) async throws -> String {
@@ -81,7 +116,9 @@ final class LlamaServer: @unchecked Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let messages = [Message(role: "system", content: system), Message(role: "user", content: user)]
         request.httpBody = try JSONEncoder().encode(Question(messages: messages, maxTokens: maxTokens))
-        let (data, _) = try await session.data(for: request)
+        guard process.isRunning else { throw Problem.badAnswer }
+        let (data, answer) = try await session.data(for: request)
+        guard process.isRunning, (answer as? HTTPURLResponse)?.statusCode == 200 else { throw Problem.badAnswer }
         let text = (try? JSONDecoder().decode(Answer.self, from: data))?.choices.first?.message.content
         guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { throw Problem.badAnswer }
         return text

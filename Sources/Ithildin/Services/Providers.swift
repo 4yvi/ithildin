@@ -59,6 +59,14 @@ struct Takeover: Equatable {
     var isReplacement = true
 }
 
+/// The owner has to see it before he agrees.
+struct RecorderTakeoverPlan: Equatable {
+    /// 0: for ever.
+    var keepAudioDays: Int
+    /// So many recordings are older already.
+    var losingSound: Int
+}
+
 @MainActor
 protocol RecorderProviding: Provider {
     var phase: RecorderPhase { get }
@@ -83,11 +91,19 @@ protocol RecorderProviding: Provider {
     var usualFolder: String { get }
     /// Nil once it is done, or when there is nothing to take over.
     var recorderTakeover: Takeover? { get }
+    /// What taking over will do to the old recordings. Nil until `planTakeover` has found out.
+    var takeoverPlan: RecorderTakeoverPlan? { get }
+    func planTakeover()
+    /// Does what the plan says. When that is not true any more there is only a new plan.
     func takeOverRecording()
     /// The program of the call that is on, for a call that is not in the calendar.
     var callName: String? { get }
     /// What the owner should know: why it does not record or transcribe.
     var recorderNote: Phrase? { get }
+    /// What is missing in the recording that runs.
+    var recordingTrouble: Phrase? { get }
+    /// Why the recording has just ended by itself, until the owner has seen it.
+    var cutOffNote: Phrase? { get }
     /// Nobody has answered whether to stop.
     func leaveStopUnanswered()
     /// Shows the recordings in the Finder.
@@ -97,6 +113,10 @@ protocol RecorderProviding: Provider {
 extension RecorderProviding {
     var callName: String? { nil }
     var recorderNote: Phrase? { nil }
+    var recordingTrouble: Phrase? { nil }
+    var cutOffNote: Phrase? { nil }
+    var takeoverPlan: RecorderTakeoverPlan? { nil }
+    func planTakeover() {}
     func leaveStopUnanswered() { keepRecording() }
     func openFolder() {}
 }

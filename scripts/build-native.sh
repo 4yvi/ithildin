@@ -21,17 +21,28 @@ COMMON=(-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_OSX_ARCHITECT
         # Apple clang 14 (Xcode 14) does not know -mcpu=native.
         -DGGML_NATIVE=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_METAL_USE_BF16=OFF)
 
-clone() { # name repo tag
+# The commits the tags stood for when the libraries in use were built, as these tell it themselves. A tag can be moved.
+# With other tags give their commits too.
+WHISPER_COMMIT="${WHISPER_COMMIT:-96ec4d9}"
+LLAMA_COMMIT="${LLAMA_COMMIT:-1579b02}"
+
+clone() { # name repo tag commit
     if [ ! -d "$WORK/$1/.git" ]; then
         mkdir -p "$WORK"
         git clone --quiet --depth 1 --branch "$3" "https://github.com/ggml-org/$2.git" "$WORK/$1"
     fi
+    local head
+    head="$(git -C "$WORK/$1" rev-parse HEAD)"
+    case "$head" in
+        "$4"*) ;;
+        *) echo "$1: $3 is commit $head, expected $4" >&2; exit 1 ;;
+    esac
 }
 
 mkdir -p "$VENDOR/bin"
 
 # ---- whisper.cpp -> static xcframework
-clone whisper.cpp whisper.cpp "$WHISPER_TAG"
+clone whisper.cpp whisper.cpp "$WHISPER_TAG" "$WHISPER_COMMIT"
 cmake -S "$WORK/whisper.cpp" -B "$WORK/whisper.cpp/build" "${COMMON[@]}" \
     -DWHISPER_BUILD_EXAMPLES=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF >/dev/null
 cmake --build "$WORK/whisper.cpp/build" -j "$JOBS"
@@ -59,7 +70,7 @@ xcodebuild -create-xcframework -library "$STAGE/libwhisper_all.a" -headers "$STA
     -output "$VENDOR/whisper.xcframework" >/dev/null
 
 # ---- llama.cpp -> llama-server (separate process: it cannot share a binary with whisper.cpp, both embed ggml)
-clone llama.cpp llama.cpp "$LLAMA_TAG"
+clone llama.cpp llama.cpp "$LLAMA_TAG" "$LLAMA_COMMIT"
 cmake -S "$WORK/llama.cpp" -B "$WORK/llama.cpp/build" "${COMMON[@]}" \
     -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF >/dev/null
 cmake --build "$WORK/llama.cpp/build" -j "$JOBS" --target llama-server

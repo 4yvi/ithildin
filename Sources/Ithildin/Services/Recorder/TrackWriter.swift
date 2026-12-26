@@ -23,9 +23,15 @@ final class TrackWriter: @unchecked Sendable {
     /// Seconds that have come, with the pauses. The converter keeps a little of them until it gets more.
     private var heard = 0.0
     private var isFinished = false
-    private var hasComplained = false
+    private var hasFailed = false
+    /// Pieces of sound in a row that could not be understood. One may be lost in a change of the device.
+    private var badPieces = 0
+    private static let mostBadPieces = 10
+    /// Called once, on some thread: nothing more will get into the file. What is in it already stays.
+    private let onFailure: @Sendable () -> Void
 
-    init(url: URL, channels: AVAudioChannelCount, bitRate: Int) throws {
+    init(url: URL, channels: AVAudioChannelCount, bitRate: Int, onFailure: @escaping @Sendable () -> Void = {}) throws {
+        self.onFailure = onFailure
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.sampleRate, channels: channels, interleaved: true)
         else { throw Problem.cannotWrite }
         self.format = format
@@ -47,7 +53,7 @@ final class TrackWriter: @unchecked Sendable {
     /// that both tracks keep the same time.
     func append(_ buffer: AVAudioPCMBuffer, end: Double) {
         lock.withLock {
-            guard !isFinished, buffer.frameLength > 0 else { return }
+            guard !isFinished, !hasFailed, buffer.frameLength > 0 else { return }
             let length = Double(buffer.frameLength) / buffer.format.sampleRate, pause = end - length - heard
             if pause > Self.longestPause {
                 drain()
@@ -90,9 +96,9 @@ final class TrackWriter: @unchecked Sendable {
     }
 
     private func append(_ buffer: AVAudioPCMBuffer) {
-        guard let sample = sampleBuffer(buffer) else { return complain("cannot make a sample") }
+        guard let sample = sampleBuffer(buffer) else { return fail("cannot make a sample") }
         frames += Int64(buffer.frameLength)
-        if waiting.count < Self.mostWaiting { waiting.append(sample) } else { complain("the disk is too slow") }
+        if waiting.count < Self.mostWaiting { waiting.append(sample) } else { fail("the disk is too slow") }
         flush()
     }
 
@@ -101,16 +107,26 @@ final class TrackWriter: @unchecked Sendable {
             input.append(next)
             waiting.removeFirst()
         }
-        if writer.status == .failed { complain(writer.error?.localizedDescription ?? "unknown") }
+        if writer.status == .failed { fail(writer.error?.localizedDescription ?? "unknown") }
     }
 
     /// Once: the sound comes ten times a second.
-    private func complain(_ what: String) {
-        if !hasComplained { NSLog("Ithildin cannot write a track: %@", what) }
-        hasComplained = true
+    private func fail(_ what: String) {
+        if hasFailed { return }
+        hasFailed = true
+        waiting = []
+        NSLog("Ithildin cannot write a track: %@", what)
+        // While the file is being closed there is nobody left to tell.
+        if !isFinished { onFailure() }
     }
 
-    /// To the rate and the channels of the file. A microphone may have more channels than one, all of them are heard.
+    private func isBad(_ what: String) {
+        badPieces += 1
+        if badPieces >= Self.mostBadPieces { fail(what) }
+    }
+
+    /// To the rate and the channels of the file. A microphone may have more channels than one: the average of
+    /// all is taken, a sum would be too loud for the file.
     private func convert(_ buffer: AVAudioPCMBuffer) {
         let source = format.channelCount == 1 && buffer.format.channelCount > 1 ? Self.mono(buffer) ?? buffer : buffer
         if converter?.inputFormat != source.format {
@@ -129,7 +145,7 @@ final class TrackWriter: @unchecked Sendable {
     private func run(_ source: AVAudioPCMBuffer?, frames: Double) {
         if converter == nil && source == nil { return }
         guard let converter, let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames) + 4096) else {
-            return complain("the format of the sound is unknown")
+            return isBad("the format of the sound is unknown")
         }
         var left = source
         while true {
@@ -139,7 +155,7 @@ final class TrackWriter: @unchecked Sendable {
                 state.pointee = left != nil ? .haveData : source == nil ? .endOfStream : .noDataNow
                 return left
             }
-            if let problem { complain(problem.localizedDescription) }
+            if let problem { isBad(problem.localizedDescription) } else if out.frameLength > 0 { badPieces = 0 }
             if out.frameLength > 0 { append(out) }
             // Only a full buffer means that there is more.
             if status != .haveData || out.frameLength == 0 { return }
@@ -156,7 +172,7 @@ final class TrackWriter: @unchecked Sendable {
         for frame in 0..<Int(buffer.frameLength) {
             var sum: Float = 0
             for channel in 0..<channels { sum += isInterleaved ? source[0][frame * channels + channel] : source[channel][frame] }
-            target[frame] = min(1, max(-1, sum))
+            target[frame] = sum / Float(channels)
         }
         return out
     }

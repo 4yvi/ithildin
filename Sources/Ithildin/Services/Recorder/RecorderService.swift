@@ -11,6 +11,8 @@ final class RecorderService: RecorderProviding {
     var settings: Settings { didSet { settingsChanged(from: oldValue) } }
     /// Without it a call goes by the name of its program.
     weak var meetings: (any MeetingLookup)?
+    /// Makes these the settings of the whole app.
+    var adopt: (Settings) -> Void = { _ in }
 
     private struct Recording {
         var folder: URL
@@ -18,6 +20,10 @@ final class RecorderService: RecorderProviding {
         var sound: any SoundRecording
         /// The program of the call it was started in. Without one it never stops by itself.
         var app: String?
+        /// The program that was heard last while it ran.
+        var caller: String?
+        /// Sides that cannot be heard right now.
+        var lost: Set<SoundSide> = []
         /// The owner has said to go on, though the call seemed over.
         var goesOn = false
     }
@@ -38,12 +44,18 @@ final class RecorderService: RecorderProviding {
     /// A pause in a call. After a longer one it is a new call.
     static let longestPause: TimeInterval = 300
     private nonisolated static let rowLimit = 30
+    /// An hour takes about 80 MB. The rest of the Mac needs some room too.
+    static let spaceToBegin: Int64 = 500_000_000, spaceToGoOn: Int64 = 150_000_000
+    private static let spaceLook: TimeInterval = 30
 
     private let world: RecorderWorld
     private let transcriber: Transcriber
     /// The owner has let this app do the work of Meeting Reporter.
     private var isOurs: Bool
-    private let hasUnreadSettings: Bool
+    private var hasUnreadSettings: Bool
+    /// What the owner agrees to, and what it was made from.
+    private var plan: (settings: Settings, old: MeetingReporterImport, shown: RecorderTakeoverPlan)?
+    private var planNumber = 0
     private var watch = CallWatch()
     private var isStarted = false, isAllowed = false, isListening = false
 
@@ -63,9 +75,14 @@ final class RecorderService: RecorderProviding {
     private var transcribingSince: Date?
     private var ready: (name: String, at: Date)?
     private var problem: Phrase?
+    /// The recording has ended by itself, nobody has read it yet.
+    private var cutOffAt: Date?
+    /// Nothing is deleted before.
+    private var regretUntil = Date.distantPast
 
     private var watchTimer: Timer?
-    private var upkeepTimer: Timer?
+    private(set) var upkeepTimer: Timer?
+    private var spaceTimer: Timer?
 
     init(world: RecorderWorld, settings: Settings) {
         self.world = world
@@ -94,7 +111,7 @@ final class RecorderService: RecorderProviding {
     func end() {
         isStarted = false
         world.signals.stop()
-        [watchTimer, upkeepTimer].forEach { $0?.invalidate() }
+        [watchTimer, upkeepTimer, spaceTimer].forEach { $0?.invalidate() }
         for var open in [recording, starting].compactMap({ $0 }) {
             open.sound.stopNow()
             open.manifest.endedAt = world.now()
@@ -116,9 +133,50 @@ final class RecorderService: RecorderProviding {
         return isOurs && !isRunning ? nil : Takeover(app: Self.appName, isRunning: isRunning)
     }
 
+    var takeoverPlan: RecorderTakeoverPlan? { isOurs ? nil : plan?.shown }
+
+    /// Our settings with those of Meeting Reporter in them.
+    private func merged(_ old: MeetingReporterImport) -> Settings {
+        var new = settings
+        switch old {
+        case .absent: break
+        case .unreadable: new.keepAudioDays = 0
+        case .found(let old):
+            (new.offersToRecord, new.writesSummary, new.keepAudioDays) = (old.suggestOnCall, old.summarize, old.retentionDays)
+            new.recordingsFolder = old.recordingsFolder?.path ?? ""
+        }
+        return new
+    }
+
+    func planTakeover() {
+        if isOurs || world.isOldAppRunning() { return onChange() }
+        planNumber += 1
+        let number = planNumber, old = world.oldSettings(), new = merged(old), now = world.now()
+        let root = folder(new), days = new.keepAudioDays
+        change { plan = nil }
+        Task { [weak self] in
+            let count = await Task.detached { RetentionCleaner.due(root: root, retentionDays: days, now: now).count }.value
+            guard let self, self.planNumber == number, !self.isOurs else { return }
+            self.change { self.plan = (new, old, RecorderTakeoverPlan(keepAudioDays: days, losingSound: count)) }
+        }
+    }
+
     func takeOverRecording() {
         if isOurs || world.isOldAppRunning() { return onChange() }
+        let old = world.oldSettings(), new = merged(old)
+        // Something has changed since the owner has looked at it.
+        guard let plan, plan.old == old, plan.settings == new else { return planTakeover() }
+        if new != settings { adopt(new) }
+        guard settings.keepAudioDays == new.keepAudioDays, settings.recordingsFolder == new.recordingsFolder else {
+            return NSLog("Ithildin has not taken over the recordings: the settings were not kept")
+        }
         change {
+            if old == .unreadable {
+                world.memory.set(.meetingReporterWasUnreadable)
+                hasUnreadSettings = true
+            }
+            self.plan = nil
+            regretUntil = world.now() + Self.regret
             takeOver()
             updateActivity()
         }
@@ -165,7 +223,10 @@ final class RecorderService: RecorderProviding {
             updateActivity()
             guard isAllowed else { return }
             if new.recordingsFolder != old.recordingsFolder { readRows() }
-            if new.recordingsFolder != old.recordingsFolder || new.keepAudioDays != old.keepAudioDays { upkeep(in: Self.regret) }
+            if new.recordingsFolder != old.recordingsFolder || new.keepAudioDays != old.keepAudioDays {
+                regretUntil = world.now() + Self.regret
+                upkeep(in: Self.regret)
+            }
         }
     }
 
@@ -175,6 +236,7 @@ final class RecorderService: RecorderProviding {
         guard isListening else { return }
         change {
             guard let snapshot else { return }
+            watch.recorded = current?.caller
             for event in watch.update(snapshot, now: world.now()) {
                 switch event {
                 case .started(let app): callStarted(app)
@@ -210,8 +272,10 @@ final class RecorderService: RecorderProviding {
         callMeeting = meetings?.currentMeeting(at: now)
         askedAt = nil
         if var open = recording {
-            open.goesOn = false
+            // Only another program is another call.
+            if open.caller != app { open.goesOn = false }
             if open.app != nil { open.app = app }
+            open.caller = app
             // Begun before the call: now it is known what it is about.
             if open.manifest.appName == nil {
                 open.manifest.appName = CallApps.name(app)
@@ -245,7 +309,7 @@ final class RecorderService: RecorderProviding {
 
     func declineOffer() {
         change {
-            offeredAt = nil
+            (offeredAt, cutOffAt) = (nil, nil)
             settle()
         }
     }
@@ -263,7 +327,7 @@ final class RecorderService: RecorderProviding {
     }
 
     /// He may not even be there. The recording goes on, but the end of the program will end it.
-    func leaveStopUnanswered() { change { askedAt = nil } }
+    func leaveStopUnanswered() { change { (askedAt, cutOffAt) = (nil, nil) } }
 
     // MARK: - Recording
 
@@ -284,6 +348,13 @@ final class RecorderService: RecorderProviding {
     }
 
     private func beginRecording() {
+        guard (world.freeSpace(folder) ?? .max) >= Self.spaceToBegin else {
+            return change {
+                settle()
+                (offeredAt, cutOffAt, problem) = (nil, nil, .diskIsFull)
+            }
+        }
+        watch.beginNow()
         let now = world.now(), app = watch.isOn ? watch.app : nil
         let meeting = callMeeting ?? meetings?.currentMeeting(at: now)
         let manifest = RecordingManifest(
@@ -292,14 +363,21 @@ final class RecorderService: RecorderProviding {
         )
         do {
             let open = Recording(
-                folder: try SessionStore.create(in: folder, manifest), manifest: manifest, sound: world.makeSound(), app: app
+                folder: try SessionStore.create(in: folder, manifest), manifest: manifest, sound: world.makeSound(), app: app, caller: app
             )
-            starting = open
-            stopsAtOnce = false
-            settle()
+            // The microphone may be on before it is known here, so it is shown from now on.
+            change {
+                starting = open
+                stopsAtOnce = false
+                (offeredAt, cutOffAt, problem) = (nil, nil, nil)
+                if app != nil { (callSince, callMeeting) = (callSince ?? now, meeting) }
+                settle()
+            }
             Task { [weak self] in
                 do {
-                    try await open.sound.start(in: open.folder)
+                    try await open.sound.start(in: open.folder) { event in
+                        Task { @MainActor in self?.heard(event, of: open.folder) }
+                    }
                     self?.recordingBegan()
                 } catch {
                     self?.recordingFailed(open.folder, error)
@@ -312,10 +390,48 @@ final class RecorderService: RecorderProviding {
         // The app has quit in the meantime.
         guard let open = starting else { return }
         change {
-            (recording, starting, offeredAt, problem) = (open, nil, nil, nil)
+            (recording, starting) = (open, nil)
             updateActivity()
             if stopsAtOnce { stop() }
         }
+        lookAtSpace()
+    }
+
+    /// Something has happened to the sound.
+    private func heard(_ event: SoundEvent, of folder: URL) {
+        guard folder == current?.folder else { return }
+        change {
+            switch event {
+            case .lost(let side): edit { $0.lost.insert(side) }
+            case .back(let side): edit { $0.lost.remove(side) }
+            case .stoppedByOwner: stop()
+            case .cannotWrite: cutOff(.recordingCutOff)
+            }
+        }
+    }
+
+    /// What is there is kept, and the owner has to know that no more is coming.
+    private func cutOff(_ why: Phrase) {
+        change {
+            stop()
+            (problem, cutOffAt) = (why, world.now())
+        }
+    }
+
+    /// Now and then: a full disk would cost more than the end of the recording.
+    func lookAtSpace() {
+        spaceTimer?.invalidate()
+        spaceTimer = nil
+        guard let recording else { return }
+        if (world.freeSpace(recording.folder) ?? .max) < Self.spaceToGoOn { return cutOff(.diskIsFullStopped) }
+        spaceTimer = timer(in: Self.spaceLook) { $0.lookAtSpace() }
+    }
+
+    /// The one that runs, from the first moment on.
+    private var current: Recording? { recording ?? starting }
+
+    private func edit(_ change: (inout Recording) -> Void) {
+        if recording != nil { change(&recording!) } else if starting != nil { change(&starting!) }
     }
 
     private func recordingFailed(_ folder: URL?, _ error: any Error) {
@@ -352,7 +468,7 @@ final class RecorderService: RecorderProviding {
             // Beside Meeting Reporter the recording waits in its folder.
             guard isAllowed else { return }
             rows.insert(SessionRow(name: name, manifest: open.manifest, status: nil, hasTranscript: false), at: 0)
-            if world.engines.canTranscribe { transcriber.enqueue(open.folder) } else { problem = .cannotTranscribe }
+            if world.engines.canTranscribe { transcriber.enqueue(open.folder) } else { problem = problem ?? .cannotTranscribe }
         }
     }
 
@@ -366,7 +482,9 @@ final class RecorderService: RecorderProviding {
 
     var usualFolder: String { world.usualFolder.path }
 
-    var folder: URL {
+    var folder: URL { folder(settings) }
+
+    private func folder(_ settings: Settings) -> URL {
         let chosen = settings.recordingsFolder
         guard !chosen.isEmpty else { return world.usualFolder }
         let url = URL(fileURLWithPath: chosen, isDirectory: true)
@@ -394,9 +512,8 @@ final class RecorderService: RecorderProviding {
     }
 
     private func upkeep(in seconds: TimeInterval) {
-        if let timer = upkeepTimer, timer.isValid, timer.fireDate.timeIntervalSinceNow < seconds { return }
         upkeepTimer?.invalidate()
-        upkeepTimer = timer(in: seconds) { $0.upkeep() }
+        upkeepTimer = timer(in: max(seconds, regretUntil.timeIntervalSince(world.now()))) { $0.upkeep() }
     }
 
     /// Gives an end to what a crash has cut off, deletes old sound and takes up what is not written down. After the start,
@@ -406,12 +523,12 @@ final class RecorderService: RecorderProviding {
         upkeepTimer = nil
         guard isAllowed else { return }
         upkeep(in: Self.day)
-        let root = folder, days = settings.keepAudioDays, now = world.now(), runID = transcriber.runID
+        let root = folder, days = settings.keepAudioDays, now = world.now(), runID = transcriber.runID, log = world.dueLog
         let busy = Set([recording, starting].compactMap { $0?.folder.lastPathComponent }).union(closing)
         Task { [weak self] in
             let (pending, rows) = await Task.detached(priority: .utility) {
                 SessionStore.closeUnfinished(in: root, except: busy, now: now)
-                RetentionCleaner.run(root: root, retentionDays: days, now: now)
+                RetentionCleaner.run(root: root, retentionDays: days, now: now, log: log)
                 let infos = SessionStore.sessionFolders(in: root).map(SessionStore.info)
                 return (SessionScanner.pending(infos, currentRunID: runID), SessionStore.rows(in: root, limit: Self.rowLimit))
             }.value
@@ -464,15 +581,16 @@ final class RecorderService: RecorderProviding {
         }
         return RecordingRow(
             id: session.name, title: manifest.eventTitle ?? manifest.appName, eventID: manifest.eventID, startedAt: manifest.startedAt,
-            minutes: Int(((manifest.duration ?? 0) / 60).rounded()), stage: stage
+            minutes: Int(((manifest.duration ?? 0) / 60).rounded()), stage: stage,
+            summaryProblem: status?.state == .done ? status?.error : nil
         )
     }
 
     // MARK: - Answers
 
     var phase: RecorderPhase {
-        if let recording {
-            let since = recording.manifest.startedAt
+        if let current {
+            let since = current.manifest.startedAt
             return askedAt == nil ? .recording(since: since) : .askingStop(since: since)
         }
         if recorderTakeover != nil { return .standby(reason: Self.appName) }
@@ -489,19 +607,27 @@ final class RecorderService: RecorderProviding {
         case .inCall: states[.call] = callSince
         case .idle, .standby, .noPermission: break
         }
+        if let cutOffAt { states[.stop] = cutOffAt }
         states[.trans] = transcribingSince
         states[.ready] = ready?.at
         return states
     }
 
     /// The recording that is on, for the calendar.
-    var running: (since: Date, eventID: String?)? { recording.map { ($0.manifest.startedAt, $0.manifest.eventID) } }
+    var running: (since: Date, eventID: String?)? { current.map { ($0.manifest.startedAt, $0.manifest.eventID) } }
 
-    var eventID: String? { recording?.manifest.eventID ?? callMeeting?.id }
-    var callName: String? { recording?.manifest.appName ?? (watch.isOn ? watch.app.flatMap(CallApps.name) : nil) }
+    var eventID: String? { current?.manifest.eventID ?? callMeeting?.id }
+    var callName: String? { current?.manifest.appName ?? (watch.isOn ? watch.app.flatMap(CallApps.name) : nil) }
 
     var recorderNote: Phrase? {
         problem ?? (hasUnreadSettings && settings.keepAudioDays == 0 ? .oldSettingsUnreadable : nil)
+    }
+
+    var cutOffNote: Phrase? { cutOffAt == nil ? nil : problem ?? .recordingCutOff }
+
+    var recordingTrouble: Phrase? {
+        guard let lost = current?.lost, !lost.isEmpty else { return nil }
+        return lost.count > 1 ? .nothingIsHeard : lost.contains(.microphone) ? .microphoneIsLost : .callIsLost
     }
 
     var soundAccess: AccessState { world.access.state() }
@@ -517,12 +643,13 @@ final class RecorderService: RecorderProviding {
     private struct Shown: Equatable {
         var phase: RecorderPhase, states: [StateID: Date], recent: [RecordingRow]
         var eventID, callName: String?
-        var note: Phrase?, takeover: Takeover?
+        var note, trouble: Phrase?, takeover: Takeover?, plan: RecorderTakeoverPlan?
     }
 
     private var shown: Shown {
         Shown(
-            phase: phase, states: states, recent: recent, eventID: eventID, callName: callName, note: recorderNote, takeover: recorderTakeover
+            phase: phase, states: states, recent: recent, eventID: eventID, callName: callName, note: recorderNote,
+            trouble: recordingTrouble, takeover: recorderTakeover, plan: takeoverPlan
         )
     }
 

@@ -16,6 +16,7 @@ public struct TranscriptionStatus: Codable, Equatable, Sendable {
     /// Progress of the current stage, 0...100.
     public var progress: Int
     public var updatedAt: Date
+    /// Of a recording that is done: why it has no summary.
     public var error: String?
     /// Identifies the app launch that works on this session. A different value means the work was interrupted.
     public var runID: String?

@@ -38,6 +38,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     case takeOver, takeOverReady, takeOverConfirm, recentEmpty, moviesFolder
     case noSoundRecorded, noSpeechFound, writtenByModel, me, others, recorderNeedsAccess, cannotRecord, cannotTranscribe
     case switchRecorderOn, oldSettingsUnreadable
+    case recordingStopped, recordAgain, recordingCutOff, diskIsFull, diskIsFullStopped, microphoneIsLost, callIsLost
+    case nothingIsHeard, transcriptReady, writeSummaryAgain
     case yesterday, todaySmall, transcribingNow, closeSettings, minimize
     case zoomWindow, notchAtRest, edit, window, undo
     case redo, cut, copy, paste, selectAll, untitled
@@ -326,6 +328,16 @@ public enum Phrase: String, CaseIterable, Sendable {
     cannotTranscribe|This build records, but cannot transcribe|Эта сборка записывает, но расшифровывать не умеет
     switchRecorderOn|Switch the Meeting Recorder on first|Сначала включи запись встреч
     oldSettingsUnreadable|The settings of Meeting Reporter could not be read. All sound is kept until you choose for how long.|Настройки Meeting Reporter не прочитались. Весь звук хранится, пока не выбран срок.
+    recordingStopped|The recording has stopped|Запись остановилась
+    recordAgain|Record again|Записать снова
+    recordingCutOff|The file could not be written any further. What had been recorded before is kept.|Дальше записывать в файл не получилось. Записанное до этого сохранено.
+    diskIsFull|Not recording: less than 500 MB are free on the disk|Запись не идёт: на диске меньше 500 МБ
+    diskIsFullStopped|The disk is almost full. What had been recorded before is kept.|Диск почти заполнен. Записанное до этого сохранено.
+    microphoneIsLost|The microphone is lost, only the call is being recorded|Микрофон пропал, пишется только звук звонка
+    callIsLost|The sound of the call is lost, only the microphone is being recorded|Звук звонка пропал, пишется только микрофон
+    nothingIsHeard|No sound comes in: neither the microphone nor the call|Звука нет: ни микрофона, ни звонка
+    transcriptReady|Transcript ready|Расшифровка готова
+    writeSummaryAgain|Write summary|Написать конспект
     transcribingNow|transcribing|расшифровываю
     closeSettings|Close|Закрыть
     minimize|Minimize|Свернуть в Dock

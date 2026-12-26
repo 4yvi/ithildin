@@ -11,7 +11,6 @@ final class ServiceMemory {
         case syncIsOurs = "takeover.sync"
         case calMirrorWasRead = "migration.sync.v1"
         case recorderIsOurs = "takeover.recorder"
-        case meetingReporterWasRead = "migration.recorder.v1"
         /// Its settings are there, but could not be understood. No sound is deleted on a guess.
         case meetingReporterWasUnreadable = "migration.recorder.unreadable"
     }
@@ -41,21 +40,9 @@ final class ServiceMemory {
     /// Whether another program has left its settings on this Mac. Yes, when it must not be looked at.
     func hasDomain(_ program: OtherPrograms.Program) -> Bool { home.isOverridden || defaults.persistentDomain(forName: program.rawValue) != nil }
 
-    /// The same for Meeting Reporter.
-    func migratedRecorder(_ settings: Settings, domain: String = OtherPrograms.Program.meetingReporter.rawValue) -> Settings? {
-        if home.isOverridden || has(.meetingReporterWasRead) { return nil }
-        set(.meetingReporterWasRead)
-        var new = settings
-        switch MeetingReporterImport.read(defaults.persistentDomain(forName: domain)) {
-        case .absent: return nil
-        case .unreadable:
-            set(.meetingReporterWasUnreadable)
-            new.keepAudioDays = 0
-        case .found(let old):
-            (new.offersToRecord, new.writesSummary, new.keepAudioDays) = (old.suggestOnCall, old.summarize, old.retentionDays)
-            new.recordingsFolder = old.recordingsFolder?.path ?? ""
-        }
-        return new
+    /// The settings of Meeting Reporter as they are now. They are read when it is taken over, an earlier copy may be old.
+    func oldRecorderSettings(domain: String = OtherPrograms.Program.meetingReporter.rawValue) -> MeetingReporterImport {
+        home.isOverridden ? .absent : .read(defaults.persistentDomain(forName: domain))
     }
 
     private var marks: [String: Bool] { (try? JSONDecoder().decode([String: Bool].self, from: Data(contentsOf: file))) ?? [:] }

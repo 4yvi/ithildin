@@ -25,7 +25,7 @@ final class ScreenTracker {
     }
 
     /// For the tests: a screen that never changes.
-    init(fixed metrics: NotchMetrics?) { self.metrics = metrics }
+    init(fixed metrics: NotchMetrics?, isFullScreen: Bool = false) { (self.metrics, self.isFullScreen) = (metrics, isFullScreen) }
 
     func stop() {
         recheck?.cancel()
