@@ -4,7 +4,20 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- Earlier meetings in the panel, five at a time.
+- While the summary or the settings are open, Ithildin is in the Dock and among the programs of ⌘Tab.
+- A double click on the top of a window fills the screen, another one brings the old size back.
+
+### Fixed
+
+- A recording that ended while the folder was being read could be missing from the list for a while.
+- The calendar turns sideways over its whole height.
+
 ### Changed
+
+- Buttons of the windows light up clearly under the pointer.
 
 - The answer to the pointer comes and goes softly: the light spreads from the middle of the notch and flows back.
 - The rainbow goes on along the edge of the screen.
