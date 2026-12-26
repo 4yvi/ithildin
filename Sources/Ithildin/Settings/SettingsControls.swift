@@ -381,25 +381,6 @@ private struct LinkLabel: View {
     }
 }
 
-/// The parts of the app and everything, over the effects.
-struct Chip: View {
-    var icon: SettingsIcon
-    var title: String
-    var isOn: Bool
-    var action: () -> Void
-
-    var body: some View {
-        Press(name: title, isSelected: isOn, radius: 15, action: action) {
-            HStack(spacing: 8) {
-                SettingsIconView(icon: icon, size: 15, isBright: isOn)
-                Line(title).fixedSize()
-            }
-            .padding(.horizontal, 13).frame(height: 30)
-            .modifier(Bordered(radius: 15, border: isOn ? Look.text : Look.line))
-        }
-    }
-}
-
 /// A picture with a name under it.
 struct PictureCard<Picture: View>: View {
     var title: String

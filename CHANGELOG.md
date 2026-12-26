@@ -8,6 +8,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 - Short sounds for ten actions: Claude asks or is done, an error, a meeting comes closer, a call can be recorded, a recording begins, a summary is ready, the country has changed. On by default, switched off all at once or one by one.
 - **Settings > Sounds**: 24 sounds in eight sets (Wood by default), a sound and a set of its own for every action, the volume, and a preview that shows the shape of what is heard. During a call and a recording there are no sounds, except for the offer to record and the beginning of the recording, which is over before the microphone is on.
+- **Settings > Effects** lists everything the notch lights up for. Each has a flash of its own, or none, and what lasts also has a light of its own: a spark, crabs or seven other movements instead of the breathing of a recording, or blinking. What was chosen for a part goes over to all it lights up for.
+- The light of a state comes and goes softly, also under the pointer.
 - The light of the last minute goes on for three minutes after a meeting has begun. It goes out as soon as you join: with **Join** or the link, with a call or a recording, or with **Already in**. While another call goes on, the beginning is told without the repeating effect.
 - A **Join** button beside a meeting with a link to a call.
 - Links in the panel light up under the pointer.

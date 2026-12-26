@@ -25,6 +25,11 @@ public struct WorkContext: Sendable {
     }
 }
 
+extension WorkContext {
+    /// In place of a progress nobody knows: there and back, once in 12 seconds.
+    static func swinging(ms: Double) -> Double { 0.5 - 0.5 * cos(ms * 2 * .pi / 12_000) }
+}
+
 /// How the light moves while work is going on, always from the middle of the notch to both sides.
 public enum WorkEffect: String, CaseIterable, Codable, Sendable {
     case spark, breath, dash, wave, dots, fill, meter, crabs, still

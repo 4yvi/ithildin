@@ -30,10 +30,9 @@ public struct Settings: Codable, Equatable, Sendable {
 
     // Light
     public var burst = BurstEffect.rays
-    /// A part without an effect of its own uses `burst`.
-    public var partBursts: [Part: BurstEffect] = [:]
+    /// Another one every time, for the states without a flash of their own.
     public var picksRandomBurst = false
-    public var work = WorkEffect.spark
+    public var effects = EffectSettings()
     public var reach = Reach.edge
     /// Percent, 50…180.
     public var speed = 100.0
@@ -122,12 +121,7 @@ public struct Settings: Codable, Equatable, Sendable {
     /// The title of the blocks as coworkers see it. The field may be empty while it is being written.
     public var blockName: String { blockTitle.allSatisfy(\.isWhitespace) ? Phrase.busy(language) : blockTitle }
 
-    /// The flash for a part, or for everything when it has none of its own.
-    public func burst(for part: Part?) -> BurstEffect {
-        if picksRandomBurst { return BurstEffect.allCases.randomElement() ?? burst }
-        return part.flatMap { partBursts[$0] } ?? burst
-    }
-
+    /// What all the states have in common.
     public func light(reduceMotion: Bool) -> LightSettings {
         var light = LightSettings()
         light.thickness = thickness
@@ -135,7 +129,6 @@ public struct Settings: Codable, Equatable, Sendable {
         light.speed = speed / 100
         light.reach = reach
         light.hasShade = hasShade
-        light.work = work
         light.hover = hover
         light.reduceMotion = reduceMotion
         return light
@@ -149,9 +142,8 @@ public struct Settings: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case language = "lang", launchesAtLogin = "login"
         case opensOn = "open", hover = "hint", thickness = "th", glow, zoom, hidesInFullScreen = "fs"
-        case burst = "fx_all", burstClaude = "fx_claude", burstCalendar = "fx_cal", burstMeeting = "fx_meet"
-        case burstMirror = "fx_mirror", burstFlag = "fx_flag", picksRandomBurst = "rnd"
-        case work = "wk", reach, speed, hasShade = "under", sounds
+        case burst = "fx_all", picksRandomBurst = "rnd", effects = "fx_states"
+        case reach, speed, hasShade = "under", sounds
         case hasClaude = "on_claude", hasCalendar = "on_cal", hasMeeting = "on_meet", hasMirror = "on_mirror", hasFlag = "on_flag"
         case opensWhenAsked = "askopen", quiet, lightsUpWhenDone = "donefx"
         case calendarStyle = "cal", showsWork = "job", showsPersonal = "own", warnMinutes = "warn", keepsLastMinuteLit = "last"
@@ -162,9 +154,8 @@ public struct Settings: Codable, Equatable, Sendable {
         case tellsAboutCountry = "fnote", lightsInFlagColors = "fcol"
     }
 
-    private static let partKeys: [(part: Part, isOn: CodingKeys, burst: CodingKeys)] = [
-        (.claude, .hasClaude, .burstClaude), (.cal, .hasCalendar, .burstCalendar), (.meet, .hasMeeting, .burstMeeting),
-        (.mirror, .hasMirror, .burstMirror), (.flag, .hasFlag, .burstFlag)
+    private static let partKeys: [(part: Part, isOn: CodingKeys)] = [
+        (.claude, .hasClaude), (.cal, .hasCalendar), (.meet, .hasMeeting), (.mirror, .hasMirror), (.flag, .hasFlag)
     ]
 
     public init(from decoder: any Decoder) throws {
@@ -182,7 +173,11 @@ public struct Settings: Codable, Equatable, Sendable {
         read(.hidesInFullScreen, &hidesInFullScreen)
         read(.burst, &burst)
         read(.picksRandomBurst, &picksRandomBurst)
-        read(.work, &work)
+        if box.contains(.effects) {
+            read(.effects, &effects)
+        } else if let old = try? decoder.container(keyedBy: EffectSettings.OldKey.self) {
+            effects = EffectSettings(old: old)
+        }
         read(.reach, &reach)
         read(.speed, &speed, if: Self.speedRange.contains)
         read(.hasShade, &hasShade)
@@ -191,7 +186,6 @@ public struct Settings: Codable, Equatable, Sendable {
             if let isOn = try? box.decode(Bool.self, forKey: keys.isOn) {
                 if isOn { enabledParts.insert(keys.part) } else { enabledParts.remove(keys.part) }
             }
-            partBursts[keys.part] = try? box.decode(BurstEffect.self, forKey: keys.burst)
         }
         read(.opensWhenAsked, &opensWhenAsked)
         read(.quiet, &quiet)
@@ -233,14 +227,13 @@ public struct Settings: Codable, Equatable, Sendable {
         try box.encode(hidesInFullScreen, forKey: .hidesInFullScreen)
         try box.encode(burst, forKey: .burst)
         try box.encode(picksRandomBurst, forKey: .picksRandomBurst)
-        try box.encode(work, forKey: .work)
+        try box.encode(effects, forKey: .effects)
         try box.encode(reach, forKey: .reach)
         try box.encode(speed, forKey: .speed)
         try box.encode(hasShade, forKey: .hasShade)
         try box.encode(sounds, forKey: .sounds)
         for keys in Self.partKeys {
             try box.encode(enabledParts.contains(keys.part), forKey: keys.isOn)
-            try box.encode(partBursts[keys.part]?.rawValue ?? "", forKey: keys.burst)
         }
         try box.encode(opensWhenAsked, forKey: .opensWhenAsked)
         try box.encode(quiet, forKey: .quiet)

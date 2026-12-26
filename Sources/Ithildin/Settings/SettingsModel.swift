@@ -43,58 +43,53 @@ enum SettingsSection: String, CaseIterable, Sendable {
     }
 }
 
-/// What the page of effects is about.
+/// What the page of effects is about: everything, or one state of the notch.
 enum EffectTab: Hashable, CaseIterable, Sendable {
     case all
-    case part(Part)
-    case work
+    case state(StateID)
 
-    static let allCases: [EffectTab] = [.all] + Part.allCases.map(EffectTab.part) + [.work]
+    static let allCases: [EffectTab] = [.all] + StateID.allCases.filter { $0 != .idle }.map(EffectTab.state)
+    /// As they stand on the page.
+    static let columns: [[Part]] = [[.claude, .flag], [.cal, .mirror], [.meet]]
+    static let icon = 15.0, padding = 6.0, gap = 6.0, margin = 8.0
 
-    var name: String {
-        switch self {
-        case .all: "all"
-        case .part(let part): part.rawValue
-        case .work: "work"
+    static func states(of part: Part) -> [StateID] { StateID.allCases.filter { $0.spec.part == part } }
+
+    static func group(_ part: Part) -> Phrase {
+        switch part {
+        case .claude: .claudeCode
+        case .cal: .calendar
+        case .meet: .recordingPart
+        case .mirror: .effectSync
+        case .flag: .country
         }
     }
 
+    /// For the command line.
+    var id: String { if case .state(let state) = self { state.rawValue } else { "all" } }
+
+    var group: Phrase? { if case .state(let state) = self { state.spec.part.map(Self.group) } else { nil } }
+
+    /// Short, its group stands above it.
     var title: Phrase {
-        switch self {
-        case .all: .allEvents
-        case .part(.claude): .claudeCode
-        case .part(.cal): .calendar
-        case .part(.meet): .recordingPart
-        case .part(.mirror): .calendarSync
-        case .part(.flag): .country
-        case .work: .whileWorking
+        guard case .state(let state) = self else { return .allEvents }
+        return switch state {
+        case .done: .effectDone
+        case .last: .soundLast
+        case .begun: .soundBegun
+        case .also: .effectAlso
+        case .offer: .soundOffer
+        case .rec: .effectRecording
+        case .call: .effectCall
+        case .trans: .effectTranscribing
+        case .sync: .effectSyncing
+        case .synced: .done
+        default: state.name
         }
     }
 
-    /// When the light of this tab is seen.
-    var note: Phrase {
-        switch self {
-        case .all: .allEffectNote
-        case .part(.claude): .claudeEffectNote
-        case .part(.cal): .calendarEffectNote
-        case .part(.meet): .meetingEffectNote
-        case .part(.mirror): .syncEffectNote
-        case .part(.flag): .countryEffectNote
-        case .work: .workEffectNote
-        }
-    }
-
-    var icon: SettingsIcon {
-        switch self {
-        case .all: .spark
-        case .part(.claude): .terminal
-        case .part(.cal): .calendar
-        case .part(.meet): .microphone
-        case .part(.mirror): .sync
-        case .part(.flag): .globe
-        case .work: .progress
-        }
-    }
+    /// For VoiceOver, with the group.
+    func name(_ lang: Lang) -> String { (group.map { $0(lang) + ": " } ?? "") + title(lang) }
 }
 
 /// The state of the window and everything its controls do.
@@ -231,8 +226,10 @@ final class SettingsModel {
     }
 
     func select(_ tab: EffectTab) {
+        if tab == self.tab { return }
         self.tab = tab
-        if tab == .work { preview?.show(.work) }
+        // What was tried belongs to another one.
+        preview?.end()
     }
 
     // MARK: - Settings
@@ -272,40 +269,59 @@ final class SettingsModel {
     /// The line and its glow cannot be judged on a dark notch.
     func changeLight(_ edit: (inout Settings) -> Void) {
         change(edit)
-        if island.shown.states.active.allSatisfy({ $0 == .idle }) { preview?.show(.work) }
+        if island.shown.states.active.allSatisfy({ $0 == .idle }) { preview?.show(.light(.work)) }
     }
 
-    /// The effect of the part that is being looked at.
-    var burst: BurstEffect? {
-        if case .part(let part) = tab { return settings.partBursts[part] }
-        return settings.burst
+    // MARK: - Effects
+
+    /// The flash of all events.
+    func select(_ burst: BurstEffect) {
+        change { ($0.burst, $0.picksRandomBurst) = (burst, false) }
+        preview?.show(.flash(burst, [Palette.blue, Palette.white, Palette.teal]))
     }
 
-    /// Nil: the same as everything else.
-    func select(_ burst: BurstEffect?) {
-        change {
-            if case .part(let part) = tab { $0.partBursts[part] = burst } else if let burst { $0.burst = burst }
-            $0.picksRandomBurst = false
-        }
-        preview?.show(.flash(burst ?? settings.burst, partColors ?? [Palette.blue, Palette.white, Palette.teal]))
+    /// Nil: as it is meant to be.
+    func setBurst(_ burst: OwnBurst?, of state: StateID) {
+        change { $0.effects[state].burst = burst }
+        if let effect = settings.burst(of: state) { preview?.show(.flash(effect, colors(of: state))) } else { preview?.end() }
     }
 
-    /// The colours of the part. Nil when everything is meant.
-    var partColors: [RGBA]? {
+    /// Nil: as it is meant to be.
+    func setLight(_ light: LastingLight?, of state: StateID) {
+        change { $0.effects[state].light = light }
+        preview?.show(.light(state))
+    }
+
+    /// What the light of a state looks like.
+    func colors(of state: StateID) -> [RGBA] {
+        state == .flag && settings.lightsInFlagColors ? Flags.lightColors(country ?? "NL") : [state.spec.color]
+    }
+
+    func isChanged(_ tab: EffectTab) -> Bool {
         switch tab {
-        case .all: nil
-        case .work: [Palette.coral]
-        case .part(.claude): [Palette.claude]
-        case .part(.cal): [Palette.blue]
-        case .part(.meet): [Palette.red]
-        case .part(.mirror): [Palette.teal]
-        case .part(.flag): Flags.lightColors(country ?? "NL")
+        case .all: settings.burst != Settings().burst || settings.picksRandomBurst
+        case .state(let state): settings.effects[state] != EffectSettings.Choice()
         }
     }
 
-    func select(_ work: WorkEffect) {
-        change { $0.work = work }
-        preview?.show(.work)
+    /// Only what is on the page now.
+    func restoreEffects() {
+        change {
+            switch tab {
+            case .all: ($0.burst, $0.picksRandomBurst) = (Settings().burst, false)
+            case .state(let state): $0.effects[state] = EffectSettings.Choice()
+            }
+        }
+        preview?.end()
+    }
+
+    /// Another setting is stronger than what is chosen here.
+    func whyDark(_ state: StateID) -> Phrase? {
+        switch state {
+        case .done where !settings.lightsUpWhenDone: .offInClaudeCode
+        case .last, .begun: settings.keepsLastMinuteLit ? nil : .offInCalendar
+        default: nil
+        }
     }
 
     func select(_ style: CalendarStyle) {

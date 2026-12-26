@@ -167,10 +167,10 @@ public struct NotchMachine: Sendable {
             }
         }
         if let news = active.first, !before.contains(news), let part = news.spec.part, settings.enabledParts.contains(part),
-           news.spec.bursts > 0, news != .done || settings.lightsUpWhenDone,
+           settings.burstCount(of: news) > 0, news != .done || settings.lightsUpWhenDone,
            // He has joined in the last minute: that is no news.
            news != .soon || !before.contains(.last) {
-            effects.append(.fire(count: main == news ? news.spec.bursts : 1, news))
+            effects.append(.fire(count: main == news ? settings.burstCount(of: news) : 1, news))
         }
         return effects
     }
@@ -187,7 +187,8 @@ public struct NotchMachine: Sendable {
                 effects += [.cancel(.hover), .cancel(.leave)]
             }
         }
-        if state.spec.bursts > 0 { effects.append(.fire(count: main == state ? state.spec.bursts : 1, state)) }
+        let count = settings.burstCount(of: state)
+        if count > 0 { effects.append(.fire(count: main == state ? count : 1, state)) }
         return effects
     }
 

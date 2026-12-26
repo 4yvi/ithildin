@@ -9,11 +9,10 @@ public enum Phrase: String, CaseIterable, Sendable {
     case claudeStopped, offerTitle, record, notNow, stopRecording, callTitle, stopTitle, stop, keepRecording
     case transcribing, open, later, syncingCalendars, today, tomorrow, calendarList, calendarRoad, calendarBoard
     case calendarTape, notch, effects, calendar, meetingRecorder, country, general, hoverGrow, hoverGlow, allEvents
-    case recordingPart, whileWorking, allowed, generalNote, language, launchAtLogin, permissions, calendars
+    case recordingPart, allowed, generalNote, language, launchAtLogin, permissions, calendars
     case calendarAccessNote, microphoneAndCallAudio, recorderAccessNote, reset, restoreDefaultSettings, resetButton
     case notchNote, hover, click, openOn, openOnHoverNote, openOnClickNote, hoverHint, outline, thickness, glow
-    case actual, larger, size, fullScreen, hideInFullScreen, fullScreenNote, workEffectNote, burstEffectNote
-    case allEffectNote, claudeEffectNote, calendarEffectNote, meetingEffectNote, syncEffectNote, countryEffectNote
+    case actual, larger, size, fullScreen, hideInFullScreen, fullScreenNote, allEffectNote
     case sameAsAll, reachContour, reachNearby, reachEdge, reach, differentEveryTime, randomEffectNote, shade
     case shadeNote, speed, calendarNote, showMeetingsInTheNotch, workCalendar, personalCalendar, remindBefore
     case recorderNote, offerToRecord, offerNote, askWhenCallEnds, askStopNote, writeSummary, keepAudio
@@ -57,6 +56,10 @@ public enum Phrase: String, CaseIterable, Sendable {
     case copyAll, find, findNext, findPrevious, copySummary, copyTranscript, copied, copyFailed, myVoice, openRecordingFolder, soundDeleted, noSound
     case openingText, textUnreadable, noSummaryYet, noTranscriptYet, noSummaryThere, noTranscriptThere, transcriptionFailed
     case recordingIsGone, onlyTheBeginning
+    // The page of the effects.
+    case effectsNote, whenItComes, whileItLasts, asDesigned, noFlash, lightBlink, forAllEffects, effectChanged
+    case repeatsUntilAnswered, repeatsUntilJoined, calmLightNote, offInClaudeCode, offInCalendar
+    case effectDone, effectAlso, effectRecording, effectCall, effectTranscribing, effectSync, effectSyncing
     // The page of the sounds.
     case sounds, soundsNote, soundsOn, soundVolume, playAllSounds, shuffleSounds, restoreSounds, allSounds
     case allSoundsNote, justListening, listen, whichSound, whichTheme, sameAsTheme, soundLimits, soundLimitsNote
@@ -142,7 +145,6 @@ public enum Phrase: String, CaseIterable, Sendable {
     hoverGlow|Lights up|Загорается
     allEvents|All events|Все события
     recordingPart|Recording|Запись
-    whileWorking|While Claude works|Пока Claude работает
     allowed|Allowed|Разрешено
     generalNote|Meeting recording, calendar sync and country are parts of this app. Nothing else to install.|Запись встреч, синхронизация и страна это части одной программы, отдельно их ставить не нужно.
     language|Language|Язык
@@ -173,14 +175,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     fullScreen|Full screen|Полный экран
     hideInFullScreen|Hide in full screen|Прятаться в полном экране
     fullScreenNote|Light effects and important questions still show|Останутся лучи и важные вопросы
-    workEffectNote|Not a flash: the light keeps moving for as long as Claude Code works. It moves the same way while a meeting is being transcribed and calendars are being synced.|Это не вспышка: свет движется всё время, пока Claude Code работает. Так же он движется, пока расшифровывается встреча и синхронизируются календари.
-    burstEffectNote|How the notch lights up. Choose what the light is about, then an effect for it.|Как светится вырез. Выбери, о чём сообщает свет, а потом эффект для него.
-    allEffectNote|A flash for any event. It works in every tab where “Same as All events” is chosen.|Вспышка на любое событие. Действует во всех вкладках, где выбрано «Как во всех событиях».
-    claudeEffectNote|A flash when Claude Code asks for permission, has finished or has stopped with an error.|Вспышка, когда Claude Code просит разрешение, закончил или остановился с ошибкой.
-    calendarEffectNote|A flash when a meeting is near. In the last minute the light goes on until it starts.|Вспышка, когда скоро встреча. В последнюю минуту свет идёт до самого её начала.
-    meetingEffectNote|A flash when a call can be recorded, the recording starts or should stop, and the summary is ready.|Вспышка, когда можно записать звонок, запись началась или её пора остановить и когда готов конспект.
-    syncEffectNote|A flash when the sync has changed something in the calendars.|Вспышка, когда синхронизация что-то изменила в календарях.
-    countryEffectNote|A flash when the country of your IP address has changed.|Вспышка, когда сменилась страна твоего IP-адреса.
+    allEffectNote|A flash for any event that has none of its own.|Вспышка на любое событие, у которого нет своей.
     sameAsAll|Same as All events|Как во всех событиях
     reachContour|Notch only|Только вырез
     reachNearby|Nearby|Рядом
@@ -444,6 +439,26 @@ public enum Phrase: String, CaseIterable, Sendable {
     transcriptionFailed|The recording could not be transcribed|Не удалось расшифровать запись
     recordingIsGone|This recording is no longer in the folder|Этой записи больше нет в папке
     onlyTheBeginning|This is only the beginning: the file is too long to show. Copying takes all of it.|Показано только начало: файл слишком длинный. Копируется он целиком.
+    effectsNote|How the notch lights up. Choose what happens, and below it the light for it.|Как светится вырез. Выбери, что происходит, а ниже эффект для этого.
+    whenItComes|When it comes up|Когда появляется
+    whileItLasts|While it lasts|Пока длится
+    asDesigned|As designed|Как задумано
+    noFlash|No flash|Без вспышки
+    lightBlink|Blinking|Мигание
+    forAllEffects|For all effects|Для всех эффектов
+    effectChanged|Changed|Изменено
+    repeatsUntilAnswered|The flash comes again until you answer.|Вспышка повторяется, пока не ответишь.
+    repeatsUntilJoined|The flash comes again until you have joined.|Вспышка повторяется, пока ты не вошёл.
+    calmLightNote|During another call the light stays even.|Если идёт другой звонок, свет остаётся ровным.
+    offInClaudeCode|There is no flash now: “Light up when done” is off in Claude Code.|Сейчас вспышки нет: в разделе «Claude Code» выключено «Лучи, когда закончил».
+    offInCalendar|The light is even now and flashes once: “Keep the last minute lit” is off in Calendar.|Сейчас свет ровный, а вспышка одна: в разделе «Календарь» выключено «Последняя минута без остановки».
+    effectDone|Finished|Закончил
+    effectAlso|Another one started|Началась другая
+    effectRecording|Recording|Идёт запись
+    effectCall|Call, not recorded|Звонок без записи
+    effectTranscribing|Transcribing|Расшифровка
+    effectSync|Calendar sync|Синхронизация
+    effectSyncing|Running|Идёт
     sounds|Sounds|Звуки
     soundsNote|24 sounds, and each can be played in eight ways. Choose a set, then another sound or another way for a single action if you like.|24 звука, и каждый звучит восемью способами. Выбери набор, потом, если хочется, отдельному действию другой звук или другое звучание.
     soundsOn|Sounds on|Звуки включены

@@ -55,8 +55,10 @@ final class NotchController {
     private var queue = BurstQueue()
     private var pointer = 0.0
     private let hoverSeed = BurstQueue.randomSeed()
-    /// The answer to the pointer, the outline of a notch without news, the light of a state.
-    private var hover = HoverFade(), outline = HoverFade(), seen = HoverFade()
+    /// The answer to the pointer, the outline of a notch without news, the light of a state, a state in place of the rest.
+    private var hover = HoverFade(), outline = HoverFade(), seen = HoverFade(), presence = HoverFade()
+    /// The light of the last state. It stays as it was while it goes.
+    private var shine = Shine()
     private var timers: [NotchTimer: Task<Void, Never>] = [:]
     private var clockwork: Timer?
     private var settle: Task<Void, Never>?
@@ -113,10 +115,8 @@ final class NotchController {
 
     func fire(_ state: StateID, count: Int, effect: BurstEffect? = nil) {
         isTrying = false
-        if reduceMotion { return }
-        queue.fire(
-            count: count, effect: effect ?? settings.burst(for: state.spec.part), colors: colors(of: state), nowMs: FrameClock.nowMs
-        )
+        guard !reduceMotion, let effect = effect ?? settings.burst(of: state) else { return }
+        queue.fire(count: count, effect: effect, colors: colors(of: state), nowMs: FrameClock.nowMs)
         stage?.clock.isRunning = !tracker.isAsleep
     }
 
@@ -433,43 +433,57 @@ final class NotchController {
     // MARK: - Light
 
     /// What comes and goes softly. True while something is on its way.
-    private func fade(_ scene: inout LightScene, nowMs: Double) -> Bool {
+    private func fade(_ scene: inout LightScene, isIdle: Bool, nowMs: Double) -> Bool {
         // An open panel does not answer to the pointer.
         let isAnswering = presentation.isHovering && !scene.isOpen
         hover.move(to: isAnswering, nowMs: nowMs, isStill: reduceMotion)
         outline.move(to: isAnswering || scene.isOpen, nowMs: nowMs, isStill: reduceMotion)
         seen.move(to: !isHidden, nowMs: nowMs, isStill: reduceMotion)
+        presence.move(to: !isIdle, nowMs: nowMs, isStill: reduceMotion)
         (scene.hover, scene.hoverSinceMs) = (hover.value(nowMs: nowMs), hover.sinceMs)
         (scene.outline, scene.seen) = (outline.value(nowMs: nowMs), seen.value(nowMs: nowMs))
-        return [hover, outline, seen].contains { $0.isRunning(nowMs: nowMs) }
+        scene.presence = presence.value(nowMs: nowMs)
+        return [hover, outline, seen, presence].contains { $0.isRunning(nowMs: nowMs) }
+    }
+
+    /// The light of the state, or of the one that is on its way out, over that of the notch at rest.
+    private func light(_ scene: inout LightScene, _ settings: inout LightSettings) {
+        var rest = StateID.idle.spec.color
+        if scene.isHovering { rest = rest.mixed(with: Palette.white, scene.hover / max(scene.hover, scene.outline)) }
+        if scene.presence <= 0 { return scene.colors = [rest] }
+        shine.light(&scene, &settings)
+        // Where there was no outline there is no colour to begin with.
+        let part = scene.presence + (1 - scene.presence) * (1 - scene.outline)
+        if part < 1 { scene.colors = scene.colors.map { rest.mixed(with: $0, part) } }
+    }
+
+    /// Whether the flash comes again as soon as it is over.
+    private func isAlarm(_ main: StateID, _ content: StateContent) -> Bool {
+        content.repeatsEffect && settings.keepsLastMinuteLit && !reduceMotion && settings.burstCount(of: main) > 0
     }
 
     private func tick(nowMs: Double) {
         guard let stage else { return }
-        let light = light, size = stage.animator.size(nowMs: nowMs), main = visibleInBar.first ?? machine.main, metrics = stage.metrics
+        let size = stage.animator.size(nowMs: nowMs), main = visibleInBar.first ?? machine.main, metrics = stage.metrics
         // Asked once: this is done for every frame.
-        let content = content(main), colors = content.lightColors ?? [main.spec.color]
-        var scene = LightScene(
+        let content = content(main)
+        var light = light, scene = LightScene(
             screenWidth: metrics.screenWidth, islandWidth: size.width, islandHeight: size.height, barHeight: metrics.barHeight
         )
         scene.isOpen = presentation.mode != .shut
-        let isFading = fade(&scene, nowMs: nowMs)
+        if main != .idle { shine = settings.shine(of: main, content: content) }
+        let isFading = fade(&scene, isIdle: main == .idle, nowMs: nowMs)
         scene.pointer = pointer
-        scene.motion = main.spec.motion
-        scene.progress = content.progress ?? 0.5
-        scene.colors = colors
-        if main == .idle && scene.isHovering {
-            scene.colors = scene.colors.map { $0.mixed(with: Palette.white, scene.hover / max(scene.hover, scene.outline)) }
-        }
+        self.light(&scene, &light)
 
         if tracker.isAsleep {
             stage.lightWindow.light.film.stop()
             stage.clock.isRunning = false
             return
         }
-        let isAlarm = content.repeatsEffect && settings.keepsLastMinuteLit && !reduceMotion
-        if isAlarm && queue.wantsAnother(nowMs: nowMs, speed: light.speed) {
-            queue.fire(count: 1, effect: settings.burst(for: .cal), colors: colors, nowMs: nowMs)
+        let isAlarm = isAlarm(main, content)
+        if isAlarm, queue.wantsAnother(nowMs: nowMs, speed: light.speed), let effect = settings.burst(of: main) {
+            queue.fire(count: 1, effect: effect, colors: shine.colors, nowMs: nowMs)
         }
         let frame = LightComposer.frame(scene, light, bursts: &queue, nowMs: nowMs, hoverSeed: hoverSeed)
         let target = stage.animator.target, isMoving = stage.animator.isRunning(nowMs: nowMs) || isFading || isAlarm

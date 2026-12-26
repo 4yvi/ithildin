@@ -234,6 +234,21 @@ private func makeController(_ model: IslandModel, panel: PanelHost? = nil, still
     controller.islandWindow?.orderOut(nil)
 }
 
+/// The light of a state is seen around the closed notch, also when the state would open its card. Another subject ends it.
+@MainActor
+@Test func aLightIsTriedOnTheClosedNotch() {
+    let model = IslandModel(services: NoServices.make()), panel = PanelHost(model: model), controller = makeController(model, panel: panel)
+    defer { controller.islandWindow?.orderOut(nil) }
+    AppDelegate.connect(model, panel, controller)
+    let settings = SettingsModel(island: model, preview: NotchPreview(model: model, panel: panel, controller: controller))
+    settings.open(.effects)
+    settings.select(.state(.ask))
+    settings.setLight(.work(.dots), of: .ask)
+    #expect(controller.main == .ask && controller.presentation.mode == .shut && !controller.isFlashing)
+    settings.select(.state(.rec))
+    #expect(controller.main == .idle && model.guest == nil)
+}
+
 /// Another request of a real session comes while the notch shows a made-up one.
 @MainActor
 @Test func aRealRequestEndsATrial() {
@@ -461,4 +476,30 @@ private struct Desk {
     controller.set([.idle], mode: .shut)
     clock.onTick(begin + 70_000)
     #expect(!controller.isFlashing)
+}
+
+/// A state leaves with its own light. Then the notch is at rest and nothing ticks.
+@MainActor
+@Test func aStateLeavesSoftly() throws {
+    var settings = NotchCore.Settings()
+    settings.effects[.rec].light = .work(.crabs)
+    settings.effects[.last].burst = .off
+    let model = IslandModel(services: NoServices.make(), settings: settings), controller = makeController(model)
+    defer { controller.islandWindow?.orderOut(nil) }
+    controller.settings = settings
+    let clock = try #require(controller.clock), film = try #require(controller.film)
+    func pass(_ ms: Double) { clock.onTick(FrameClock.nowMs + ms) }
+    controller.set([.rec], mode: .shut)
+    #expect(clock.isRunning)
+    pass(600)
+    // From now on the system plays it, as it does with work.
+    #expect(film.isPlaying && !clock.isRunning)
+    controller.set([.idle], mode: .shut)
+    #expect(!film.isPlaying && clock.isRunning)
+    pass(700)
+    #expect(!film.isPlaying && !clock.isRunning)
+    // No flash was wanted, so nothing repeats either.
+    controller.set([.last], mode: .shut)
+    pass(1400)
+    #expect(!controller.isFlashing && !clock.isRunning)
 }

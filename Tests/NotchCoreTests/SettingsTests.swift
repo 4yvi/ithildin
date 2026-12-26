@@ -14,7 +14,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     // Unlike the mockup, "under", the shade, and "on_mirror", the sync, are off, and "open" is a click.
     let expected: [String: Any] = [
         "lang": "en", "open": "click", "hint": "grow", "th": 1, "glow": 70, "zoom": 1, "fs": true, "login": true,
-        "fx_all": "rays", "fx_claude": "", "fx_cal": "", "fx_meet": "", "fx_mirror": "", "fx_flag": "", "wk": "spark",
+        "fx_all": "rays", "fx_states": [String: Any](),
         "reach": "e", "rnd": false, "speed": 100, "under": false, "on_claude": true, "on_meet": true, "on_cal": true,
         "on_mirror": false, "on_flag": true, "askopen": true, "quiet": true, "donefx": true, "cal": "list", "job": true,
         "own": true, "warn": 15, "last": true, "offer": true, "askstop": true, "summ": true, "keep": 30, "folder": "",
@@ -28,7 +28,9 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     var settings = Settings()
     settings.language = .ru
     settings.enabledParts = [.claude, .flag]
-    settings.partBursts = [.cal: .comet]
+    settings.effects[.soon].burst = .effect(.comet)
+    settings.effects[.last].burst = .off
+    settings.effects[.rec] = .init(burst: .effect(.px), light: .blink)
     settings.thickness = 1.5
     settings.keepAudioDays = 0
     settings.calendarStyle = .city
@@ -53,10 +55,19 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     #expect(mixed == expected)
 }
 
-@Test func aPartMayHaveItsOwnFlash() {
+@Test func aStateMayHaveItsOwnFlash() {
     var settings = Settings()
-    settings.partBursts[.claude] = .bolt
-    #expect(settings.burst(for: .claude) == .bolt && settings.burst(for: .cal) == .rays && settings.burst(for: nil) == .rays)
+    settings.effects[.ask].burst = .effect(.bolt)
+    settings.effects[.begun].burst = .off
+    #expect(settings.burst(of: .ask) == .bolt && settings.burst(of: .done) == .rays && settings.burst(of: .begun) == nil)
+    // Some come without a flash until they get one.
+    #expect(settings.burst(of: .call) == nil && settings.burstCount(of: .call) == 0)
+    settings.effects[.call].burst = .effect(.tide)
+    #expect(settings.burst(of: .call) == .tide && [.call, .done, .begun].map(settings.burstCount) == [1, 2, 0])
+    // Chance is for the others.
+    settings.picksRandomBurst = true
+    #expect((0..<20).allSatisfy { _ in settings.burst(of: .ask) == .bolt })
+    #expect(Set((0..<200).map { _ in settings.burst(of: .done) }).count > 5)
     settings.glow = 140
     settings.speed = 50
     #expect(settings.light(reduceMotion: true).glow == 2 && settings.light(reduceMotion: true).speed == 0.5)
@@ -83,7 +94,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     var settings = kept
     (settings.language, settings.glow, settings.calendarStyle, settings.warnMinutes) = (.ru, 10, .city, 5)
     settings.enabledParts.remove(.cal)
-    settings.partBursts[.cal] = .comet
+    settings.effects[.rec].light = .work(.crabs)
     settings.reset()
     #expect(settings == kept)
 

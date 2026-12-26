@@ -98,6 +98,40 @@ private func frame(
     #expect(opening.contour?.spread == 0.6 && abs(opening.level.value(ms: 0) - 0.27) < 1e-9)
 }
 
+/// Work begins and ends under a resting pointer: the bright outline stays, only what is new comes and goes.
+@Test(arguments: [0.0, 1]) func aStateComesAndGoesSoftly(outline: Double) throws {
+    func light(_ presence: Double) -> (level: Double, spread: Double, brightness: Double) {
+        let one = frame(scene(.run) { ($0.presence, $0.outline, $0.hover) = (presence, outline, outline) })
+        let sum = one.flattened(ms: 10_000).reduce(0) {
+            guard case .stroke(let lines, let width, _, let alpha) = $1 else { return $0 }
+            return $0 + lines.reduce(0) { $0 + abs($1[0] - $1[$1.count - 2]) } * width * alpha
+        }
+        return (one.level.value(ms: 10_000), one.contour?.spread ?? 0, sum)
+    }
+    let rest = frame(scene(.idle) { ($0.outline, $0.hover) = (outline, outline) }), steps = stride(from: 0.0, through: 1, by: 0.05).map(light)
+    #expect(steps[0].level == rest.level.value(ms: 10_000) && steps[0].spread == (rest.contour?.spread ?? 0))
+    for (a, b) in zip(steps, steps.dropFirst()) {
+        #expect(abs(b.level - a.level) < 0.05 && abs(b.spread - a.spread) < 0.06)
+        #expect(abs(b.brightness - a.brightness) < 0.15 * max(steps[0].brightness, steps[20].brightness), "\(steps.map(\.brightness))")
+    }
+    if outline == 1 { #expect(steps.allSatisfy { $0.spread == 1 }) }
+    #expect(frame(scene(.run) { $0.presence = 0.5 }).isLevelChanging && !frame(scene(.run)).isLevelChanging)
+}
+
+/// A light the owner has chosen for a state that flashes again and again is seen under the flashes.
+@Test func aChosenLightGoesOnUnderBursts() {
+    var queue = BurstQueue(), settings = LightSettings()
+    queue.fire(count: 1, effect: .check, colors: [Palette.red], nowMs: 9_500)
+    let waiting = frame(scene(.run), bursts: queue), going = frame(scene(.run) { $0.goesOnUnderBursts = true }, bursts: queue)
+    #expect(going.moving.count > waiting.moving.count && !going.isLoop)
+    // Without a progress the meter swings, and stands in the middle for those who want less motion.
+    settings.work = .meter
+    func meter(_ ms: Double) -> [Primitive] { LightComposer.loop(scene(.run) { $0.progress = nil }, settings, nowMs: ms) }
+    #expect(meter(1000).count < meter(5000).count && meter(6000).count > meter(11_500).count)
+    settings.reduceMotion = true
+    #expect(meter(1000) == meter(5000) && meter(1000).count > 10)
+}
+
 /// The pointer comes while the notch still glows after a burst: the contour gives way to the answer without a jump.
 @Test func aBurstGivesWayToThePointer() throws {
     var queue = BurstQueue(), fade = HoverFade()

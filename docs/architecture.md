@@ -47,6 +47,10 @@ The panel begins with three recordings, `PanelHost` counts how many are asked fo
 
 Effects are pure functions from geometry, time and seeds to a list of `Primitive`s. `LightRenderer` paints the list with Core Graphics. The outline is painted again only when it changes; blinking and breathing are layer opacity, animated by the system. While the notch is idle there is no display link and no timer.
 
+What the owner chooses for single states is in `EffectSettings` (`fx_states` in the settings), nil means as in `StateSpec`. `Settings.shine(of:content:)` turns it into the motion, the work effect and the colours of the scene, and it is the place where other settings win: the last minute and the beginning of a meeting keep their even light while they have to be calm. States that leave by themselves (`Lifetimes`) have only a flash to choose. Settings up to 0.1.2 kept a flash per part (`fx_claude`…) and one light for work (`wk`); they are read once when `fx_states` is missing and stay in the file.
+
+A chosen light is painted ahead by `LightFilm` like that of work, so a recording with crabs costs as much as work with crabs. A state takes the place of the notch at rest by `LightScene.presence`; on its way out it keeps its movement and colour.
+
 The list of primitives, the pixel frames and the calendar numbers are compared in the tests with values exported from the mock-up, see [Tools/golden](../Tools/golden).
 
 ## Sounds
@@ -128,7 +132,7 @@ Settings are one JSON value under `settings.v1` in the defaults of the app. Read
 
 - `--demo` runs the app with an invented day, `--state`, `--mix`, `--mode` and others choose the moment. An unknown option prints the full list.
 - `--snapshot <file.png>` paints the same into a file with the code that paints the screen, without any permission.
-- `scripts/snapshots.sh` makes the whole set: 18 states, 22 combinations, 8 calendars, 8 pages of settings and 5 of the window with the texts in both languages, 246 pictures in `dist/snapshots`, about 260 MB. `SCALE=1` makes it smaller. `--readme` renews `docs/screenshots`.
+- `scripts/snapshots.sh` makes the whole set: 18 states, 22 combinations, 8 calendars, 9 pages of settings, three states on the page of effects, three chosen lights of a recording and 5 pictures of the window with the texts in both languages, 260 pictures in `dist/snapshots`, about 260 MB. `SCALE=1` makes it smaller. `--readme` renews `docs/screenshots`.
 - `--bench`, `--bench-work` and `--bench-hover` measure processor time and late frames on the real screen; use a release build.
 
 ## Release

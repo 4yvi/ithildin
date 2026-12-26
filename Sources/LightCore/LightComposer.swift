@@ -13,6 +13,10 @@ public struct Contour: Equatable, Sendable {
     public var thickness, glow: Double
     /// How much of it is there while it spreads from the middle.
     public var spread = 1.0
+    /// While a longer light takes the place of the outline at rest, or gives it back: how much of that outline is left,
+    /// and where it ends.
+    public var rest = 0.0
+    public var restEnd = 0.0
 
     private static let glowPasses: [(width: Double, alpha: Double)] =
         [(24, 0.02), (19, 0.025), (15, 0.03), (11, 0.04), (8, 0.05), (5, 0.09), (3, 0.14)]
@@ -29,8 +33,18 @@ public struct Contour: Equatable, Sendable {
 
     private var pen: Pen {
         var pen = Pen(geometry)
-        pen.spread = Pen.Spread(spread, end: end)
+        pen.spread = Pen.Spread(spread, end: far)
         return pen
+    }
+
+    private var far: Double { rest > 0 ? max(end, restEnd) : end }
+
+    /// How bright it is beyond the notch, `u` of the way to `far`.
+    private func tail(_ u: Double) -> Double {
+        if rest <= 0 { return fades ? 1 - u : 0.8 }
+        func fading(_ end: Double) -> Double { max(0, 1 - u * (far - geometry.contour) / max(1, end - geometry.contour)) }
+        let own = fades ? fading(end) : 0.8
+        return own + (fading(restEnd) - own) * rest
     }
 
     private func stroke(_ pen: inout Pen, width: Double, alpha: Double) {
@@ -39,11 +53,11 @@ public struct Contour: Equatable, Sendable {
             let from = contour * Double(index) / count, to = contour * Double(index + 1) / count + 0.5
             pen.bar(from, to, y: 0, width: width, colors[colors.count - 1 - index], alpha)
         }
-        let parts = fades ? 22 : 1
+        let parts = fades || rest > 0 ? 22 : 1, end = far
         for index in 0..<parts {
             let u = Double(index) / Double(parts), next = Double(index + 1) / Double(parts)
             let from = contour + (end - contour) * u, to = contour + (end - contour) * next + 0.3
-            pen.bar(from, to, y: 0, width: width, colors.cycled(0), alpha * (fades ? 1 - u : 0.8))
+            pen.bar(from, to, y: 0, width: width, colors.cycled(0), alpha * tail(u))
         }
     }
 }
@@ -57,6 +71,20 @@ public struct Level: Equatable, Sendable {
         case breath
         /// The "breath" work effect at a speed.
         case workBreath(speed: Double)
+
+        /// Without a work effect.
+        init(_ motion: Motion) {
+            self = switch motion {
+            case .run: .steady(0.42)
+            case .breath: .breath
+            case .blink: .blink
+            case .calm: .steady(0.7)
+            case .steady: .steady(1)
+            case .idle: .steady(0)
+            }
+        }
+
+        init(_ work: WorkEffect, speed: Double) { self = work == .breath ? .workBreath(speed: speed) : .steady(work.level(ms: 0)) }
     }
 
     public var curve: Curve
@@ -120,28 +148,21 @@ public enum LightComposer {
         bursts.prune(nowMs: nowMs, speed: settings.speed)
         let active = bursts.bursts.filter { nowMs >= $0.startMs }
         let hover = scene.hover
-        let motion = scene.isHidden ? .idle : scene.motion
-        let isRunning = motion == .run && active.isEmpty
+        let motion = scene.isHidden || scene.presence <= 0 ? .idle : scene.motion
+        let isRunning = motion == .run && (active.isEmpty || scene.goesOnUnderBursts), part = scene.seen * scene.presence
 
         var frame = LightFrame(geometry: geometry)
-        frame.shades = shades(active, settings, lit: max(hover, motion == .idle ? 0 : scene.seen), nowMs: nowMs)
+        frame.shades = shades(active, settings, lit: max(hover, motion == .idle ? 0 : part), nowMs: nowMs)
         frame.level = level(scene, settings, motion: motion, isRunning: isRunning, active: active, nowMs: nowMs)
-        frame.isLevelChanging = heat(active, nowMs: nowMs) > 0 || [hover, scene.outline].contains { $0 > 0 && $0 < 1 }
+        frame.isLevelChanging = heat(active, nowMs: nowMs) > 0 || [hover, scene.outline, scene.presence].contains { $0 > 0 && $0 < 1 }
 
-        let limit = settings.reach.limit(in: geometry)
-        let glow = settings.glow * hoverGlow(scene, settings)
         if frame.level.curve != .steady(0) || frame.level.floor > 0 {
-            let near = settings.reach == .notch ? geometry.contour : geometry.near
-            frame.contour = Contour(
-                geometry: geometry, colors: scene.colors, end: isRunning ? limit : near,
-                fades: !(isRunning && limit == geometry.length), thickness: settings.thickness, glow: glow
-            )
-            if !calm { frame.contour?.spread = spread(motion == .idle ? scene.outline : scene.seen, heat: heat(active, nowMs: nowMs)) }
+            frame.contour = contour(scene, settings, motion: motion, isRunning: isRunning, heat: heat(active, nowMs: nowMs))
         }
 
         var pen = Pen(geometry)
         if isRunning {
-            pen.spread = Pen.Spread(scene.seen, end: limit)
+            pen.spread = Pen.Spread(part, end: settings.reach.limit(in: geometry))
             drawWork(scene, settings, into: &pen, nowMs: nowMs)
         }
         if hover > 0 && !calm {
@@ -164,6 +185,22 @@ public enum LightComposer {
         return frame
     }
 
+    private static func contour(
+        _ scene: LightScene, _ settings: LightSettings, motion: Motion, isRunning: Bool, heat: Double
+    ) -> Contour {
+        let geometry = scene.geometry, limit = settings.reach.limit(in: geometry)
+        let near = settings.reach == .notch ? geometry.contour : geometry.near
+        var contour = Contour(
+            geometry: geometry, colors: scene.colors, end: isRunning ? limit : near, fades: !(isRunning && limit == geometry.length),
+            thickness: settings.thickness, glow: settings.glow * hoverGlow(scene, settings)
+        )
+        if isRunning && scene.presence < 1 { (contour.rest, contour.restEnd) = (1 - scene.presence, near) }
+        // The outline the pointer or the panel has brought does not have to come once more.
+        let come = motion == .idle ? scene.outline : scene.outline + (scene.seen - scene.outline) * scene.presence
+        if !settings.reduceMotion { contour.spread = spread(come, heat: heat) }
+        return contour
+    }
+
     /// The movement of the work effect alone, for a frame that is a loop.
     public static func loop(_ scene: LightScene, _ settings: LightSettings, nowMs: Double) -> [Primitive] {
         var pen = Pen(scene.geometry)
@@ -172,11 +209,11 @@ public enum LightComposer {
     }
 
     private static func drawWork(_ scene: LightScene, _ settings: LightSettings, into pen: inout Pen, nowMs: Double) {
+        let ms = settings.reduceMotion ? 900 : nowMs * settings.speed
         let context = WorkContext(
             limit: settings.reach.limit(in: pen.geometry), thickness: settings.thickness, glow: settings.glow * hoverGlow(scene, settings),
-            progress: scene.progress
+            progress: scene.progress ?? (settings.reduceMotion ? 0.5 : WorkContext.swinging(ms: ms))
         )
-        let ms = settings.reduceMotion ? 900 : nowMs * settings.speed
         settings.work.draw(into: &pen, ms: ms, colors: scene.colors, context: context)
     }
 
@@ -211,17 +248,12 @@ public enum LightComposer {
     ) -> Level {
         var floor = heat(active, nowMs: nowMs)
         floor = max(floor, scene.hover * (settings.hover.dimsOutline ? 0.45 : 0.9))
-        if motion == .idle { floor = max(floor, 0.45 * scene.outline) }
+        let rest = 0.45 * scene.outline
+        if motion == .idle { floor = max(floor, rest) }
         if settings.reduceMotion { return Level(.steady(max(motion == .idle ? 0 : 0.8, floor))) }
-        let curve: Level.Curve = switch motion {
-        case .run where isRunning && settings.work == .breath: .workBreath(speed: settings.speed)
-        case .run where isRunning: .steady(settings.work.level(ms: 0))
-        case .run: .steady(0.42)
-        case .breath: .breath
-        case .blink: .blink
-        case .calm: .steady(0.7)
-        case .steady: .steady(1)
-        case .idle: .steady(0)
+        let curve = isRunning ? Level.Curve(settings.work, speed: settings.speed) : Level.Curve(motion)
+        if motion != .idle && scene.presence < 1 {
+            return Level(.steady(max(floor, rest + (Level(curve).value(ms: nowMs) - rest) * scene.presence)))
         }
         if case .steady(let value) = curve { return Level(.steady(max(value, floor))) }
         return Level(curve, floor: floor)

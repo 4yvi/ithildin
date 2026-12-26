@@ -27,9 +27,14 @@ public struct LightScene: Equatable, Sendable {
         get { seen <= 0 }
         set { seen = newValue ? 0 : 1 }
     }
+    /// How much of the state has taken the place of the notch at rest. It goes the same way back.
+    public var presence = 1.0
     /// From -1 to 1 along the notch.
     public var pointer = 0.0
-    public var progress = 0.5
+    /// Nil when nobody knows how far it has come.
+    public var progress: Double? = 0.5
+    /// The movement does not wait until the bursts are over.
+    public var goesOnUnderBursts = false
     public var motion = Motion.idle
     public var colors: [RGBA] = [Palette.grey]
 

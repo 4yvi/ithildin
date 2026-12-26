@@ -11,8 +11,8 @@ final class NotchPreview {
         /// The answer to the pointer.
         case hint
         case flash(BurstEffect, [RGBA])
-        /// The endless movement of work.
-        case work
+        /// The light of a state for as long as it lasts.
+        case light(StateID)
         /// The open panel with the chosen calendar.
         case calendar
         case country(String)
@@ -32,10 +32,12 @@ final class NotchPreview {
         switch trial {
         case .hint: controller.showHint()
         case .flash(let effect, let colors): controller.flash(effect, colors: colors)
-        case .work:
-            // The light of some work is on already, it changes with the settings by itself.
-            if controller.main.spec.motion == .run && controller.presentation.mode == .shut { return }
-            invite([.work])
+        case .light(let state):
+            // It is on already and changes with the settings by itself.
+            if controller.main == state && controller.presentation.mode == .shut { return }
+            invite([state], isQuiet: true)
+            // Some open their card, and the light is seen best around the closed notch.
+            controller.send(.present(.shut))
         case .calendar:
             invite([.soon], isQuiet: true)
             panel.look(at: "1")

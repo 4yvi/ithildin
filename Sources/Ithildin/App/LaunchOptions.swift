@@ -72,13 +72,14 @@ struct LaunchOptions: Equatable {
       --lang en|ru
       --country <code>
       --settings \(SettingsSection.allCases.map(\.rawValue).joined(separator: "|"))
-      --tab \(EffectTab.allCases.map(\.name).joined(separator: "|")), --find <country>
+      --tab \(EffectTab.allCases.map(\.id).joined(separator: "|")), --find <country>
       --sessions \(DemoWorld.History.allCases.map(\.rawValue).joined(separator: "|"))
       --reader summary|transcript, --recording <id>, --no-sound
       --recordings <n>      how many there are, 13 without it
       --no-hooks, --old-programs, --failed-recordings, --no-services
       --zoom 1|1.4
-      --work, --hover, --burst <effect>, --reach c|n|e, --hovering [<part that has come, 0…1>]
+      --work <effect>       the light of everything that lasts, "blink" too
+      --hover, --burst <effect>, --reach c|n|e, --hovering [<part that has come, 0…1>]
     Pictures:
       --screen <width> --height <points> --notch <width>x<height> --scale <n>
       --backdrop color|dark|light|black|none|<hex>|<picture>
@@ -155,7 +156,9 @@ struct LaunchOptions: Equatable {
         case "--event": event = Int(try reader.number(name, orZero: true))
         case "--no-access": scene.access = .denied
         case "--no-events": scene.isEmptyDay = true
-        case "--work": settings.work = try reader.choice(name)
+        case "--work":
+            let light: LastingLight = try reader.choice(name)
+            for state in StateID.allCases where state.lasts { settings.effects[state].light = light }
         case "--hover": settings.hover = try reader.choice(name)
         case "--burst":
             let effect: BurstEffect = try reader.choice(name)
@@ -173,7 +176,7 @@ struct LaunchOptions: Equatable {
         case "--settings": section = try reader.choice(name)
         case "--tab":
             let text = try reader.value(name)
-            guard let tab = EffectTab.allCases.first(where: { $0.name == text }) else { throw Problem(message: "no tab \(text)") }
+            guard let tab = EffectTab.allCases.first(where: { $0.id == text }) else { throw Problem(message: "no tab \(text)") }
             effectTab = tab
         case "--find": search = try reader.value(name)
         case "--lang": settings.speak(try reader.value(name) == "ru" ? .ru : .en)

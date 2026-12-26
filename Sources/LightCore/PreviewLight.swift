@@ -14,21 +14,42 @@ public enum PreviewLight {
     public static func burst(
         _ effect: BurstEffect, width: Double, index: Int, colors: [RGBA], seed: [Double], nowMs: Double, isStill: Bool = false
     ) -> [Primitive] {
-        var pen = pen(width)
-        pen.bar(0, pen.contour, y: 0, width: 1, colors.cycled(0), 0.8)
-        pen.bar(pen.contour, pen.length, y: 0, width: 1, colors.cycled(0), 0.22)
+        var pen = outline(width, colors: colors)
         let ms = isStill ? 500 : (nowMs + Double(index) * 210).mod(effect.durationMs + 400)
         effect.draw(into: &pen, ms: ms, colors: colors, seed: seed)
         return pen.list
     }
 
-    public static func work(_ effect: WorkEffect, width: Double, colors: [RGBA], nowMs: Double) -> [Primitive] {
+    /// Without any flash.
+    public static func still(width: Double, colors: [RGBA]) -> [Primitive] { outline(width, colors: colors).list }
+
+    private static func outline(_ width: Double, colors: [RGBA]) -> Pen {
+        var pen = pen(width)
+        pen.bar(0, pen.contour, y: 0, width: 1, colors.cycled(0), 0.8)
+        pen.bar(pen.contour, pen.length, y: 0, width: 1, colors.cycled(0), 0.22)
+        return pen
+    }
+
+    /// The light of a state that lasts.
+    public static func lasting(
+        _ motion: Motion, _ effect: WorkEffect, width: Double, colors: [RGBA], hasProgress: Bool, nowMs: Double
+    ) -> [Primitive] {
+        if motion == .run { return work(effect, width: width, colors: colors, hasProgress: hasProgress, nowMs: nowMs) }
+        var pen = pen(width)
+        let level = Level(Level.Curve(motion)).value(ms: nowMs)
+        pen.bar(0, pen.contour, y: 0, width: 1, colors.cycled(0), level)
+        pen.bar(pen.contour, pen.length, y: 0, width: 1, colors.cycled(0), level * 0.3)
+        return pen.list
+    }
+
+    private static func work(_ effect: WorkEffect, width: Double, colors: [RGBA], hasProgress: Bool, nowMs: Double) -> [Primitive] {
         var pen = pen(width)
         let level = effect.level(ms: nowMs)
         pen.bar(0, pen.contour, y: 0, width: 1, colors.cycled(0), level)
         pen.bar(pen.contour, pen.length, y: 0, width: 1, colors.cycled(0), level * 0.8)
-        let context = WorkContext(limit: pen.length, thickness: 1, glow: 1, progress: 0.57)
-        effect.draw(into: &pen, ms: nowMs * 0.6, colors: colors, context: context)
+        let ms = nowMs * 0.6
+        let context = WorkContext(limit: pen.length, thickness: 1, glow: 1, progress: hasProgress ? 0.57 : WorkContext.swinging(ms: ms))
+        effect.draw(into: &pen, ms: ms, colors: colors, context: context)
         return pen.list
     }
 
