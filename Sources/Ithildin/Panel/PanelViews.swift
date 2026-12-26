@@ -33,11 +33,15 @@ struct CardView: View {
     var state: PanelState
     @Environment(PanelActions.self) private var actions
 
+    /// A meeting's buttons and a lone button stand on the right, halfway down the text, not in a row of their own.
+    static func isBeside(_ item: PanelState.Item) -> Bool {
+        [StateID.soon, .last, .begun, .also].contains(item.id) || item.content.buttons.count == 1
+    }
+
     var body: some View {
         if let main = state.items.first {
             let isCard = state.mode == .card, color = Color(main.id.spec.color)
-            // The buttons of a meeting stand beside its title, not in a row of their own.
-            let isMeeting = [StateID.soon, .last, .begun, .also].contains(main.id)
+            let isBeside = Self.isBeside(main)
             HStack(spacing: 16) {
                 StateIcon(item: main, size: 44)
                 VStack(alignment: .leading, spacing: 0) {
@@ -52,15 +56,20 @@ struct CardView: View {
                     }
                     .padding(.top, 2)
                     if let progress = main.content.progress {
-                        Blocks(progress: progress, count: 24, color: color).frame(height: 18.85).offset(y: 1.5).padding(.top, 7)
+                        HStack(spacing: 10) {
+                            Blocks(progress: progress, count: 24, color: color).frame(height: 18.85).offset(y: 1.5)
+                            // The bar already tells VoiceOver the percentage.
+                            if main.id == .trans { Line(Blocks.percent(progress)).foregroundStyle(Ink.dim).accessibilityHidden(true) }
+                        }
+                        .padding(.top, 7)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if isMeeting { HStack(spacing: 8) { ButtonRow(item: main, isSmall: true) } }
+                if isBeside { HStack(spacing: 8) { ButtonRow(item: main, isSmall: true) } }
             }
-            if isCard || !isMeeting && !main.content.buttons.isEmpty {
+            if isCard || !isBeside && !main.content.buttons.isEmpty {
                 HStack(spacing: 8) {
-                    if !isMeeting { ButtonRow(item: main) }
+                    if !isBeside { ButtonRow(item: main) }
                     Spacer(minLength: 0)
                     if isCard { Button(Phrase.dismiss(state.lang)) { actions.dismiss() }.buttonStyle(PanelButtonStyle()) }
                 }
