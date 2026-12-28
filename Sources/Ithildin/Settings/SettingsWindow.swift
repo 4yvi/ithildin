@@ -15,6 +15,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     let model: SettingsModel
     let clock = PreviewClock()
+    let about: AboutWindowController
     private(set) var window: SettingsWindow?
     /// Where the owner has left it.
     private var place: CGRect?
@@ -23,12 +24,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     init(model: SettingsModel, dock: DockPresence? = nil) {
         self.model = model
         self.dock = dock
+        about = AboutWindowController(dock: dock)
         super.init()
         model.askForFolder = { [weak self] in self?.askForFolder($0) }
     }
 
     @objc func showFromMenu() { show() }
-    @objc func showAbout() { if let dock { dock.showAbout() } else { NSApp.orderFrontStandardAboutPanel(nil) } }
+    @objc func showAbout() { about.show(model.lang) }
 
     func show(_ section: SettingsSection? = nil) {
         if let section { model.open(section) }
@@ -41,6 +43,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func languageChanged(_ lang: Lang) {
         window?.title = Phrase.settings(lang)
+        about.languageChanged(lang)
         MainMenu.install(lang, settings: self)
     }
 

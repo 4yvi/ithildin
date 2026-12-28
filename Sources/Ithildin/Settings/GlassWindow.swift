@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// A window without a frame of the system, so that its corners are exactly those of the design.
-class GlassWindow: NSWindow {
+class GlassWindow: NSWindow, DockWindow {
     let keyboard = KeyboardFocus()
     /// Nil for a window that leaves the Dock alone.
     var dock: DockPresence?
@@ -55,9 +55,6 @@ class GlassWindow: NSWindow {
         didSet { if isVisible || isMiniaturized { listInMenu() } }
     }
 
-    /// The Window menu and the menu of the icon in the Dock leave out windows without a title bar unless they are told.
-    private func listInMenu() { NSApp.changeWindowsItem(self, title: title, filename: false) }
-
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown, .rightMouseDown: if keyboard.isVisible { keyboard.isVisible = false }
@@ -97,23 +94,6 @@ class GlassWindow: NSWindow {
                 width: size.width, height: height
             ), display: false)
         }
-    }
-
-    func comeForward() {
-        let isFirst = dock?.opened(self) == true
-        listInMenu()
-        if isMiniaturized { deminiaturize(nil) }
-        guard isFirst, let dock else { return appear(activates: true) }
-        if !NSApp.isActive { appear(activates: false) }
-        dock.whenReady(for: self) { [weak self] in self?.appear(activates: true) }
-    }
-
-    private func appear(activates: Bool) {
-        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
-        if activates { NSApp.activate() }
-        makeKeyAndOrderFront(nil)
-        // Another copy may have called, then the system does not let this one become the active program.
-        orderFrontRegardless()
     }
 
     // MARK: - Over the whole screen

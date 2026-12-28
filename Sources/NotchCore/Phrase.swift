@@ -74,6 +74,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     case tuneDawn, tuneDusk, tuneWink, tuneClock, tuneFinale
     // The menu of the app.
     case about, hideApp, hideOthers, showAll, allToFront
+    // The window about the app.
+    case version, developmentBuild, aboutSummary, madeBy, sourceCode, reportBug, freeAndOpen, thirdParty
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -552,5 +554,13 @@ public enum Phrase: String, CaseIterable, Sendable {
     hideOthers|Hide Others|Скрыть остальные
     showAll|Show All|Показать все
     allToFront|Bring All to Front|Все окна — на передний план
+    version|Version|Версия
+    developmentBuild|Development build|Сборка для разработки
+    aboutSummary|Lives in the notch of a MacBook and lights up when it needs you.|Живёт в вырезе камеры MacBook и загорается, когда ты ему нужен.
+    madeBy|Made by|Сделал
+    sourceCode|Source code|Исходный код
+    reportBug|Report a bug|Сообщить об ошибке
+    freeAndOpen|Free and open source, MIT license.|Бесплатно, открытый код, лицензия MIT.
+    thirdParty|Third-party components|Сторонние компоненты
     """
 }

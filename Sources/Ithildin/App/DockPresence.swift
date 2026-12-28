@@ -6,20 +6,20 @@ import AppKit
 final class DockPresence {
     private let setPolicy: (NSApplication.ActivationPolicy) -> Void
     /// The last used one at the end.
-    private var windows: [NSWindow] = []
+    private var windows: [any DockWindow] = []
     /// The program that gets the keyboard back.
     private var previous: NSRunningApplication?
-    private var watch, aboutWatch: (any NSObjectProtocol)?
+    private var watch: (any NSObjectProtocol)?
 
     init(setPolicy: @escaping (NSApplication.ActivationPolicy) -> Void = { NSApp.setActivationPolicy($0) }) { self.setPolicy = setPolicy }
 
-    var lastWindow: NSWindow? { windows.last }
+    var lastWindow: (any DockWindow)? { windows.last }
 
     /// Before the window comes to the front: only a program of the Dock may have the menu bar. True for the first window:
     /// the system needs a turn of the run loop to give the place, and whoever becomes active before that may be left with
     /// the menu of another program.
     @discardableResult
-    func opened(_ window: NSWindow) -> Bool {
+    func opened(_ window: any DockWindow) -> Bool {
         let isFirst = windows.isEmpty
         if isFirst {
             // An active program gets its place later, in `whenReady`.
@@ -34,7 +34,7 @@ final class DockPresence {
     /// Calls when becoming active brings the menu bar along. A program that is active already, as after a start from the
     /// Finder, would keep the menu of the one before. It has to stop being active first, and that works only while it has
     /// no place in the Dock.
-    func whenReady(for window: NSWindow, _ show: @escaping () -> Void) {
+    func whenReady(for window: any DockWindow, _ show: @escaping () -> Void) {
         let isOpen = { [weak self] in self?.windows.contains { $0 === window } == true }
         guard NSApp.isActive else { return DispatchQueue.main.async { if isOpen() { show() } } }
         giveKeyboardBack()
@@ -48,35 +48,18 @@ final class DockPresence {
         }
     }
 
-    /// The window of the system about the app, a window like the others.
-    func showAbout() {
-        let before = NSApp.windows.filter(\.isVisible)
-        NSApp.orderFrontStandardAboutPanel(nil)
-        guard let about = NSApp.windows.first(where: { $0.isVisible && !before.contains($0) }) else { return }
-        opened(about)
-        aboutWatch.map(NotificationCenter.default.removeObserver)
-        aboutWatch = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: about, queue: .main) { [weak self, weak about] _ in
-            MainActor.assumeIsolated { about.map { self?.closed($0) } ?? () }
-        }
-    }
-
     /// False when there is none.
     func bringLastForward() -> Bool {
         guard let last = windows.last else { return false }
-        if let window = last as? GlassWindow {
-            window.comeForward()
-        } else {
-            NSApp.activate()
-            last.makeKeyAndOrderFront(nil)
-        }
+        last.comeForward()
         return true
     }
 
-    func used(_ window: NSWindow) {
+    func used(_ window: any DockWindow) {
         if windows.contains(where: { $0 === window }) { opened(window) }
     }
 
-    func closed(_ window: NSWindow) {
+    func closed(_ window: any DockWindow) {
         guard windows.contains(where: { $0 === window }) else { return }
         windows.removeAll { $0 === window }
         guard windows.isEmpty else { return }
@@ -111,5 +94,34 @@ final class DockPresence {
         // Without a place in the Dock this one may be in front, but the menu bar still belongs to the one before.
         let others = [NSWorkspace.shared.frontmostApplication, NSWorkspace.shared.menuBarOwningApplication].compactMap(\.self)
         if let other = others.first(where: { $0 != .current }) { previous = other }
+    }
+}
+
+/// A window that `DockPresence` counts. It tells when it is used and when it closes. The methods of the extension cannot be
+/// overridden.
+protocol DockWindow: NSWindow {
+    /// Nil for a window that leaves the Dock alone.
+    var dock: DockPresence? { get }
+}
+
+extension DockWindow {
+    /// The Window menu and the menu of the icon in the Dock leave out windows without a title bar unless they are told.
+    func listInMenu() { NSApp.changeWindowsItem(self, title: title, filename: false) }
+
+    func comeForward() {
+        let isFirst = dock?.opened(self) == true
+        listInMenu()
+        if isMiniaturized { deminiaturize(nil) }
+        guard isFirst, let dock else { return appear(activates: true) }
+        if !NSApp.isActive { appear(activates: false) }
+        dock.whenReady(for: self) { [weak self] in self?.appear(activates: true) }
+    }
+
+    private func appear(activates: Bool) {
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        if activates { NSApp.activate() }
+        makeKeyAndOrderFront(nil)
+        // Another copy may have called, then the system does not let this one become the active program.
+        orderFrontRegardless()
     }
 }

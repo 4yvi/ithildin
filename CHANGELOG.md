@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- A window of its own for **About Ithildin**: the mascot, the version, who has made the app, and links to the source code and to the page for reporting bugs.
+
 ## [0.2.2]
 
 ### Changed

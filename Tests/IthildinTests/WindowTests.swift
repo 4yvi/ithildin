@@ -30,6 +30,23 @@ import Testing
     reader.close()
 }
 
+/// It counts in the Dock like the others, speaks the new language while it is open and keeps nothing once it is closed.
+@MainActor
+@Test func theWindowAboutTheAppIsOneOfThem() throws {
+    _ = NSApplication.shared
+    var policies: [NSApplication.ActivationPolicy] = []
+    let dock = DockPresence { policies.append($0) }, about = AboutWindowController(dock: dock), window = about.makeWindow(.en)
+    dock.opened(window)
+    #expect(policies == [.regular] && dock.lastWindow === window && window.title == "About Ithildin")
+    let top = window.frame.maxY
+    about.languageChanged(.ru)
+    #expect(about.window === window && window.title == "О программе Ithildin")
+    #expect(window.frame.width == 460 && window.frame.maxY == top)
+    #expect(try window.frame.height == #require(window.contentView).fittingSize.height)
+    window.cancelOperation(nil)
+    #expect(policies == [.regular, .accessory] && dock.lastWindow == nil && about.window == nil && window.contentView?.subviews.isEmpty != false)
+}
+
 /// Two clicks anywhere on the header, the title too, and two more bring the same frame back.
 @MainActor
 @Test func theHeaderMakesTheWindowLarge() throws {
