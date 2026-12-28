@@ -175,6 +175,16 @@ swift run Ithildin --demo --mix 22
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md) and [SECURITY.md](SECURITY.md).
 
+## Author
+
+<img src="docs/author.gif" width="96" align="left" alt="">
+
+Ithildin is made by **Alexey Trofimov**.
+
+[4yvi.ru](https://4yvi.ru) · [Other projects](https://github.com/4yvi?tab=repositories) · [Report a bug](https://github.com/4yvi/ithildin/issues)
+
+<br clear="left">
+
 ## License
 
 [MIT](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Claude and Claude Code are marks of Anthropic; Ithildin is not affiliated with it.
