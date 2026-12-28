@@ -31,6 +31,8 @@ public struct SessionTracker: Sendable {
         var workedAt: Date?
         /// It has begun before our eyes, so nothing was done in it before.
         var isNew = false
+        /// Its turn has ended, and nobody has come to it since. It outlives the state .done.
+        var isUnseen = false
 
         var status: SessionStatus { requests.isEmpty ? base : .waiting }
 
@@ -44,6 +46,7 @@ public struct SessionTracker: Sendable {
                 request: requests.first?.shown, updatedAt: since, workedAt: isOver ? workedAt ?? (isNew ? nil : file?.workedAt) : since
             )
             session.isBackground = file?.isBackground == true
+            session.isUnseen = isUnseen
             return session
         }
     }
@@ -149,6 +152,7 @@ public struct SessionTracker: Sendable {
             if event.reason == "compact" { break }
             endTurn(.idle)
             entry.list = StepList()
+            entry.isUnseen = false
             (entry.workedAt, entry.isNew) = (nil, true)
         case "UserPromptSubmit":
             endTurn(.working)
@@ -251,10 +255,13 @@ public struct SessionTracker: Sendable {
 
     // MARK: - Sessions
 
-    /// The end of a turn has been seen, or was long enough ago. Nil: of all the sessions.
+    /// The end of a turn has been seen, or was long enough ago. Nil: of all the sessions, and then nobody has seen it.
     public mutating func settle(_ session: String? = nil, now: Date) {
-        for entry in entries where session == nil ? entry.status == .done : entry.id == session && [.done, .failed].contains(entry.status) {
-            change(entry.id, now) { ($0.base, $0.note) = (.idle, nil) }
+        for entry in entries where session == nil ? entry.status == .done : entry.id == session {
+            change(entry.id, now) { entry in
+                if session != nil { entry.isUnseen = false }
+                if entry.status == .done || entry.status == .failed { (entry.base, entry.note) = (.idle, nil) }
+            }
         }
     }
 
@@ -274,6 +281,12 @@ public struct SessionTracker: Sendable {
         guard let index = entries.firstIndex(where: { $0.id == session }) else { return }
         let before = entries[index]
         edit(&entries[index])
+        // Done sets the mark, going idle keeps it, anything else is news that replaces it.
+        switch entries[index].status {
+        case .done: entries[index].isUnseen = true
+        case .idle: break
+        case .working, .waiting, .question, .failed: entries[index].isUnseen = false
+        }
         let after = entries[index]
         if after.status != before.status || after.requests.first?.shown.id != before.requests.first?.shown.id { entries[index].since = now }
     }

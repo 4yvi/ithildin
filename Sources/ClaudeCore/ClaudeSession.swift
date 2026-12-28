@@ -59,6 +59,8 @@ public struct ClaudeSession: Equatable, Sendable, Identifiable {
     public var workedAt: Date?
     /// Not one the owner talks to.
     public var isBackground = false
+    /// It has finished, and the owner has not opened it or given it a new task since.
+    public var isUnseen = false
     /// Its hooks have said nothing yet, so it is known only from the notes of Claude Code. It is no news.
     public var isSilent = false
 

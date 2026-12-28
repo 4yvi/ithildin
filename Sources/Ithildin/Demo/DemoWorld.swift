@@ -217,7 +217,7 @@ extension DemoWorld: ClaudeProviding {
         return states.enumerated().map { index, state in
             let request = ClaudeSession.Request(id: "0", question: ShownText("npm run build"), rules: [.init("Bash(npm run build)", .localSettings)])
             let error = isRussian ? "сервер не отвечает" : "the server does not answer"
-            return ClaudeSession(
+            var session = ClaudeSession(
                 id: "\(index)", project: index == 0 ? "moon-base" : "star-map",
                 name: index == 0 ? isRussian ? "Сайт лунной базы" : "Moon base website" : isRussian ? "Карта звёзд" : "Star map",
                 host: "example.terminal", status: known[state] ?? .idle,
@@ -225,6 +225,8 @@ extension DemoWorld: ClaudeProviding {
                 note: state == .err ? error : nil, request: state == .ask ? request : nil, updatedAt: opening.addingTimeInterval(-Double(index)),
                 workedAt: opening
             )
+            session.isUnseen = state == .done
+            return session
         } + finished
     }
 
@@ -238,9 +240,12 @@ extension DemoWorld: ClaudeProviding {
         let count = [History.none: 0, .some: 2][scene.history] ?? all.count
         return all.prefix(count).enumerated().map { index, item in
             let moment = opening.addingTimeInterval(-60 * item.minutes)
-            return ClaudeSession(
+            var session = ClaudeSession(
                 id: "finished \(index)", project: item.project, name: item.name, host: "example.terminal", status: .idle, updatedAt: moment, workedAt: moment
             )
+            // The latest one has not been looked at yet.
+            session.isUnseen = index == 0
+            return session
         }
     }
 

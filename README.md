@@ -9,13 +9,13 @@
 
 A macOS app that lives in the notch and lights up when something needs you: Claude Code, the next meeting, a recording, calendar sync and the country of your IP address. Written in Swift; the interface uses no third-party packages. English | [Русский](README.ru.md)
 
-> Early development. Version 0.2.0 works only on a MacBook with a notch, on its built-in screen.
+> Early development. Version 0.2.1 works only on a MacBook with a notch, on its built-in screen.
 
 ![Claude Code asks for permission in the notch](docs/screenshots/claude.png)
 
 ## Features
 
-- **Claude Code**: see whether it works, waits, is done or has stopped, and answer permission requests with Allow, Always or Deny. The open sessions are listed by name, with the time they were last at work.
+- **Claude Code**: see whether it works, waits, is done or has stopped, and answer permission requests with Allow, Always or Deny. The open sessions are listed by name, with the time they were last at work. A finished one keeps a green tick until you open it or give it a new task.
 - **Calendar**: minutes to the next meeting, a button to join it, a light that goes on for three minutes after the start until you are in, and the days ahead in one of eight views.
 - **Meeting recorder**: notices a call, offers to record it, then writes a transcript and a summary on your Mac.
 - **Calendar sync**: personal events become "Busy" blocks in the work calendar, work events are copied to the personal one.
@@ -141,7 +141,7 @@ Ithildin replaces [Meeting Reporter](https://github.com/4yvi/MeetingReporter), C
 3. Quit Ithildin and delete it from Applications.
 4. Delete `~/Library/Application Support/Ithildin` and run `defaults delete io.github.4yvi.Ithildin`. Recordings stay.
 
-## Limits of 0.2.0
+## Limits of 0.2.1
 
 - Only a Mac with a notch. On an external screen, or with the lid closed, nothing is shown.
 - Another app that draws in the notch lies over Ithildin or under it. Use one at a time.

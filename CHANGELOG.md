@@ -4,6 +4,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.2.1]
+
+### Fixed
+
+- A session of Claude Code that has finished keeps a green tick in the panel until it is opened or given a new task.
+
 ## [0.2.0]
 
 The first public release.

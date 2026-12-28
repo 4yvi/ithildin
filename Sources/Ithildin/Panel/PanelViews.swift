@@ -237,7 +237,12 @@ struct SessionsList: View {
         ForEach(state.sessions.prefix(ContentBuilder.sessionLimit)) { session in
             row(mode: session.state.spec.artMode, name(session.name, session.detail)) {
                 if let progress = session.progress { Blocks(progress: progress, count: 7, color: Color(Palette.claude)) }
-                if let mark = session.mark { PixelView(content: .mark(mark), size: 15, color: Palette.claude) }
+                if session.mark == .tick {
+                    PixelView(content: .mark(.tick), size: 15, color: Palette.green)
+                        .accessibilityElement().accessibilityLabel(StateID.done.name(state.lang))
+                } else if let mark = session.mark {
+                    PixelView(content: .mark(mark), size: 15, color: Palette.claude)
+                }
                 if let button = session.button {
                     Button(button.title) { actions.perform(button.action) }
                         .buttonStyle(PanelButtonStyle(isSmall: true))

@@ -191,6 +191,8 @@ func calendarsScrollBothWays(style: CalendarStyle) {
     #expect(rows.map(\.state) == [.ask, .err, .work, .idle, .idle, .idle])
     #expect(rows.map(\.detail) == ["needs permission", "error", "working", "5 min ago", "yesterday, 18:05", "Dec 23, 12:18"])
     #expect(rows.allSatisfy { $0.button?.title == "Open" } && rows[3].name == "Tidy up the docs")
+    // Of the finished ones only that which nobody has looked at keeps its tick.
+    #expect(rows[3...].map(\.mark) == [.tick, nil, nil])
     #expect(panel([.rec, .work]).sessions.map(\.name) == ["moon-base", "moon-base", "star-map", "moon-base"])
     // The list says it already. Only an error has something to add.
     #expect(panel([.done, .work]).items.isEmpty && panel([.work]).items.map(\.id) == [.work] && panel([.err]).items.map(\.id) == [.err])

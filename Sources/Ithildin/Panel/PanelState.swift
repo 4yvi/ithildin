@@ -151,7 +151,7 @@ extension ContentBuilder {
             detail: isOver
                 ? texts.workedAt(session.workedAt ?? session.updatedAt, now: states.now, calendar: states.calendar)
                 : id.name(settings.language).lowercased(),
-            progress: isOver ? nil : session.steps.map { Double($0.done) / Double(max(1, $0.total)) }, mark: isOver ? nil : Self.marks[id],
+            progress: isOver ? nil : session.steps.map { Double($0.done) / Double(max(1, $0.total)) }, mark: isOver ? session.isUnseen ? .tick : nil : Self.marks[id],
             button: open(session)
         )
     }

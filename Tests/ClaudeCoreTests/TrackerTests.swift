@@ -58,6 +58,34 @@ private struct Story {
     #expect(story.tracker.sessions.isEmpty)
 }
 
+@Test func aFinishedSessionKeepsItsTickUntilItIsSeen() throws {
+    var story = Story()
+    story.tell(try event("UserPromptSubmit"))
+    #expect(story.first?.isUnseen == false)
+    story.tell(try event("Stop"))
+    #expect(story.first?.isUnseen == true)
+    // The notch forgets the news, the list does not.
+    story.tracker.settle(now: at(40))
+    story.tell(try event("Notification", #","notification_type":"idle_prompt""#))
+    #expect(story.first?.status == .idle && story.first?.isUnseen == true)
+    let since = story.first?.updatedAt
+    story.tracker.settle(story.first?.id, now: at(50))
+    #expect(story.first?.isUnseen == false && story.first?.updatedAt == since)
+    story.tell(try event("Stop"))
+    story.tracker.settle(now: at(90))
+    story.tell(try event("UserPromptSubmit"))
+    #expect(story.first?.isUnseen == false)
+    // An interrupted turn has ended too. An error or a new beginning is no good news.
+    let idle = #","notification_type":"idle_prompt""#
+    story.tell(try event("Notification", idle))
+    #expect(story.first?.isUnseen == true)
+    story.tell(try event("StopFailure"))
+    #expect(story.first?.isUnseen == false)
+    story.tell(try event("Stop"))
+    story.tell(try event("SessionStart"))
+    #expect(story.first?.status == .idle && story.first?.isUnseen == false)
+}
+
 @Test func theAnswersOfEveryButton() throws {
     let suggestions = try event("PermissionRequest", build + rule).event.suggestions
     #expect(PermissionReply.stdout(.pass, suggestions: suggestions).isEmpty)
