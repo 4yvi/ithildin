@@ -1,5 +1,7 @@
 ![Ithildin in the notch: Claude Code, meetings, recorder, calendar sync, country, flashes and calendar views](docs/screenshots/hero.gif)
 
+<a href="https://4yvi.ru/videos/ithildin-en.mp4"><img src="docs/watch.svg" width="222" height="76" alt="Watch the video"></a>
+
 <img src="docs/icon.png" width="128" alt="">
 
 # Ithildin

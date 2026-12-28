@@ -1,5 +1,7 @@
 ![Ithildin в вырезе: Claude Code, встречи, запись, синхронизация календарей, страна, вспышки и виды календаря](docs/screenshots/hero.ru.gif)
 
+<a href="https://4yvi.ru/videos/ithildin-ru.mp4"><img src="docs/watch-ru.svg" width="228" height="76" alt="Смотреть видео"></a>
+
 <img src="docs/icon.png" width="128" alt="">
 
 # Ithildin
