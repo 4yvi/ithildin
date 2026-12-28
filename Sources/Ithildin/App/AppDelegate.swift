@@ -30,7 +30,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Only the app itself is heard: neither the demo nor the measurements.
         let player: any SoundPlaying = options.command == .run ? SoundPlayer() : NoSound()
         let live = isLive ? LiveServices(home: home, settings: start, player: player) : nil
-        if options.command == .run { live?.recorder.log = CallLog(home: home.url) } // Temporary: goes with CallLog.
         let services = live?.services ?? (options.hasNoServices ? NoServices.make() : world.services)
         let model = IslandModel(services: services, settings: start)
         let panel = PanelHost(model: model, dayOffset: options.dayOffset(model), selected: options.selectedEvent(model))

@@ -118,12 +118,7 @@ final class RecorderService: RecorderProviding {
     /// The sound system has answered the last time.
     private var isSoundKnown = false
     private var offeredAt: Date?
-    private var asked: (at: Date, why: StopReason)? {
-        // Temporary: goes with CallLog.
-        didSet { if asked?.why != oldValue?.why { log?.note("question \(asked.map { "\($0.why)" } ?? "none")") } }
-    }
-    // Temporary: goes with CallLog.
-    var log: CallLog?
+    private var asked: (at: Date, why: StopReason)?
     private var handled: Handled?
 
     private var rows: [SessionRow] = []
@@ -300,10 +295,8 @@ final class RecorderService: RecorderProviding {
         change {
             guard let snapshot else { return leaveBrowser() }
             defer { leaveBrowser() }
-            log?.note(snapshot) // Temporary: goes with CallLog.
             watch.recorded = current?.caller
             for event in watch.update(snapshot, now: world.now()) {
-                log?.note("event \(event)") // Temporary: goes with CallLog.
                 switch event {
                 case .started(let app): callStarted(app)
                 case .quiet: callFellSilent()
@@ -697,7 +690,6 @@ final class RecorderService: RecorderProviding {
         if waitingStart != nil { return abandonStart() }
         if starting != nil { stopsAtOnce = true }
         guard var open = recording else { return }
-        log?.note("recording stops") // Temporary: goes with CallLog.
         change {
             (recording, asked) = (nil, nil)
             scheduleQuestion()

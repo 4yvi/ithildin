@@ -4,6 +4,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.2.0]
+
+The first public release.
+
+### Removed
+
+- `call-signals.log`, the notes on when the programs of calls take and let go of the sound. One left by an earlier version can be deleted.
+
 ## [0.1.6]
 
 ### Added

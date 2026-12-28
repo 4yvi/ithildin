@@ -1127,26 +1127,6 @@ struct RecorderTests {
         await #expect(throws: LlamaServer.Problem.self) { try await broken.waitUntilReady(seconds: 20) }
     }
 
-    // Temporary: goes with CallLog.
-    @Test func theLogKeepsToCallsAndToItsSize() throws {
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("ith-log-\(UUID().uuidString.prefix(8))", isDirectory: true)
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: home) }
-        let log = CallLog(home: home), file = home.appendingPathComponent("call-signals.log")
-        let snapshot = AudioSnapshot(processes: [
-            AudioProcess(bundleID: "com.google.Chrome.helper", usesInput: true), AudioProcess(bundleID: "com.google.Chrome", usesInput: false, usesOutput: true),
-            AudioProcess(bundleID: "com.example.diary", usesInput: true)
-        ], runningApps: ["com.google.Chrome"])
-        for now in [snapshot, snapshot, AudioSnapshot()] { log.note(now) }
-        log.settle()
-        let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").map { $0.split(separator: " ").dropFirst(2).joined(separator: " ") }
-        #expect(lines == ["com.google.Chrome processes=1 input=1 output=1", "com.google.Chrome processes=0 input=0 output=0"])
-        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
-        for _ in 0..<3 { log.note(String(repeating: "x", count: CallLog.limit / 2)) }
-        log.settle()
-        #expect(try Data(contentsOf: file).count <= CallLog.limit)
-    }
-
     /// The real list of the sound system. What is in it depends on the Mac.
     @Test func theSoundSystemAnswers() async throws {
         let signals = CallSignals()
