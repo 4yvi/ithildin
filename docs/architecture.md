@@ -15,7 +15,7 @@ One process, `Ithildin.app`, without a Dock icon until a window is open, and one
 | `ClaudeCore` | hook events, sessions, permission replies, changes to `settings.json` |
 | `RecorderCore` | noticing calls, the files of a recording, transcripts, summaries, retention |
 | `SyncCore` | what to add, change and remove to keep two calendars in step |
-| `CountryCore` | reading the answer about the IP address, noticing a new country |
+| `CountryCore` | reading the answers about the IP address, what to ask next, noticing a new country |
 | `Ithildin` | windows, panel, settings, services, demo, pictures and measurements |
 | `ithildin-hook` | hands one hook event to the app; no Foundation, so that it starts quickly |
 
@@ -114,7 +114,11 @@ These are the words of other people. `ReadableText` takes out what cannot be see
 
 ## Country
 
-A request to `ip-api.com` every 30 seconds and after a change of the network. News is a new country, not a new address. Without a network the last country is kept.
+`CountryService` asks `api.ipify.org` for the address every second and after a change of the network. `ip-api.com` is asked for the country of that very address, only when it is a new one: a VPN may lead to the two services by different ways. `CountryPlan` in `CountryCore` decides without network or timers what to ask next. It remembers the countries of 16 addresses, asks `ip-api.com` at most 20 times in 60 seconds and not twice within half a second, questions given up at a change of the network included, and not at all until `X-Ttl` has passed when `X-Rl` is 0 or the answer is 429. The address is checked all the same; when it is a new one, the old country is not shown any more.
+
+When ipify does not answer, `ip-api.com` is asked for both, at most every 3 seconds. Another country is believed only the third time in a row, because that way may be another one. Three checks without any answer mean that there is no network, or at once when the system says so. News is a new country, not a new address. Without a network the last country is kept.
+
+A connection is used for at most 10 seconds and never after a change of the network or a failure: an old one may still go the old way and tell the old address. A handshake every second would cost hundreds of megabytes a day. While the screen is asleep or the part is off, nobody is asked.
 
 ## Taking over from older apps
 

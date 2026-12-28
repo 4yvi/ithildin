@@ -5,6 +5,7 @@ import LightCore
 import Testing
 @testable import Ithildin
 @testable import NotchCore
+import PixelCore
 
 private func home(_ url: URL) -> HomeFolder {
     HomeFolder(environment: ["ITHILDIN_HOME": url.path], applicationSupport: URL(fileURLWithPath: "/nowhere"))
@@ -150,4 +151,17 @@ private func home(_ url: URL) -> HomeFolder {
         PreviewLight.burst(.rays, width: 160, index: 0, colors: PreviewLight.colors(at: 0), seed: EffectPreview.seed, nowMs: $0, isStill: true)
     }
     #expect(still[0] == still[1])
+}
+
+/// The code of a country is written in pixels, any other text and any other value as before.
+@MainActor
+@Test func onlyTheCountryIsWrittenInPixels() throws {
+    func width(_ text: String, _ state: StateID) -> Double {
+        let bar = BarView(barHeight: 32, scale: 2)
+        bar.show(Ordering.bar([state]) { _ in StateContent(text: text) })
+        return bar.rightWidth
+    }
+    let pixels = try #require(Letters.width("NL"))
+    #expect(width("NL", .flag) == (pixels + 22).rounded() && width("NL", .flag) != width("NL", .soon))
+    #expect(width("N1", .flag) == width("N1", .soon))
 }

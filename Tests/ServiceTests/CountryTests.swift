@@ -7,31 +7,43 @@ import Testing
 
 private let dutch = IPLookup(ip: "203.0.113.42", countryCode: "NL"), german = IPLookup(ip: "198.51.100.7", countryCode: "DE")
 
-/// The country with made-up answers. Nil is a failure.
+/// The country with made-up answers. Nil is a failure of both services.
 @MainActor
 private final class Stage {
-    let answer = Shared<IPLookup?>(dutch), asked = Shared(0), country: CountryService, states: LiveStates, running = Shared(false)
+    let answer = Shared<IPLookup?>(dutch), asked = Shared(0), askedCountry = Shared<[String?]>([]), country: CountryService, states: LiveStates
+    let running = Shared(false), told = Shared(0)
+    /// While it is true, the question about the address stays on its way.
+    let hangs = Shared(false)
 
     init(settings: NotchCore.Settings = Settings()) {
-        let answer = answer, asked = asked, running = running
-        let lookup = CountryLookup(usesNetwork: false) {
-            asked.edit { $0 += 1 }
-            guard let found = answer.value else { throw LookupError.malformedJSON }
-            return found
-        }
+        let answer = answer, asked = asked, askedCountry = askedCountry, running = running, hangs = hangs, told = told
+        let lookup = CountryLookup(
+            usesNetwork: false,
+            address: {
+                asked.edit { $0 += 1 }
+                let found = answer.value
+                while hangs.value { await Task.yield() }
+                return found?.ip
+            },
+            country: { ip in
+                askedCountry.edit { $0.append(ip) }
+                return ServiceAnswer(lookup: answer.value)
+            }
+        )
         let country = CountryService(
             lookup: lookup, programs: OtherPrograms(isRunning: { $0 == .flagSentry && running.value }, isInstalled: { _ in false }),
-            settings: settings, delays: .init(between: 0.02, settle: 0, gap: 0)
+            settings: settings, delays: .init(between: 0.02, silent: 0.02, settle: 0, gap: 0, ownGap: 0)
         )
         self.country = country
         states = LiveStates(sources: [LiveStates.Source(states: { country.states }, expire: { _ in country.forgetNews() })])
+        country.onChange = { told.edit { $0 += 1 } }
     }
 
-    /// Two more answers: the first of them may have been on its way.
+    /// Some more answers: the first of them may have been on its way, and three failures are needed to be believed.
     func hear(_ new: IPLookup?) async throws {
         answer.value = new
         let before = asked.value
-        try await until { self.asked.value >= before + 3 }
+        try await until { self.asked.value >= before + 5 }
     }
 }
 
@@ -60,8 +72,56 @@ private final class Stage {
     #expect(ContentBuilder(services: services, settings: settings).content(of: .flag).lightColors?.count == 1)
     // Seen, and the next answers do not bring it back.
     country.forgetNews()
+    let told = stage.told.value
     try await stage.hear(german)
-    #expect(stage.states.active == [.idle])
+    #expect(stage.states.active == [.idle] && stage.told.value == told)
+    #expect(stage.askedCountry.value.compactMap { $0 } == [dutch.ip, "203.0.113.43", german.ip])
+}
+
+@MainActor
+@Test func aChangeOfTheNetworkForgetsTheQuestionOnItsWay() async throws {
+    let stage = Stage(), country = stage.country
+    stage.hangs.value = true
+    country.start()
+    defer { country.stop() }
+    try await until { stage.asked.value == 1 }
+    stage.answer.value = german
+    country.networkChanged(isOnline: true)
+    // The next question does not wait for the old one.
+    try await until { stage.asked.value == 2 }
+    stage.hangs.value = false
+    try await until { country.state != .unknown }
+    try await stage.hear(german)
+    #expect(country.state == .known(code: "DE", ip: german.ip, previous: nil, changedAt: nil))
+}
+
+@MainActor
+@Test func aSleepingScreenAsksNobody() async throws {
+    let stage = Stage(), country = stage.country
+    country.start()
+    defer { country.stop() }
+    try await stage.hear(dutch)
+    country.screenChanged(isAsleep: true)
+    country.networkChanged(isOnline: true)
+    try await Task.sleep(for: .milliseconds(50))
+    let asked = stage.asked.value
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(stage.asked.value == asked)
+    country.screenChanged(isAsleep: false)
+    try await until { stage.asked.value > asked }
+}
+
+@Test func connectionsAreKeptForTenSeconds() {
+    let connections = Connections(), now = Date(timeIntervalSince1970: 1_800_000_000)
+    let first = connections.current(now: now)
+    #expect(connections.current(now: now + 9) === first)
+    let second = connections.current(now: now + 10)
+    #expect(second !== first)
+    // The failure of an old one does not take the new one away.
+    connections.drop(first)
+    #expect(connections.current(now: now + 11) === second)
+    connections.drop()
+    #expect(connections.current(now: now + 11) !== second)
 }
 
 @MainActor
@@ -107,16 +167,25 @@ private final class Stage {
     #expect(stage.country.otherProgram == "FlagSentry")
 }
 
-@Test func theQuestionSaysNothingAboutTheOwner() throws {
-    let request = try #require(CountryLookup.request()), session = CountryLookup.configuration()
-    #expect(request.url?.absoluteString == "http://ip-api.com/json/?fields=status,countryCode,query" && request.httpBody == nil)
-    #expect(request.allHTTPHeaderFields == ["User-Agent": "Ithildin", "Accept-Language": "en"])
-    #expect(!request.httpShouldHandleCookies && session.httpCookieStorage == nil && session.urlCache == nil && session.urlCredentialStorage == nil)
+@Test func theQuestionsSayNothingAboutTheOwner() throws {
+    let session = CountryLookup.configuration()
+    let addresses = [
+        CountryLookup.addressService: "https://api.ipify.org",
+        CountryLookup.countryService(dutch.ip): "http://ip-api.com/json/203.0.113.42?fields=status,countryCode,query",
+        CountryLookup.countryService(nil): "http://ip-api.com/json/?fields=status,countryCode,query"
+    ]
+    for (address, expected) in addresses {
+        let request = try #require(CountryLookup.request(address))
+        #expect(request.url?.absoluteString == expected && request.httpBody == nil && !request.httpShouldHandleCookies)
+        #expect(request.allHTTPHeaderFields == ["User-Agent": "Ithildin", "Accept-Language": "en"])
+    }
+    #expect(session.httpCookieStorage == nil && session.urlCache == nil && session.urlCredentialStorage == nil)
 }
 
-/// The real service, only when it is asked for: `ITHILDIN_TEST_NETWORK=1`. Says nothing about the answer.
+/// The real services, only when they are asked for: `ITHILDIN_TEST_NETWORK=1`. Says nothing about the answer.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["ITHILDIN_TEST_NETWORK"] == "1"))
-func theRealServiceAnswers() async throws {
-    let isKnown = try await CountryLookup.live().ask().countryCode != nil
+func theRealServicesAnswer() async throws {
+    let lookup = CountryLookup.live(), ip = try #require(await lookup.address?())
+    let isKnown = await lookup.country(ip).lookup?.countryCode != nil
     #expect(isKnown)
 }

@@ -4,6 +4,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.2.2]
+
+### Changed
+
+- A new country is noticed within a second or two instead of up to 30: the IP address is checked every second, and not while the screen is asleep. For that `api.ipify.org` is asked over HTTPS. `ip-api.com` is told the address over plain HTTP only when it has changed, or is asked when ipify does not answer. With **Show country** off no requests are made.
+- One failed check no longer shows "no connection": it takes three in a row, or the system saying that there is no network.
+- The code of the country on the right of the notch is written in pixel letters, like its flag.
+
 ## [0.2.1]
 
 ### Fixed

@@ -18,7 +18,21 @@ public enum LookupError: Error, Equatable {
     case rateLimited, serviceReportedFailure, invalidIP, malformedJSON
 }
 
-/// The service is asked over plain HTTP, so anybody on the way may have written the answer. Every field is checked.
+/// What came back from the service of the countries.
+public struct ServiceAnswer: Equatable, Sendable {
+    /// Nil when there is no answer to believe.
+    public var lookup: IPLookup?
+    /// It is there, but has had too many questions.
+    public var isBusy: Bool
+    /// Seconds until it may be asked again.
+    public var wait: TimeInterval?
+
+    public init(lookup: IPLookup? = nil, isBusy: Bool = false, wait: TimeInterval? = nil) {
+        (self.lookup, self.isBusy, self.wait) = (lookup, isBusy, wait)
+    }
+}
+
+/// The service of the countries is asked over plain HTTP, so anybody on the way may have written the answer. Every field is checked.
 public enum ResponseParser {
     private struct Answer: Decodable {
         var status: String
@@ -32,6 +46,32 @@ public enum ResponseParser {
         guard answer.status == "success" else { throw LookupError.serviceReportedFailure }
         guard let ip = answer.query, isValidIP(ip) else { throw LookupError.invalidIP }
         return IPLookup(ip: ip, countryCode: answer.countryCode.flatMap { isValidCountryCode($0) ? $0.uppercased() : nil })
+    }
+
+    /// An answer about `ip`, or about whoever has asked when that is nil. `left` and `reset` are the headers `X-Rl`, the
+    /// questions that are left, and `X-Ttl`, the seconds until there are new ones.
+    public static func answer(data: Data, statusCode: Int, about ip: String?, left: String?, reset: String?) -> ServiceAnswer {
+        let isBusy = statusCode == 429
+        var answer = ServiceAnswer(isBusy: isBusy)
+        if isBusy || left.flatMap({ Int($0) }) == 0 {
+            // Nobody on the way may stop the questions for long.
+            answer.wait = min(120, max(1, reset.flatMap { Int($0) }.map(Double.init) ?? 60))
+        }
+        do {
+            let found = try parse(data: data, statusCode: statusCode)
+            if ip == nil || ip == found.ip { answer.lookup = found }
+        } catch LookupError.serviceReportedFailure {
+            // An address it knows nothing about, a private one for example.
+            answer.lookup = ip.map { IPLookup(ip: $0, countryCode: nil) }
+        } catch {}
+        return answer
+    }
+
+    /// The service of the addresses answers with the address and nothing else.
+    public static func address(data: Data, statusCode: Int) -> String? {
+        guard statusCode == 200, data.count <= 64 else { return nil }
+        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return isValidIP(text) ? text : nil
     }
 
     /// The parser of the system alone would also take the name of an interface after a `%`, with anything in it.

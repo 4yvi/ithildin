@@ -85,3 +85,15 @@ private struct Film {
     #expect(Flags.bitmap("??") == nil)
     #expect(Flags.lightColors("??") == [Palette.white])
 }
+
+@Test func everyLetterIsThere() throws {
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    var pictures = Set<PixelFrame>()
+    for letter in alphabet {
+        let frame = try #require(Letters.frame("\(letter)\(letter)", scale: 2)), width = try #require(Letters.width("\(letter)\(letter)"))
+        #expect(!frame.rects.isEmpty && width > 5 && width < Letters.boxSize, "\(letter)")
+        pictures.insert(frame)
+    }
+    #expect(pictures.count == alphabet.count)
+    for code in ["", "N", "NLD", "nl", "N1", "ÜB"] { #expect(Letters.width(code) == nil && Letters.frame(code, scale: 2) == nil, "\(code)") }
+}

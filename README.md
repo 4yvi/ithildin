@@ -9,7 +9,7 @@
 
 A macOS app that lives in the notch and lights up when something needs you: Claude Code, the next meeting, a recording, calendar sync and the country of your IP address. Written in Swift; the interface uses no third-party packages. English | [Русский](README.ru.md)
 
-> Early development. Version 0.2.1 works only on a MacBook with a notch, on its built-in screen.
+> Early development. Version 0.2.2 works only on a MacBook with a notch, on its built-in screen.
 
 ![Claude Code asks for permission in the notch](docs/screenshots/claude.png)
 
@@ -117,7 +117,7 @@ The first transcript needs about 3 GB of models, which are downloaded once: Whis
 
 No accounts, no analytics, no server of ours. Ithildin goes online for two things only:
 
-- **Country**: a request to [ip-api.com](https://ip-api.com) every 30 seconds and when the network changes. The service sees your IP address, as any site does. Its free plan has no HTTPS, so the network you are on can see the request and forge the answer, and it is for non-commercial use. Switch off *Show country* and no requests are made.
+- **Country**: [api.ipify.org](https://www.ipify.org) is asked for your IP address over HTTPS every second and when the network changes; not while the screen is asleep. It sees the address, as any site does. [ip-api.com](https://ip-api.com) is told the address only when it is a new one, to name its country, or is asked instead when ipify does not answer. Its free plan has no HTTPS, so the network you are on can see that request and forge the answer, and it is for non-commercial use. Switch off *Show country* and no requests are made.
 - **Models**: downloaded from huggingface.co before the first transcript.
 
 Recordings, transcripts, summaries, calendar events and what Claude Code does are handled on this Mac. Calendar sync writes through the macOS calendar, which passes the changes on to your calendar accounts as usual: the work calendar gets blocks without titles, places or people, the personal one gets full copies of work events. The recordings folder is yours to choose; a folder in a cloud drive goes to that cloud.
@@ -141,7 +141,7 @@ Ithildin replaces [Meeting Reporter](https://github.com/4yvi/MeetingReporter), C
 3. Quit Ithildin and delete it from Applications.
 4. Delete `~/Library/Application Support/Ithildin` and run `defaults delete io.github.4yvi.Ithildin`. Recordings stay.
 
-## Limits of 0.2.1
+## Limits of 0.2.2
 
 - Only a Mac with a notch. On an external screen, or with the lid closed, nothing is shown.
 - Another app that draws in the notch lies over Ithildin or under it. Use one at a time.

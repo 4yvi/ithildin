@@ -12,6 +12,8 @@ enum PixelImages {
         var mark: Mark?
         /// Only this column of the equalizer. Its pictures are heights and not ticks.
         var column: Int?
+        /// The code of a country, in letters of pixels.
+        var letters: String?
         var size: Double
         var color: RGBA
         var scale: Double
@@ -33,7 +35,8 @@ enum PixelImages {
         var made: [PixelFrame: CGImage] = [:]
         let count = key.column != nil ? VoicePicture.heights : key.mark?.period ?? key.art?.period(mode: key.mode) ?? 1
         let images = (0..<count).compactMap { tick -> CGImage? in
-            guard let frame = key.column.map({ Mark.column($0, height: tick + 1) }) ?? key.mark?.frame(tick: tick) ?? key.art?.frame(mode: key.mode, tick: count == 1 ? 1 : tick)
+            guard let frame = key.letters.flatMap({ Letters.frame($0, scale: key.scale) }) ?? key.column.map({ Mark.column($0, height: tick + 1) })
+                ?? key.mark?.frame(tick: tick) ?? key.art?.frame(mode: key.mode, tick: count == 1 ? 1 : tick)
             else { return nil }
             if let image = made[frame] { return image }
             made[frame] = image(frame, size: key.size, color: key.color, scale: key.scale)

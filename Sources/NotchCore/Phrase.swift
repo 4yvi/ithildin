@@ -233,7 +233,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     mirroredEventsRemoved|Mirrored events removed|Перенесённые события удалены
     countryNote|Shows the country you are online from, and when it changes.|Показывает, из какой страны ты сейчас выходишь в сеть, и когда она сменилась.
     showCountry|Show country|Показывать страну
-    showCountryNote|Checked every 30 seconds and when the network changes|Проверка каждые 30 секунд и при смене сети
+    showCountryNote|Checked every second and when the network changes|Проверка раз в секунду и при смене сети
     tellMeWhenItChanges|Tell me when it changes|Сообщать о смене
     lightInTheColorsOfTheFlag|Light in the colors of the flag|Свет в цветах флага
     allFlags|All flags|Все флаги

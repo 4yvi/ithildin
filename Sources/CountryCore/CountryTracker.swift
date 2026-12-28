@@ -16,12 +16,19 @@ public struct CountryTracker: Equatable, Sendable {
             state = .unknown
             return false
         }
-        let isNews = code != nil && code != new
+        let isNews = wouldBeNews(lookup)
         if isNews { (previous, changedAt) = (code, now) }
         code = new
         state = .known(code: new, ip: lookup.ip, previous: previous, changedAt: changedAt)
         return isNews
     }
 
+    public func wouldBeNews(_ lookup: IPLookup) -> Bool {
+        code != nil && lookup.countryCode != nil && code != lookup.countryCode
+    }
+
     public mutating func lost() { state = .offline }
+
+    /// The address is another one and its country is not known yet.
+    public mutating func unsure() { state = .unknown }
 }

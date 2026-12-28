@@ -110,7 +110,10 @@ final class BarView: NSView {
 
         x = Self.padding
         for value in layout.values {
-            if let text = value.text, !text.isEmpty {
+            if let code = Self.letters(value), let width = Letters.width(code) {
+                _ = addLayer(PixelImages.Key(letters: code, size: Letters.boxSize, color: value.color, scale: iconScale), to: right, x: x)
+                x += width
+            } else if let text = value.text, !text.isEmpty {
                 x += addText(text, size: 13, weight: value.isBold ? .semibold : .medium, color: value.color, to: right, x: x)
                 if value.mark != nil { x += Self.innerGap }
             }
@@ -151,7 +154,7 @@ final class BarView: NSView {
         }
         guard old == new else { return false }
         layout = new
-        let words = new.values.compactMap(\.text).filter { !$0.isEmpty }
+        let words = new.values.filter { Self.letters($0) == nil }.compactMap(\.text).filter { !$0.isEmpty }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (layer, text) in zip(texts.suffix(words.count), words) {
@@ -161,6 +164,11 @@ final class BarView: NSView {
         }
         CATransaction.commit()
         return true
+    }
+
+    /// The code of the country is written in pixels like its flag, everything else in the font of the system.
+    private static func letters(_ value: BarValue) -> String? {
+        value.state == .flag ? value.text.flatMap { Letters.width($0) == nil ? nil : $0 } : nil
     }
 
     private static func shape(_ text: String?) -> String? { text.map { String($0.map { $0.isNumber ? "0" : $0 }) } }

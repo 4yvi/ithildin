@@ -1,22 +1,30 @@
+import AppKit
 import CountryCore
-import Foundation
 import IthildinKit
 import Network
 import NotchCore
 
-/// Which country the connection comes out of: every 30 seconds and whenever the network changes, while the part is on.
+/// Which country the connection comes out of. While the part is on and the screen is awake, the address is checked every
+/// second and whenever the network changes, and the country is asked for when the address is another one.
 @MainActor
 final class CountryService: CountryProviding {
+    /// Seconds from the beginning of one check to the next.
     struct Delays {
-        var between = 30.0
+        var between = 1.0
+        /// While the service of the addresses does not answer.
+        var silent = 3.0
+        /// For an answer out of a file.
+        var fromFile = 30.0
         /// Changes of the network come in bursts.
         var settle = 0.03
-        /// The service allows 45 requests a minute, and FlagSentry may be asking too.
-        var gap = 2.0
+        /// Between two questions to the service of the countries. `CountryPlan` counts them too, FlagSentry may be asking as well.
+        var gap = 0.5
+        /// Between two questions to it in place of the service of the addresses.
+        var ownGap = 3.0
     }
 
     var onChange: () -> Void = {}
-    var state: CountryState { tracker.state }
+    var state: CountryState { plan.tracker.state }
     var otherProgram: String? { programs.isRunning(.flagSentry) ? OtherPrograms.Program.flagSentry.name : nil }
 
     var settings: Settings {
@@ -24,16 +32,17 @@ final class CountryService: CountryProviding {
     }
 
     private let programs: OtherPrograms, lookup: CountryLookup, clock: WallClock, delays: Delays
-    private var tracker = CountryTracker()
-    /// The change has not been on the notch for long enough yet.
-    private var isNews = false
+    private var plan: CountryPlan
     private var isStarted = false
+    private var isAwake = false
     private var isOnline = true
+    /// The display or the whole Mac: there is nobody to tell.
+    private var isScreenAsleep = false
     private var monitor: NWPathMonitor?
+    private var observers: [any NSObjectProtocol] = []
     private var timer: Timer?
     private var request: Task<Void, Never>?
-    private var asksAgain = false
-    private var lastStart: Date?
+    private var lastStart = Date.distantPast
 
     init(
         lookup: CountryLookup, programs: OtherPrograms, settings: Settings, clock: WallClock = .live, delays: Delays = Delays()
@@ -43,6 +52,7 @@ final class CountryService: CountryProviding {
         self.settings = settings
         self.clock = clock
         self.delays = delays
+        plan = CountryPlan(asksAddress: lookup.address != nil, gap: delays.gap, ownGap: delays.ownGap)
     }
 
     private var isOn: Bool { settings.enabledParts.contains(.flag) }
@@ -58,96 +68,127 @@ final class CountryService: CountryProviding {
     }
 
     private func wake() {
-        if timer != nil || request != nil { return }
-        if lookup.usesNetwork && monitor == nil {
-            let monitor = NWPathMonitor()
-            monitor.pathUpdateHandler = { [weak self] path in
-                let isOnline = path.status == .satisfied
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.networkChanged(isOnline: isOnline) } }
-            }
-            monitor.start(queue: DispatchQueue(label: "ithildin.network"))
-            self.monitor = monitor
-        }
+        if isAwake { return }
+        isAwake = true
+        if lookup.usesNetwork { watch() }
         check()
     }
 
     /// Nothing is asked while nobody wants to know.
     private func sleep() {
+        isAwake = false
         monitor?.cancel()
         monitor = nil
+        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        observers = []
+        halt()
+        (isOnline, isScreenAsleep) = (true, false)
+    }
+
+    private func watch() {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let isOnline = path.status == .satisfied
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.networkChanged(isOnline: isOnline) } }
+        }
+        monitor.start(queue: DispatchQueue(label: "ithildin.network"))
+        self.monitor = monitor
+        let changes = [
+            (NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.willSleepNotification, true),
+            (NSWorkspace.screensDidWakeNotification, false), (NSWorkspace.didWakeNotification, false)
+        ]
+        observers = changes.map { name, isAsleep in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screenChanged(isAsleep: isAsleep) }
+            }
+        }
+    }
+
+    /// The question on its way is forgotten together with its answer, and so are the connections.
+    private func halt() {
         timer?.invalidate()
         timer = nil
         request?.cancel()
         request = nil
-        asksAgain = false
-        isOnline = true
+        lookup.reset()
     }
 
     func networkChanged(isOnline: Bool) {
+        if !isAwake { return }
         self.isOnline = isOnline
-        if !isStarted || !isOn { return }
-        if isOnline { return schedule(after: delays.settle) }
-        // The next change of the network begins it all again.
-        timer?.invalidate()
-        timer = nil
-        change { tracker.lost() }
+        halt()
+        change { plan.networkChanged(isOnline: isOnline) }
+        // Without a network the next change of it begins it all again.
+        schedule(after: delays.settle)
     }
+
+    func screenChanged(isAsleep: Bool) {
+        if !isAwake || isAsleep == isScreenAsleep { return }
+        isScreenAsleep = isAsleep
+        halt()
+        check()
+    }
+
+    private var mayAsk: Bool { isAwake && isOnline && !isScreenAsleep }
 
     private func schedule(after seconds: Double) {
         timer?.invalidate()
-        timer = .once(at: Date().addingTimeInterval(seconds), tolerance: seconds > 5 ? 3 : 0) { [weak self] in
+        timer = nil
+        if !mayAsk { return }
+        timer = .once(at: Date().addingTimeInterval(seconds), tolerance: seconds / 10) { [weak self] in
             self?.timer = nil
             self?.check()
         }
     }
 
-    /// One request at a time. A change of the network during a request is not lost.
     private func check() {
-        if !isStarted || !isOn || !isOnline { return }
-        if request != nil {
-            asksAgain = true
-            return
-        }
-        let wait = RateLimiter.delay(lastStart: lastStart, now: Date(), minGap: delays.gap)
-        if wait > 0 { return schedule(after: wait) }
+        if mayAsk && request == nil && timer == nil { ask(plan.first) }
+    }
+
+    /// One question at a time.
+    private func ask(_ question: CountryPlan.Question) {
         lastStart = Date()
         let lookup = lookup
         request = Task { [weak self] in
-            let answer: Result<IPLookup, any Error>
-            do { answer = .success(try await lookup.ask()) } catch { answer = .failure(error) }
+            let answer: CountryPlan.Answer = switch question {
+            case .address: .address(await lookup.address?())
+            case .country(let ip): .country(of: ip, await lookup.country(ip))
+            case .own: .own(await lookup.country(nil))
+            }
             if !Task.isCancelled { self?.receive(answer) }
         }
     }
 
-    private func receive(_ answer: Result<IPLookup, any Error>) {
+    private func receive(_ answer: CountryPlan.Answer) {
         request = nil
-        change {
-            switch answer {
-            // The network may have gone while the answer was on its way.
-            case .success(let found) where isOnline: if tracker.found(found, now: clock.now()) { isNews = true }
-            default: tracker.lost()
-            }
-        }
-        if !isOnline { return }
-        schedule(after: asksAgain ? 0 : delays.between)
-        asksAgain = false
+        var next: CountryPlan.Question?
+        change { next = plan.receive(answer, now: clock.now()) }
+        // Whoever was told may have switched the part off, or on again.
+        if !mayAsk || request != nil || timer != nil { return }
+        if let next { return ask(next) }
+        schedule(after: RateLimiter.delay(lastStart: lastStart, now: Date(), minGap: pause))
+    }
+
+    private var pause: Double {
+        if lookup.address == nil { return delays.fromFile }
+        return plan.isAddressSilent ? delays.silent : delays.between
     }
 
     private func change(_ edit: () -> Void) {
-        let before = tracker
+        let before = plan.tracker
         edit()
-        if tracker != before { onChange() }
+        if plan.tracker != before { onChange() }
     }
 
     // MARK: - The notch
 
     var states: [StateID: Date] {
-        guard isNews, case .known(_, _, _, let changedAt?) = state else { return [:] }
+        guard plan.isNews, case .known(_, _, _, let changedAt?) = state else { return [:] }
         return [.flag: changedAt]
     }
 
     func forgetNews() {
-        isNews = false
+        plan.forgetNews()
         onChange()
     }
 }
