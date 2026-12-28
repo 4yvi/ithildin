@@ -1,3 +1,5 @@
+![Ithildin in the notch: Claude Code, meetings, recorder, calendar sync, country, flashes and calendar views](docs/screenshots/hero.gif)
+
 <img src="docs/icon.png" width="128" alt="">
 
 # Ithildin

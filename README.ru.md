@@ -1,3 +1,5 @@
+![Ithildin в вырезе: Claude Code, встречи, запись, синхронизация календарей, страна, вспышки и виды календаря](docs/screenshots/hero.gif)
+
 <img src="docs/icon.png" width="128" alt="">
 
 # Ithildin
