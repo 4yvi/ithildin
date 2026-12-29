@@ -4,6 +4,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.2.4]
+
+### Added
+
+- The flag of the current country waves in the menu bar while Ithildin runs. When the country changes, the old flag flies apart in pixels and the new one gathers from them; after a lost connection the grey flag does. Its menu shows the country, the address and Settings. **Settings > Country > Flag in the menu bar** switches it off.
+
 ## [0.2.3]
 
 ### Added

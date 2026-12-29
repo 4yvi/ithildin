@@ -416,6 +416,9 @@ struct CountryPage: View {
             SwitchRow(Phrase.showCountry(lang), note: Phrase.showCountryNote(lang), isOn: settings.enabledParts.contains(.flag)) {
                 model.set(.flag, isOn: $0)
             }
+            SwitchRow(Phrase.flagInMenuBar(lang), note: Phrase.flagInMenuBarNote(lang), isOn: settings.showsFlagInMenuBar) { isOn in
+                model.change { $0.showsFlagInMenuBar = isOn }
+            }
             SwitchRow(Phrase.tellMeWhenItChanges(lang), isOn: settings.tellsAboutCountry) { isOn in model.change { $0.tellsAboutCountry = isOn } }
             SwitchRow(Phrase.lightInTheColorsOfTheFlag(lang), isOn: settings.lightsInFlagColors) { isOn in
                 model.change { $0.lightsInFlagColors = isOn }

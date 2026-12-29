@@ -108,7 +108,7 @@ final class IslandWindow: NSPanel {
     }
 }
 
-private extension NSPanel {
+extension NSPanel {
     func floatOverMenuBar() {
         level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]

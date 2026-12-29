@@ -11,7 +11,7 @@
 
 A macOS app that lives in the notch and lights up when something needs you: Claude Code, the next meeting, a recording, calendar sync and the country of your IP address. Written in Swift; the interface uses no third-party packages. English | [Русский](README.ru.md)
 
-> Early development. Version 0.2.3 works only on a MacBook with a notch, on its built-in screen.
+> Early development. Version 0.2.4 works only on a MacBook with a notch, on its built-in screen.
 
 ![Claude Code asks for permission in the notch](docs/screenshots/claude.png)
 
@@ -21,12 +21,12 @@ A macOS app that lives in the notch and lights up when something needs you: Clau
 - **Calendar**: minutes to the next meeting, a button to join it, a light that goes on for three minutes after the start until you are in, and the days ahead in one of eight views.
 - **Meeting recorder**: notices a call, offers to record it, then writes a transcript and a summary on your Mac.
 - **Calendar sync**: personal events become "Busy" blocks in the work calendar, work events are copied to the personal one.
-- **Country**: the flag of the country your IP address belongs to, and a signal when it changes.
+- **Country**: the flag of the country your IP address belongs to, and a signal when it changes. The flag also waves in the menu bar; a new country makes it burst into pixels.
 - **Light**: 18 flashes for events, 10 lights for what lasts, such as work or a recording, and 12 answers to the pointer. Settings > Effects has a choice for every single state. *Reduce motion* in macOS is respected.
 - **Sounds**: 24 short ones in eight sets for ten actions, chosen or switched off in Settings > Sounds. Silent during calls and recordings, as far as Meeting Recorder is on to notice them.
 - Every part can be switched off. English and Russian.
 
-The closed notch shows icons on the left and their values on the right. Click it to open the panel, or let it open on hover in Settings > Notch; Esc or a click elsewhere closes it. Right-click it for Settings and Quit: there is no menu bar icon, and the Dock shows one only while the settings or the texts of a recording are open.
+The closed notch shows icons on the left and their values on the right. Click it to open the panel, or let it open on hover in Settings > Notch; Esc or a click elsewhere closes it. Right-click it for Settings and Quit. The menu bar has the flag of the country, with the address and Settings in its menu; it can be switched off in Settings > Country. The Dock shows an icon only while the settings or the texts of a recording are open.
 
 ![Five things at once in the closed notch](docs/screenshots/bar.png)
 
@@ -143,7 +143,7 @@ Ithildin replaces [Meeting Reporter](https://github.com/4yvi/MeetingReporter), C
 3. Quit Ithildin and delete it from Applications.
 4. Delete `~/Library/Application Support/Ithildin` and run `defaults delete io.github.4yvi.Ithildin`. Recordings stay.
 
-## Limits of 0.2.3
+## Limits of 0.2.4
 
 - Only a Mac with a notch. On an external screen, or with the lid closed, nothing is shown.
 - Another app that draws in the notch lies over Ithildin or under it. Use one at a time.

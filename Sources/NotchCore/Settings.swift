@@ -86,6 +86,7 @@ public struct Settings: Codable, Equatable, Sendable {
     // Country
     public var tellsAboutCountry = true
     public var lightsInFlagColors = true
+    public var showsFlagInMenuBar = true
 
     public init() {}
 
@@ -151,7 +152,7 @@ public struct Settings: Codable, Equatable, Sendable {
         case keepAudioDays = "keep", recordingsFolder = "folder"
         case personalCalendarID = "pers", workCalendarID = "corp", mirrorsPersonalToWork = "p2c", mirrorsWorkToPersonal = "c2p"
         case skipsAllDay = "allday", skipsFree = "free", blockTitle = "block", excludedWords = "excl", keepsBlockTitle = "blockset", isSyncPaused = "pause"
-        case tellsAboutCountry = "fnote", lightsInFlagColors = "fcol"
+        case tellsAboutCountry = "fnote", lightsInFlagColors = "fcol", showsFlagInMenuBar = "ftray"
     }
 
     private static let partKeys: [(part: Part, isOn: CodingKeys)] = [
@@ -213,6 +214,7 @@ public struct Settings: Codable, Equatable, Sendable {
         read(.isSyncPaused, &isSyncPaused)
         read(.tellsAboutCountry, &tellsAboutCountry)
         read(.lightsInFlagColors, &lightsInFlagColors)
+        read(.showsFlagInMenuBar, &showsFlagInMenuBar)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -260,5 +262,6 @@ public struct Settings: Codable, Equatable, Sendable {
         try box.encode(isSyncPaused, forKey: .isSyncPaused)
         try box.encode(tellsAboutCountry, forKey: .tellsAboutCountry)
         try box.encode(lightsInFlagColors, forKey: .lightsInFlagColors)
+        try box.encode(showsFlagInMenuBar, forKey: .showsFlagInMenuBar)
     }
 }

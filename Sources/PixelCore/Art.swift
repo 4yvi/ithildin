@@ -144,10 +144,13 @@ public enum Art: String, CaseIterable, Codable, Sendable {
 
     // MARK: - The rest
 
+    /// The wave of a flag: a column hangs a pixel lower or not.
+    static func lift(_ x: Int, _ f: Int) -> Double { (sin(Double(x) * 0.7 - Double(f % 8) * 0.785) * 0.5 + 0.5 + 0.5).rounded(.down) }
+
     private static func flag(_ mode: String, _ f: Int) -> [PixelRect] {
         guard let flag = Flags.bitmap(String(mode.prefix(2))) else { return [] }
-        let waves = mode.hasSuffix("~"), phase = Double(f % 8) * 0.785
-        func lift(_ x: Int) -> Double { waves ? (sin(Double(x) * 0.7 - phase) * 0.5 + 0.5 + 0.5).rounded(.down) : 0 }
+        let waves = mode.hasSuffix("~")
+        func lift(_ x: Int) -> Double { waves ? Self.lift(x, f) : 0 }
         var rects: [PixelRect] = []
         for y in 0..<FlagBitmap.height {
             var x = 0

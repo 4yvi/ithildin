@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Nil for the demo, the pictures and the measurements: they stay out of the Dock.
     private var dock: DockPresence?
     private var recordingItem: RecordingItem?
+    /// Nil for the demo, the pictures and the measurements: their country is made up. Nor beside the real app.
+    private var countryItem: CountryItem?
 
     init(options: LaunchOptions) { self.options = options }
 
@@ -66,11 +68,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recordingItem = item
         let showItem = { [weak item, weak controller] in item?.update(hasNotch: controller?.hasNotch == true) ?? () }
         controller.onScreen = showItem
-        model.onChange = { [weak settings, weak reader, weak live] in
+        let countryItem = options.command != .run || home.isOverridden ? nil : CountryItem(model: model) { [weak controller, weak settings] in
+            controller?.send(.present(.shut))
+            settings?.show(.country)
+        }
+        self.countryItem = countryItem
+        model.onChange = { [weak settings, weak reader, weak live, weak countryItem] in
             live?.lookForSounds()
             settings?.model.refresh()
             reader?.refresh()
             showItem()
+            countryItem?.update()
         }
         MainMenu.install(model.settings.language, settings: settings)
 
@@ -94,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             live?.start()
             let memory = ServiceMemory(home: home), isFirst = live != nil && memory.isFirstStart()
             live?.login?.switchOnAtFirstStart(isWanted: start.launchesAtLogin)
-            // There is no icon at rest, so the first time the window tells that the app runs and what can be switched on.
+            // The flag in the menu bar says little about the app, so the first time the window tells that the app runs and what can be switched on.
             if let section = options.section ?? (isFirst ? .general : nil) { settings.show(section) }
             instance?.watch { [weak settings] in settings?.show() }
         case .snapshot:

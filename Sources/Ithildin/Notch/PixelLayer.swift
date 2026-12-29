@@ -14,6 +14,8 @@ enum PixelImages {
         var column: Int?
         /// The code of a country, in letters of pixels.
         var letters: String?
+        /// The code of a country, its flag as in the menu bar.
+        var flag: String?
         var size: Double
         var color: RGBA
         var scale: Double
@@ -33,9 +35,10 @@ enum PixelImages {
     static func strip(_ key: Key) -> Strip {
         if let strip = strips[key] { return strip }
         var made: [PixelFrame: CGImage] = [:]
-        let count = key.column != nil ? VoicePicture.heights : key.mark?.period ?? key.art?.period(mode: key.mode) ?? 1
+        let flag = key.flag.flatMap { MenuFlag($0) }
+        let count = flag != nil ? Art.flag.period(mode: "~") : key.column != nil ? VoicePicture.heights : key.mark?.period ?? key.art?.period(mode: key.mode) ?? 1
         let images = (0..<count).compactMap { tick -> CGImage? in
-            guard let frame = key.letters.flatMap({ Letters.frame($0, scale: key.scale) }) ?? key.column.map({ Mark.column($0, height: tick + 1) })
+            guard let frame = flag?.frame(tick: tick) ?? key.letters.flatMap({ Letters.frame($0, scale: key.scale) }) ?? key.column.map({ Mark.column($0, height: tick + 1) })
                 ?? key.mark?.frame(tick: tick) ?? key.art?.frame(mode: key.mode, tick: count == 1 ? 1 : tick)
             else { return nil }
             if let image = made[frame] { return image }

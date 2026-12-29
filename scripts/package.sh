@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="$ROOT/dist/Ithildin.app"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
-VERSION="0.2.3"
+VERSION="0.2.4"
 INSTALL=false
 for argument in "$@"; do
     if [[ "$argument" == "--install" ]]; then

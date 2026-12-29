@@ -20,7 +20,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case startRecording, syncNote, keepCalendarsInSync, pause, notSelected, rules, personalToWork
     case personalToWorkNote, workToPersonal, workToPersonalNote, skipAllDay, skipFree, blockTitle, blockTitleNote
     case busy, neverMirrorWords, separatedByCommas, doctorGift, syncNow, dryRun, confirmRemove, removeMirrored
-    case mirroredEventsRemoved, countryNote, showCountry, showCountryNote, tellMeWhenItChanges
+    case mirroredEventsRemoved, countryNote, showCountry, showCountryNote, flagInMenuBar, flagInMenuBarNote, tellMeWhenItChanges
     case lightInTheColorsOfTheFlag, allFlags, searchCountries, noSuchCountry, claudeNote, showClaudeCode
     case openWhenAsked, askOpenNote, stayQuiet, quietNote, lightUpWhenDone, tryIt, tryAskWhileRecording, tryDone
     case burstRays, burstLine, burstPx, burstLed, burstWave, burstPulse, burstDrops, burstEq, burstSnake, burstBolt
@@ -236,6 +236,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     countryNote|Shows the country you are online from, and when it changes.|Показывает, из какой страны ты сейчас выходишь в сеть, и когда она сменилась.
     showCountry|Show country|Показывать страну
     showCountryNote|Checked every second and when the network changes|Проверка раз в секунду и при смене сети
+    flagInMenuBar|Flag in the menu bar|Флаг в строке меню
+    flagInMenuBarNote|Waves while Ithildin runs; click it for the address|Развевается, пока работает Ithildin; нажми, чтобы увидеть адрес
     tellMeWhenItChanges|Tell me when it changes|Сообщать о смене
     lightInTheColorsOfTheFlag|Light in the colors of the flag|Свет в цветах флага
     allFlags|All flags|Все флаги

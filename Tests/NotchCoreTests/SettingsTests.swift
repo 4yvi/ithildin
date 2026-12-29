@@ -19,7 +19,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
         "on_mirror": false, "on_flag": true, "askopen": true, "quiet": true, "donefx": true, "cal": "tape", "job": true,
         "own": true, "warn": 15, "last": true, "offer": true, "askstop": true, "summ": true, "keep": 30, "folder": "",
         "pers": "", "corp": "", "p2c": true, "c2p": true, "allday": true, "free": true, "block": "Busy", "excl": "",
-        "blockset": false, "pause": false, "fnote": true, "fcol": true
+        "blockset": false, "pause": false, "fnote": true, "fcol": true, "ftray": true
     ]
     #expect(NSDictionary(dictionary: keys) == NSDictionary(dictionary: expected))
 }
@@ -35,6 +35,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     settings.keepAudioDays = 0
     settings.calendarStyle = .city
     settings.excludedWords = "doctor, gift"
+    settings.showsFlagInMenuBar = false
     #expect(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings)) == settings)
 }
 
@@ -95,6 +96,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     (settings.language, settings.glow, settings.calendarStyle, settings.warnMinutes) = (.ru, 10, .city, 5)
     settings.enabledParts.remove(.cal)
     settings.effects[.rec].light = .work(.crabs)
+    settings.showsFlagInMenuBar = false
     settings.reset()
     #expect(settings == kept)
 
