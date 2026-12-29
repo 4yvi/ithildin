@@ -117,9 +117,11 @@ The first transcript needs about 3 GB of models, which are downloaded once: Whis
 
 ## Why GigaAM
 
-Ithildin turns the sound of a meeting into text on your Mac, with a model you choose in Settings > Meeting Recorder: **GigaAM** (the default), **Whisper** or **Apple**. Before choosing the default, we ran four models on the same recordings.
+Ithildin turns the sound of a meeting into text on your Mac, with a model you choose in Settings > Meeting Recorder: **GigaAM** (the default), **Whisper** or **Apple**. Before choosing the default, we ran four models on the same recordings **in Russian**.
 
-![GigaAM disagrees with the majority least, TinyASR is the fastest, Whisper the slowest, Apple disagrees most](docs/speech.svg)
+> **Calls in English?** We have not tested them. GigaAM knows English too, but its lead here is measured on Russian only. For calls mostly in English or another language we suggest Whisper.
+
+![Russian speech: GigaAM disagrees with the majority least, TinyASR is the fastest, Whisper the slowest, Apple disagrees most](docs/speech.svg)
 
 | | GigaAM v4 | TinyASR | Whisper large-v3-turbo | Apple dictation |
 | --- | --- | --- | --- | --- |
@@ -136,7 +138,7 @@ Ithildin turns the sound of a meeting into text on your Mac, with a model you ch
 
 - **GigaAM** (Sber) loses the fewest words and is over twice as fast as Whisper. It sometimes adds an "Mm-hmm" nobody said, breaks sentences at pauses and spells out web addresses.
 - **TinyASR** (Telegram) is the fastest and gives the cleanest text. We left it out for two reasons: its GPL-3.0 licence would extend to the whole app we hand out, while Ithildin is MIT, and it drops short replies.
-- **Whisper** writes English terms and abbreviations well and knows the most languages, so it stays for calls in other languages. It loses words when the other side is hard to hear.
+- **Whisper** writes English terms and abbreviations well and knows the most languages, so it is our suggestion for calls that are not in Russian. It loses words when the other side is hard to hear.
 - **Apple** needs no download. In Russian it often puts a similar-sounding word and no punctuation.
 
 <details>

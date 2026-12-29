@@ -16,12 +16,12 @@ MODELS = [("GigaAM v4", 6.1, 40, GREEN), ("TinyASR", 11.0, 34, YELLOW), ("Whispe
 CELLS, PERCENT_PER_CELL, SECONDS_PER_CELL = 20, 1.25, 7
 TEXTS = {
     "speech.svg": {
-        "title": "Four speech models, the same recordings", "note": "The shorter the bar, the better",
+        "title": "Four speech models, the same recordings", "note": "Tested on Russian speech. The shorter the bar, the better",
         "words": "Disagrees with the majority", "time": "Time for 50 min of sound",
         "verdict": ["best", "fair", "fair", "poor"], "percent": lambda x: f"{x:.1f}%",
         "seconds": lambda s: f"{s} s" if s < 60 else f"{s // 60} min {s % 60} s"},
     "speech-ru.svg": {
-        "title": "Четыре модели, одни и те же записи", "note": "Чем короче полоска, тем лучше",
+        "title": "Четыре модели, одни и те же записи", "note": "Проверено на русской речи. Чем короче полоска, тем лучше",
         "words": "Расходится с большинством", "time": "Время на 50 мин звука",
         "verdict": ["лучше всех", "нормально", "нормально", "плохо"], "percent": lambda x: f"{x:.1f}%".replace(".", ","),
         "seconds": lambda s: f"{s} с" if s < 60 else f"{s // 60} мин {s % 60} с"},
