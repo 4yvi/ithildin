@@ -24,6 +24,21 @@ public enum SpokenPieces {
         return [SpokenPiece(text: " " + first.text, start: first.start, end: first.end)] + pieces.dropFirst()
     }
 
+    /// About as long as one letter takes.
+    static let letter: TimeInterval = 0.07
+
+    /// The recognition may count a long pause to the first word after it, which then begins where the one before has ended.
+    /// Such a word is far too long for its letters, it belongs right before the next one. `pieces`: those of one result.
+    public static func withoutPauses(_ pieces: [SpokenPiece]) -> [SpokenPiece] {
+        pieces.enumerated().map { index, piece in
+            let usual = Double(piece.text.filter { !$0.isWhitespace }.count) * letter
+            guard usual > 0, piece.end - piece.start > 1 + 3 * usual else { return piece }
+            let next = pieces[(index + 1)...].first { !$0.text.allSatisfy(\.isWhitespace) && $0.start.isFinite }
+            let end = max(piece.end, next?.start ?? piece.end)
+            return SpokenPiece(text: piece.text, start: end - usual, end: end)
+        }
+    }
+
     /// Phrases out of pieces that go in the order of time. A word is never cut in two. Without spaces nobody can tell where
     /// one ends, so there a phrase may end after any piece.
     public static func phrases(_ pieces: [SpokenPiece], speaker: Speaker, hasSpaces: Bool = true) -> [TranscriptSegment] {
