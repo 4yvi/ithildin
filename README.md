@@ -20,6 +20,7 @@ A macOS app that lives in the notch and lights up when something needs you: Clau
 - **Claude Code**: see whether it works, waits, is done or has stopped, and answer permission requests with Allow, Always or Deny. The open sessions are listed by name, with the time they were last at work. A finished one keeps a green tick until you open it or give it a new task.
 - **Calendar**: minutes to the next meeting, a button to join it, a light that goes on for three minutes after the start until you are in, and the days ahead in one of eight views.
 - **Meeting recorder**: notices a call, offers to record it, then writes a transcript and a summary on your Mac.
+- **Live hints**: hears a question in a call and shows a short answer on a card, from your notes or from general knowledge. See [Live hints](#live-hints).
 - **Calendar sync**: personal events become "Busy" blocks in the work calendar, work events are copied to the personal one.
 - **Country**: the flag of the country your IP address belongs to, and a signal when it changes. The flag also waves in the menu bar; a new country makes it burst into pixels.
 - **Light**: 18 flashes for events, 10 lights for what lasts, such as work or a recording, and 12 answers to the pointer. Settings > Effects has a choice for every single state. *Reduce motion* in macOS is respected.
@@ -98,8 +99,8 @@ macOS asks when you press **Allow access** in Settings > General, and for the mi
 | Permission | What for |
 | --- | --- |
 | Calendars, full access | shows meetings; calendar sync also writes |
-| Microphone | your side of a recorded meeting |
-| Screen & System Audio Recording | the other side of the call. macOS hands over the sound together with the screen; no picture is kept |
+| Microphone | your side of a recorded meeting, and a question you ask by voice |
+| Screen & System Audio Recording | the other side of the call, for recordings and hints. macOS hands over the sound together with the screen; no picture is kept |
 
 As the app is ad-hoc signed, macOS may ask again after an update.
 
@@ -116,6 +117,22 @@ The first transcript needs about 3 GB of models, which are downloaded once: Whis
 **Transcribe again** in the window with the texts writes another transcript with another model, as long as the sound is there. It stands beside the first one, which stays as it is, and so does the summary.
 
 > **Recording consent.** Many countries and companies require everyone on the call to agree to being recorded. Tell people you are recording. You are responsible for complying with the law.
+
+## Live hints
+
+Switch **Hints** on in the panel. It needs [Claude Code](https://code.claude.com) 2.1.248 or later, installed and logged in; there is no API key, and the hints use the limits of your Claude plan.
+
+- **In a call** Ithildin listens to the others, notices what they ask and shows the answer at the right edge of the screen: the point first, up to four details, the source with its date. A recording is not needed. Without one your own microphone stays off.
+- **At any time** press the yellow microphone in the panel and ask, or type the question.
+- **Interview** answers from general knowledge first, **Work meeting** from your notes. If the notes have no answer, the card says so.
+- A card leaves after a minute. It waits while the pointer is on it, and it can be pinned.
+- Hints switched on during a call switch themselves off after it, others stay on until you switch them off or quit Ithildin.
+
+In Settings > Hints choose a main folder, other folders, or all folders where you have used Claude Code. Only `.md`, `.markdown` and `.txt` files are read. Hidden files, folders such as `private`, `secrets` and `keys`, and files whose names speak of passwords, keys or tokens are left out. This goes by names: a password inside an ordinary note is not noticed, so choose the folders with care.
+
+Live speech is understood **only in Russian** for now, with GigaAM, which is downloaded when you first need it (254 MB). Names and abbreviations are sometimes misheard, and an answer may be wrong: check what matters.
+
+> Cards are an ordinary window. If you share the whole screen, everyone sees them. Some companies do not allow such help in interviews or do not want the text of their calls sent to an outside service. Ask first; that is your responsibility.
 
 ## Which speech model to choose
 
@@ -156,14 +173,16 @@ Ithildin turns the sound of a meeting into text on your Mac, with a model you ch
 
 ## Privacy
 
-No accounts, no analytics, no server of ours. Ithildin goes online for two things only:
+No accounts, no analytics, no server of ours. Ithildin itself goes online for two things only:
 
 - **Country**: [api.ipify.org](https://www.ipify.org) is asked for your IP address over HTTPS every second and when the network changes; not while the screen is asleep. It sees the address, as any site does. [ip-api.com](https://ip-api.com) is told the address only when it is a new one, to name its country, or is asked instead when ipify does not answer. Its free plan has no HTTPS, so the network you are on can see that request and forge the answer, and it is for non-commercial use. Switch off *Show country* and no requests are made.
 - **Models**: downloaded from huggingface.co before the first transcript, GigaAM when you choose it. A language for Apple's model comes from Apple.
 
+**While hints are on**, text leaves your Mac through your own Claude Code and goes to Anthropic: what the others have said, as recognized text, a few of your own lines for the context if a recording runs, your question, the matching pieces of your notes, the names of the files in the chosen folders and the beginning of the `CLAUDE.md` of the main folder. The sound stays on the Mac. This Claude Code runs without tools, hooks and connections, so it cannot open or change anything; its sessions are not kept. With hints off nothing of this happens.
+
 GigaAM runs on ONNX Runtime, a library by Microsoft whose official build reports how it is used. Ithildin switches that off and runs GigaAM in a program of its own that has no access to the network; without that protection it does not start.
 
-Recordings, transcripts, summaries, calendar events and what Claude Code does are handled on this Mac. Calendar sync writes through the macOS calendar, which passes the changes on to your calendar accounts as usual: the work calendar gets blocks without titles, places or people, the personal one gets full copies of work events. The recordings folder is yours to choose; a folder in a cloud drive goes to that cloud.
+Apart from the hints, recordings, transcripts, summaries, calendar events and what Claude Code does are handled on this Mac. Calendar sync writes through the macOS calendar, which passes the changes on to your calendar accounts as usual: the work calendar gets blocks without titles, places or people, the personal one gets full copies of work events. The recordings folder is yours to choose; a folder in a cloud drive goes to that cloud.
 
 Files are kept in `~/Library/Application Support/Ithildin`, recordings in `~/Movies/MeetingReporter` unless you choose another folder.
 
@@ -186,7 +205,7 @@ Ithildin replaces [Meeting Reporter](https://github.com/4yvi/MeetingReporter), C
 
 ## Limits of 0.2.7
 
-- Only a Mac with a notch. On an external screen, or with the lid closed, nothing is shown.
+- Only a Mac with a notch. On an external screen, or with the lid closed, only the cards of the hints are shown.
 - Another app that draws in the notch lies over Ithildin or under it. Use one at a time.
 - Everyone else on a call is one speaker in the transcript.
 - Calendar sync works only while Ithildin runs.
