@@ -4,6 +4,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.2.7]
+
 ### Added
 
 - While a recording is being transcribed, pixels fly in and build the next block of the progress bar, on the card and in the open notch. With reduced motion the bar stands still as before.
