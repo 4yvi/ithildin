@@ -111,6 +111,8 @@ final class SettingsModel {
         var country: String?
         var recorderTakeover, syncTakeover: Takeover?
         var recorderNote: Phrase?
+        /// Those that can work here.
+        var speechModels: Set<SpeechModel> = [], speechLanguages: [String] = []
         var takeoverPlan: RecorderTakeoverPlan?
         var dryRun: SyncReport?
         /// The copies that can be removed, and those the sync does not touch, as they are on the page.
@@ -142,6 +144,8 @@ final class SettingsModel {
 
     /// Asks for a folder. The answer comes later or not at all.
     @ObservationIgnored var askForFolder: (@escaping (String) -> Void) -> Void = { _ in }
+
+    @ObservationIgnored var openPage: (URL) -> Void = { _ in }
 
     /// Whether there is a screen to show anything on.
     @ObservationIgnored var hasNotch: () -> Bool = { true }
@@ -190,6 +194,8 @@ final class SettingsModel {
         if case .known(let code, _, _, _) = services.country.state { new.country = code }
         (new.recorderTakeover, new.syncTakeover) = (services.recorder.recorderTakeover, services.sync.syncTakeover)
         new.recorderNote = services.recorder.recordingTrouble ?? services.recorder.recorderNote
+        new.speechModels = Set(SpeechModel.allCases.filter(services.recorder.canTranscribe))
+        new.speechLanguages = services.recorder.speechLanguages
         new.takeoverPlan = services.recorder.takeoverPlan
         (new.dryRun, new.mirrored) = (services.sync.dryRunReport, services.sync.mirrored)
         (new.leftCopies, new.otherCount, new.removal) = (services.sync.leftCopies, services.sync.otherCount, services.sync.removal)
@@ -392,6 +398,8 @@ final class SettingsModel {
     }
 
     func openFolder() { services.recorder.openFolder() }
+    func loadSpeechLanguages() { services.recorder.loadSpeechLanguages() }
+    func openComparison() { openPage(lang == .ru ? AboutInfo.comparisonInRussian : AboutInfo.comparison) }
     func openSummary(_ id: String) { island.read(.summary, of: id, from: services.recorder) }
     func openTranscript(_ id: String) { island.read(.transcript, of: id, from: services.recorder) }
 

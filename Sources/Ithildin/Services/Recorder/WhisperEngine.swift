@@ -6,10 +6,35 @@ import Synchronization
 import CWhisper
 #endif
 
-/// What Whisper has understood of one track.
-struct Speech: Sendable {
-    var segments: [TranscriptSegment] = []
-    var language: String?
+/// Whisper as one of the models to choose from. It hears the language by itself.
+struct WhisperSpeech: SpeechEngine {
+    var files: ModelFiles
+
+    var isAvailable: Bool { WhisperEngine.isAvailable }
+
+    func transcribe(_ tracks: [SpeechTrack], language: String, progress: @escaping SpeechProgress) async throws -> Speech {
+        guard isAvailable else { throw WhisperEngine.Problem.unavailable }
+        let model = try await files.url(ModelCatalog.whisper, progress)
+        // Better without it than not at all.
+        let voiceModel = try? await files.url(ModelCatalog.vad, { _, _ in })
+        try Task.checkCancellation()
+        progress(.transcribing, 0)
+        let stop = WhisperEngine.Stop()
+        return try await withTaskCancellationHandler {
+            // Not a task: it would hold one of the few threads all tasks share.
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(with: Result {
+                        try WhisperEngine.transcribe(tracks, model: model, voiceModel: voiceModel, stop: stop) { progress(.transcribing, $0) }
+                    })
+                }
+            }
+        } onCancel: {
+            stop.set()
+        }
+    }
+
+    func settle() { _ = WhisperEngine.work.wait(timeout: .now() + 3) }
 }
 
 /// Whisper.cpp behind its C functions. Heavy: a thread of its own, please.
@@ -52,7 +77,7 @@ enum WhisperEngine {
 
     /// `tracks` are read one after another, `progress` goes from 0 to 100 over all of them.
     static func transcribe(
-        _ tracks: [(url: URL, speaker: Speaker)], model: URL, voiceModel: URL?, stop: Stop, progress: @escaping @Sendable (Int) -> Void
+        _ tracks: [SpeechTrack], model: URL, voiceModel: URL?, stop: Stop, progress: @escaping @Sendable (Int) -> Void
     ) throws -> Speech {
         work.enter()
         defer { work.leave() }
@@ -60,7 +85,7 @@ enum WhisperEngine {
         options.use_gpu = true
         guard let context = whisper_init_from_file_with_params(model.path, options) else { throw Problem.notLoaded }
         defer { whisper_free(context) }
-        var speech = Speech()
+        var speech = Speech(model: ModelCatalog.whisper.id, hasInventions: true)
         for (index, track) in tracks.enumerated() {
             if stop.value { throw CancellationError() }
             let samples = try AudioLoader.samples(track.url), count = tracks.count
@@ -112,7 +137,7 @@ enum WhisperEngine {
         let intervals = SpeechIntervals((0..<whisper_full_n_vad_segments(context)).map { index in
             (Double(whisper_full_get_vad_segment_t0(context, index)) / 100, Double(whisper_full_get_vad_segment_t1(context, index)) / 100)
         })
-        var speech = Speech()
+        var speech = Speech(model: ModelCatalog.whisper.id, hasInventions: true)
         for index in 0..<whisper_full_n_segments(context) {
             guard let text = whisper_full_get_segment_text(context, index) else { continue }
             var segment = TranscriptSegment(
@@ -128,7 +153,7 @@ enum WhisperEngine {
     }
     #else
     static func transcribe(
-        _ tracks: [(url: URL, speaker: Speaker)], model: URL, voiceModel: URL?, stop: Stop, progress: @escaping @Sendable (Int) -> Void
+        _ tracks: [SpeechTrack], model: URL, voiceModel: URL?, stop: Stop, progress: @escaping @Sendable (Int) -> Void
     ) throws -> Speech {
         throw Problem.unavailable
     }

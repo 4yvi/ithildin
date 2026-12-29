@@ -2,6 +2,7 @@ import CalendarCore
 import ClaudeCore
 import CountryCore
 import Foundation
+import IthildinKit
 import NotchCore
 import RecorderCore
 import SyncCore
@@ -64,6 +65,7 @@ extension NoServices: RecorderProviding {
     func play(_ side: Speaker, of id: String) -> Bool { false }
     func showInFinder(_ id: String, _ text: RecordingText) {}
     func transcribe(_ id: String) {}
+    func canTranscribe(with model: SpeechModel) -> Bool { false }
     func putSummaryOff() {}
     var soundAccess: AccessState { .unknown }
     func requestSoundAccess() {}

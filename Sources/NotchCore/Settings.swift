@@ -67,6 +67,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var keepAudioDays = 30
     /// Empty for the usual place.
     public var recordingsFolder = ""
+    public var speechModel = SpeechModel.whisper
+    /// Only for Apple's model: the identifier of a locale, empty for the language of the system.
+    public var speechLanguage = ""
 
     // Sync
     /// Identifiers of calendars, empty until they are chosen.
@@ -111,6 +114,7 @@ public struct Settings: Codable, Equatable, Sendable {
         self = Settings()
         launchesAtLogin = old.launchesAtLogin
         (keepAudioDays, recordingsFolder) = (old.keepAudioDays, old.recordingsFolder)
+        (speechModel, speechLanguage) = (old.speechModel, old.speechLanguage)
         (personalCalendarID, workCalendarID, isSyncPaused) = (old.personalCalendarID, old.workCalendarID, old.isSyncPaused)
         (mirrorsPersonalToWork, mirrorsWorkToPersonal) = (old.mirrorsPersonalToWork, old.mirrorsWorkToPersonal)
         (skipsAllDay, skipsFree, excludedWords) = (old.skipsAllDay, old.skipsFree, old.excludedWords)
@@ -118,6 +122,8 @@ public struct Settings: Codable, Equatable, Sendable {
         keepsBlockTitle = old.keepsBlockTitle
         if keepsBlockTitle || old.blockName != Phrase.busy(old.language) { blockTitle = old.blockName }
     }
+
+    public var speechChoice: SpeechChoice { SpeechChoice(model: speechModel, language: speechLanguage) }
 
     /// The title of the blocks as coworkers see it. The field may be empty while it is being written.
     public var blockName: String { blockTitle.allSatisfy(\.isWhitespace) ? Phrase.busy(language) : blockTitle }
@@ -149,7 +155,7 @@ public struct Settings: Codable, Equatable, Sendable {
         case opensWhenAsked = "askopen", quiet, lightsUpWhenDone = "donefx"
         case calendarStyle = "cal", showsWork = "job", showsPersonal = "own", warnMinutes = "warn", keepsLastMinuteLit = "last"
         case offersToRecord = "offer", asksWhenCallEnds = "askstop", writesSummary = "summ"
-        case keepAudioDays = "keep", recordingsFolder = "folder"
+        case keepAudioDays = "keep", recordingsFolder = "folder", speechModel = "asr", speechLanguage = "asrlang"
         case personalCalendarID = "pers", workCalendarID = "corp", mirrorsPersonalToWork = "p2c", mirrorsWorkToPersonal = "c2p"
         case skipsAllDay = "allday", skipsFree = "free", blockTitle = "block", excludedWords = "excl", keepsBlockTitle = "blockset", isSyncPaused = "pause"
         case tellsAboutCountry = "fnote", lightsInFlagColors = "fcol", showsFlagInMenuBar = "ftray"
@@ -201,6 +207,8 @@ public struct Settings: Codable, Equatable, Sendable {
         read(.writesSummary, &writesSummary)
         read(.keepAudioDays, &keepAudioDays, if: Self.audioDays.contains)
         read(.recordingsFolder, &recordingsFolder)
+        read(.speechModel, &speechModel)
+        read(.speechLanguage, &speechLanguage)
         read(.personalCalendarID, &personalCalendarID)
         read(.workCalendarID, &workCalendarID)
         read(.mirrorsPersonalToWork, &mirrorsPersonalToWork)
@@ -250,6 +258,8 @@ public struct Settings: Codable, Equatable, Sendable {
         try box.encode(writesSummary, forKey: .writesSummary)
         try box.encode(keepAudioDays, forKey: .keepAudioDays)
         try box.encode(recordingsFolder, forKey: .recordingsFolder)
+        try box.encode(speechModel, forKey: .speechModel)
+        try box.encode(speechLanguage, forKey: .speechLanguage)
         try box.encode(personalCalendarID, forKey: .personalCalendarID)
         try box.encode(workCalendarID, forKey: .workCalendarID)
         try box.encode(mirrorsPersonalToWork, forKey: .mirrorsPersonalToWork)

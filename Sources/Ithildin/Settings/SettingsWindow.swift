@@ -27,6 +27,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         about = AboutWindowController(dock: dock)
         super.init()
         model.askForFolder = { [weak self] in self?.askForFolder($0) }
+        model.openPage = { NSWorkspace.shared.open($0) }
     }
 
     @objc func showFromMenu() { show() }

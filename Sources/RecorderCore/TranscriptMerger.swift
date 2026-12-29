@@ -57,11 +57,12 @@ public enum TranscriptMerger {
     }
 
     /// Drops empty results, non-speech markers Whisper emits on silence (`[BLANK_AUDIO]`, `(music)`)
-    /// and its well-known hallucinated phrases.
-    public static func clean(_ segments: [TranscriptSegment]) -> [TranscriptSegment] {
+    /// and its well-known hallucinated phrases. From another model such a phrase is what somebody has said:
+    /// `hasInventions` is false then.
+    public static func clean(_ segments: [TranscriptSegment], hasInventions: Bool = true) -> [TranscriptSegment] {
         segments.compactMap { seg in
             let text = seg.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty, !isHallucination(text) else { return nil }
+            guard !text.isEmpty, !(hasInventions && isHallucination(text)) else { return nil }
             if (text.hasPrefix("[") && text.hasSuffix("]")) || (text.hasPrefix("(") && text.hasSuffix(")")) { return nil }
             var copy = seg
             copy.text = text
@@ -71,8 +72,8 @@ public enum TranscriptMerger {
 
     /// Sorts both tracks by time and joins neighbouring phrases of the same speaker (gap below `joinGap`).
     /// Phrases with the same start keep their order, `sorted` alone does not promise that.
-    public static func merge(_ segments: [TranscriptSegment], joinGap: TimeInterval = 3) -> [TranscriptSegment] {
-        let sorted = clean(segments).enumerated()
+    public static func merge(_ segments: [TranscriptSegment], hasInventions: Bool = true, joinGap: TimeInterval = 3) -> [TranscriptSegment] {
+        let sorted = clean(segments, hasInventions: hasInventions).enumerated()
             .sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }
             .map(\.element)
         var result: [TranscriptSegment] = []

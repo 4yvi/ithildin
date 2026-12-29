@@ -12,13 +12,18 @@ private let speech = ProcessInfo.processInfo.environment["ITHILDIN_SPEECH"]
 ///     say -o /tmp/speech/me.aiff "…"; say -o /tmp/speech/others.aiff "…"
 ///     ITHILDIN_SPEECH=/tmp/speech swift test --filter SpeechTests
 ///
-/// The transcript and the summary stay in that folder.
+/// With `ITHILDIN_SPEECH_MODEL=apple` macOS writes the transcript, in the language of `ITHILDIN_SPEECH_LANGUAGE`, and
+/// there is no summary. The texts stay in that folder.
 @MainActor
 struct SpeechTests {
     @Test(.enabled(if: speech != nil), .timeLimit(.minutes(3))) func aRecordingIsWrittenDown() async throws {
         let base = URL(fileURLWithPath: try #require(speech), isDirectory: true)
         let home = HomeFolder(environment: ["ITHILDIN_HOME": base.path], applicationSupport: base)
         let recorder = Transcriber(engines: engines(home))
+        let environment = ProcessInfo.processInfo.environment
+        let model = environment["ITHILDIN_SPEECH_MODEL"].flatMap(SpeechModel.init) ?? .whisper, isWhisper = model == .whisper
+        recorder.choice = { SpeechChoice(model: model, language: environment["ITHILDIN_SPEECH_LANGUAGE"] ?? "") }
+        recorder.writesSummary = { isWhisper }
         let start = Date(timeIntervalSince1970: 1_790_000_000)
         let folder = try SessionStore.create(in: base.appendingPathComponent("Recordings"), RecordingManifest(
             startedAt: start, endedAt: start + 20, trigger: .manual, tracks: RetentionPolicy.audioFiles, eventTitle: "Moon base"
@@ -41,7 +46,7 @@ struct SpeechTests {
         while recorder.isWorking { try await Task.sleep(for: .milliseconds(50)) }
         print(states)
         #expect(recorder.live[folder.lastPathComponent]?.state == .done, "\(recorder.live)")
-        #expect(SessionStore.hasText(SessionStore.transcriptFile, in: folder) && SessionStore.hasText(SessionStore.summaryFile, in: folder))
+        #expect(SessionStore.hasText(SessionStore.transcriptFile, in: folder) && SessionStore.hasText(SessionStore.summaryFile, in: folder) == isWhisper)
     }
 
     private func engines(_ home: HomeFolder) -> LocalEngines {

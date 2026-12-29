@@ -1,57 +1,53 @@
 import Foundation
+import IthildinKit
 import RecorderCore
 
 /// Turns sound into text and text into a summary.
 protocol TextEngines: Sendable {
-    /// False in a build without whisper.cpp.
-    var canTranscribe: Bool { get }
+    /// Whether this model can work here. Asked for every recording, because the owner may choose another one at any time.
+    func canTranscribe(with model: SpeechModel) -> Bool
+    /// The languages of a model that has to be told, as identifiers of locales. Empty for the others.
+    func languages(of model: SpeechModel) async -> [String]
     /// `progress`: which stage it is and how far, from 0 to 100.
-    func transcribe(_ folder: URL, tracks: [String], progress: @escaping @Sendable (TranscriptionState, Int) -> Void) async throws -> Speech
-    func summarize(_ lines: [String], progress: @escaping @Sendable (TranscriptionState, Int) -> Void) async throws -> String
+    func transcribe(_ folder: URL, tracks: [String], with choice: SpeechChoice, progress: @escaping SpeechProgress) async throws -> Speech
+    func summarize(_ lines: [String], progress: @escaping SpeechProgress) async throws -> String
     /// Waits a moment for what has been told to stop. For the end of the app.
     func settle()
 }
 
-/// Both models work on this Mac, nothing of a meeting leaves it.
+/// All models work on this Mac, nothing of a meeting leaves it.
 struct LocalEngines: TextEngines {
-    var models: ModelLocator
+    var files: ModelFiles
     var server: URL?
-    /// Off in a debug run: it must not bring gigabytes.
-    var mayDownload: Bool
 
-    var canTranscribe: Bool { WhisperEngine.isAvailable }
+    init(models: ModelLocator, server: URL?, mayDownload: Bool) {
+        files = ModelFiles(models: models, mayDownload: mayDownload)
+        self.server = server
+    }
 
     /// Text that goes to the model in one piece. More does not fit.
     private static let mostCharacters = 24_000
 
-    func transcribe(
-        _ folder: URL, tracks: [String], progress: @escaping @Sendable (TranscriptionState, Int) -> Void
-    ) async throws -> Speech {
-        guard canTranscribe else { throw WhisperEngine.Problem.unavailable }
-        let model = try await model(ModelCatalog.whisper, progress)
-        // Better without it than not at all.
-        let voiceModel = try? await self.model(ModelCatalog.vad, { _, _ in })
-        try Task.checkCancellation()
-        progress(.transcribing, 0)
-        let stop = WhisperEngine.Stop()
-        let files = tracks.map { (url: folder.appendingPathComponent($0), speaker: $0 == SessionNaming.micTrack ? Speaker.me : .others) }
-        return try await withTaskCancellationHandler {
-            // Not a task: it would hold one of the few threads all tasks share.
-            try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue.global(qos: .utility).async {
-                    continuation.resume(with: Result {
-                        try WhisperEngine.transcribe(files, model: model, voiceModel: voiceModel, stop: stop) { progress(.transcribing, $0) }
-                    })
-                }
-            }
-        } onCancel: {
-            stop.set()
+    private func engine(_ model: SpeechModel) -> any SpeechEngine {
+        switch model {
+        case .whisper: WhisperSpeech(files: files)
+        case .giga: GigaSpeech()
+        case .apple: AppleSpeech(mayDownload: files.mayDownload)
         }
     }
 
-    func summarize(_ lines: [String], progress: @escaping @Sendable (TranscriptionState, Int) -> Void) async throws -> String {
+    func canTranscribe(with model: SpeechModel) -> Bool { engine(model).isAvailable }
+
+    func languages(of model: SpeechModel) async -> [String] { model == .apple ? await AppleSpeech.languages() : [] }
+
+    func transcribe(_ folder: URL, tracks: [String], with choice: SpeechChoice, progress: @escaping SpeechProgress) async throws -> Speech {
+        let tracks = tracks.map { SpeechTrack(url: folder.appendingPathComponent($0), speaker: $0 == SessionNaming.micTrack ? .me : .others) }
+        return try await engine(choice.model).transcribe(tracks, language: choice.language, progress: progress)
+    }
+
+    func summarize(_ lines: [String], progress: @escaping SpeechProgress) async throws -> String {
         guard let binary = server else { throw LlamaServer.Problem.missing }
-        let model = try await model(ModelCatalog.summarizer, progress)
+        let model = try await files.url(ModelCatalog.summarizer, progress)
         try Task.checkCancellation()
         progress(.summarizing, 0)
         let server = try await LlamaServer.ready { try LlamaServer(binary: binary, model: model) }
@@ -70,14 +66,7 @@ struct LocalEngines: TextEngines {
         return try await server.complete(system: SummaryPrompt.system, user: SummaryPrompt.merge(notes: notes), maxTokens: 2000)
     }
 
-    func settle() { _ = WhisperEngine.work.wait(timeout: .now() + 3) }
-
-    private func model(_ spec: ModelSpec, _ progress: @escaping @Sendable (TranscriptionState, Int) -> Void) async throws -> URL {
-        let models = models
-        if let url = try await Background.run({ try models.url(for: spec, isCancelled: $0) }) { return url }
-        guard mayDownload else { throw ModelDownloader.Problem.missing }
-        return try await ModelDownloader.download(spec, to: models.own) { progress(.downloadingModel, $0) }
-    }
+    func settle() { SpeechModel.allCases.forEach { engine($0).settle() } }
 
     /// Next to the app, or in the folder of the package for a build from there.
     static func bundledServer(_ app: URL?) -> URL? {

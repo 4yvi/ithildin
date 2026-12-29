@@ -2,6 +2,7 @@ import CalendarCore
 import ClaudeCore
 import CountryCore
 import Foundation
+import IthildinKit
 import NotchCore
 import PixelCore
 import RecorderCore
@@ -136,6 +137,11 @@ protocol RecorderProviding: Provider {
     func showInFinder(_ id: String, _ text: RecordingText)
     /// Transcribes a recording that has no transcript yet.
     func transcribe(_ id: String)
+    /// Whether this model can work here.
+    func canTranscribe(with model: SpeechModel) -> Bool
+    /// What Apple's model knows, as identifiers of locales. Empty until `loadSpeechLanguages` has found out.
+    var speechLanguages: [String] { get }
+    func loadSpeechLanguages()
     /// The summary is not wanted now.
     func putSummaryOff()
     /// The microphone and the sound of the calls.
@@ -182,6 +188,8 @@ extension RecorderProviding {
     func planTakeover() {}
     func leaveStopUnanswered() { keepRecording() }
     func openFolder() {}
+    var speechLanguages: [String] { [] }
+    func loadSpeechLanguages() {}
 }
 
 extension RecorderProviding {

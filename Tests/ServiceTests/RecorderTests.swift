@@ -54,11 +54,17 @@ private final class FakeSound: SoundRecording, @unchecked Sendable {
 
 /// Hears what it is told, or waits to be let go.
 private final class FakeEngines: TextEngines, @unchecked Sendable {
-    var canTranscribe = true, waits = false, summaryFails = false, summaryWaits = false
-    var speech = Speech(segments: [TranscriptSegment(start: 1, end: 2, text: "The moon base is ready", speaker: .me)], language: "en")
+    var missing: Set<SpeechModel> = [], waits = false, summaryFails = false, summaryWaits = false
+    var speech = Speech(model: "a model", segments: [TranscriptSegment(start: 1, end: 2, text: "The moon base is ready", speaker: .me)], language: "en")
     var wasStopped = false
+    /// What each transcript was asked for with.
+    let choices = Shared<[SpeechChoice]>([])
 
-    func transcribe(_ folder: URL, tracks: [String], progress: @escaping @Sendable (TranscriptionState, Int) -> Void) async throws -> Speech {
+    func canTranscribe(with model: SpeechModel) -> Bool { !missing.contains(model) }
+    func languages(of model: SpeechModel) async -> [String] { [] }
+
+    func transcribe(_ folder: URL, tracks: [String], with choice: SpeechChoice, progress: @escaping SpeechProgress) async throws -> Speech {
+        choices.edit { $0.append(choice) }
         progress(.transcribing, 50)
         while waits {
             do { try await Task.sleep(for: .milliseconds(5)) } catch {
@@ -69,13 +75,12 @@ private final class FakeEngines: TextEngines, @unchecked Sendable {
         return speech
     }
 
-    func summarize(_ lines: [String], progress: @escaping @Sendable (TranscriptionState, Int) -> Void) async throws -> String {
+    func summarize(_ lines: [String], progress: @escaping SpeechProgress) async throws -> String {
         if summaryFails { throw NoMicrophone() }
         progress(.summarizing, 0)
         while summaryWaits { try await Task.sleep(for: .milliseconds(5)) }
         return "## " + lines.joined()
     }
-
 
     func settle() {}
 }
@@ -1095,11 +1100,58 @@ struct RecorderTests {
     @Test func aBuildWithoutWhisperStillRecords() async throws {
         let stage = try Stage()
         defer { stage.end() }
-        stage.engines.canTranscribe = false
+        stage.engines.missing = Set(SpeechModel.allCases)
         try await stage.record()
         stage.recorder.stop()
         try await wait { stage.recorder.recorderNote == .cannotTranscribe }
         #expect(stage.recorder.recent.map(\.stage) == [.waiting] && stage.sessions.first.flatMap(SessionStore.status) == nil)
+    }
+
+    /// The choice counts when the turn of a recording has come, and the model signs the transcript.
+    @Test func theChosenModelWritesTheTranscript() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.engines.speech = Speech(
+            model: "apple-dictation", segments: [TranscriptSegment(start: 1, end: 2, text: "Thank you", speaker: .me)], language: "en"
+        )
+        (stage.model.settings.speechModel, stage.model.settings.speechLanguage) = (.apple, "en_US")
+        try await stage.record()
+        stage.recorder.stop()
+        try await wait { stage.sessions.first.flatMap(SessionStore.status)?.state == .done }
+        #expect(stage.engines.choices.value == [SpeechChoice(model: .apple, language: "en_US")])
+        let folder = try #require(stage.sessions.first)
+        let text = try String(contentsOf: folder.appendingPathComponent("transcript.md"), encoding: .utf8)
+        // Only Whisper makes up such a phrase.
+        #expect(text.contains("- apple-dictation\n") && text.contains("Thank you"), "\(text)")
+    }
+
+    /// Chosen while a recording waits for its turn: it goes back and is taken up with the next model.
+    @Test func aModelThatIsNotHereLetsRecordingsWait() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.engines.missing = [.giga]
+        stage.engines.waits = true
+        try await stage.record()
+        stage.recorder.stop()
+        try await wait { stage.engines.choices.value.count == 1 }
+        let first = try #require(stage.sessions.first)
+        stage.now += 60
+        try await stage.record()
+        stage.recorder.stop()
+        try await wait { stage.sessions.count == 2 && stage.sessions.allSatisfy { SessionStore.status(in: $0) != nil } }
+        let second = try #require(stage.sessions.first { $0.lastPathComponent != first.lastPathComponent })
+        stage.model.settings.speechModel = .giga
+        stage.engines.waits = false
+        try await wait { stage.recorder.recorderNote == .gigaNotReady }
+        #expect(SessionStore.status(in: first)?.state == .done)
+        let status = SessionStore.status(in: second)
+        #expect(status?.state == .queued && status?.attempts == 0 && stage.recorder.failedTexts.isEmpty)
+        #expect(stage.engines.choices.value.count == 1)
+        stage.model.settings.speechModel = .apple
+        #expect(stage.recorder.recorderNote == nil && stage.recorder.upkeepTimer != nil)
+        stage.recorder.upkeep()
+        try await wait { SessionStore.status(in: second)?.state == .done }
+        #expect(stage.engines.choices.value.map(\.model) == [.whisper, .apple])
     }
 
     // MARK: - The system

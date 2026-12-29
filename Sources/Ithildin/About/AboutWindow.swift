@@ -11,6 +11,9 @@ enum AboutInfo {
     static let source = URL(string: "https://github.com/4yvi/ithildin")!
     static let issues = URL(string: "https://github.com/4yvi/ithildin/issues")!
     static let notices = URL(string: "https://github.com/4yvi/ithildin/blob/main/THIRD_PARTY_NOTICES.md")!
+    /// How the speech models were compared, a part of the README.
+    static let comparison = URL(string: "https://github.com/4yvi/ithildin#which-speech-model-to-choose")!
+    static let comparisonInRussian = URL(string: "https://github.com/4yvi/ithildin/blob/main/README.ru.md#какую-модель-выбрать")!
 }
 
 /// It has the frame and the buttons of the system, is not transparent and keeps its size, so it is no `GlassWindow`.

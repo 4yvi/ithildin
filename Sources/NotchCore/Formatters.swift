@@ -53,6 +53,38 @@ public struct Formatters: Equatable, Sendable {
 
     public func meeting(in seconds: Int) -> String { pick("Meeting in ", "Встреча через ") + countdown(seconds) }
 
+    /// "40 s", "2 min 15 s"
+    public func seconds(_ count: Int) -> String {
+        let rest = "\(count % 60) " + pick("s", "с")
+        return count < 60 ? rest : minutes(count / 60) + " " + rest
+    }
+
+    // MARK: - Speech models
+
+    /// "6.1%"
+    public func percent(_ value: Double) -> String { String(format: "%.1f%%", locale: locale, value) }
+
+    public func megabytes(_ count: Int) -> String { "\(count) " + pick("MB", "МБ") }
+
+    /// "Russian (Russia)" for "ru_RU".
+    public func language(_ id: String) -> String {
+        let name = locale.localizedString(forIdentifier: id) ?? id
+        return name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    public func appleDoesNotKnow(_ language: String) -> String {
+        let name = self.language(language)
+        return pick(
+            "Apple does not know this language: \(name). Choose another language or model in Settings.",
+            "Apple не знает этот язык: \(name). Выбери в настройках другой язык или другую модель."
+        )
+    }
+
+    public func languageIsMissing(_ language: String) -> String {
+        let name = self.language(language)
+        return pick("The language is not on this Mac: \(name)", "Этого языка нет на этом Mac: \(name)")
+    }
+
     // MARK: - Things
 
     /// A warning: the owner must not decide upon what is not seen.

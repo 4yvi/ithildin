@@ -57,6 +57,8 @@ struct Press<Label: View>: View {
     var isSwitch = false
     var isLink = false
     var radius = 8.0
+    /// How much is left of it while it cannot be pressed.
+    var sleeping = 0.4
     var action: () -> Void
     @ViewBuilder var label: () -> Label
     @FocusState private var isFocused: Bool
@@ -84,7 +86,7 @@ struct Press<Label: View>: View {
             .onTapGesture { if isEnabled { action() } }
             .simultaneousGesture(DragGesture(minimumDistance: 0).updating($isDown) { _, isDown, _ in isDown = true })
             .onHover { isHovering = $0 }
-            .opacity(isEnabled ? 1 : 0.4)
+            .opacity(isEnabled ? 1 : sleeping)
             .focusable(isEnabled)
             .focused($isFocused)
             .focusEffectDisabled()

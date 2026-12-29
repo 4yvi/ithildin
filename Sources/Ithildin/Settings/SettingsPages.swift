@@ -217,6 +217,7 @@ struct RecorderPage: View {
                 TextButton(Phrase.choose(lang), name: Phrase.choose(lang) + ", " + Phrase.recordingsFolder(lang)) { model.chooseFolder() }
             }
         }
+        SpeechSection(model: model)
         Heading(Phrase.recentMeetings(lang))
         if facts.recent.isEmpty {
             Rows { Row(Phrase.recentEmpty(lang)) { EmptyView() } }

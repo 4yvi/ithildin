@@ -14,6 +14,10 @@ final class Transcriber {
     var onFinished: (String) -> Void = { _ in }
     var language: () -> Lang = { .en }
     var writesSummary: () -> Bool = { true }
+    /// Asked once for each recording, when its turn has come: a change in the middle is for the next one.
+    var choice: () -> SpeechChoice = { SpeechChoice() }
+    /// The chosen model is not here, so recordings wait for another choice.
+    var onWaiting: () -> Void = {}
 
     private let engines: any TextEngines
     private var queue: [URL] = []
@@ -94,7 +98,7 @@ final class Transcriber {
     private func work(on folder: URL) async {
         let name = folder.lastPathComponent
         do {
-            let lines = try await transcript(folder)
+            let lines = try await transcript(folder, choice())
             try Task.checkCancellation()
             let wantsSummary = wantsSummary.remove(name) != nil || writesSummary()
             var problem: String?
@@ -105,9 +109,19 @@ final class Transcriber {
             try Task.checkCancellation()
             update(folder, .done, 100, error: problem)
             onFinished(name)
+        } catch is NoModel {
+            if !Task.isCancelled { putBack(folder) }
         } catch {
-            if !Task.isCancelled { update(folder, .failed, live[name]?.progress ?? 0, error: error.localizedDescription) }
+            let text = (error as? SpeechProblem)?.text(language()) ?? error.localizedDescription
+            if !Task.isCancelled { update(folder, .failed, live[name]?.progress ?? 0, error: text) }
         }
+    }
+
+    /// It has not been tried, so this does not count as an attempt.
+    private func putBack(_ folder: URL) {
+        let attempts = live.removeValue(forKey: folder.lastPathComponent)?.attempts ?? 1
+        SessionStore.write(TranscriptionStatus(state: .queued, attempts: attempts - 1), in: folder)
+        onWaiting()
     }
 
     /// The report comes from another thread, sometimes after the work it is about.
@@ -121,17 +135,18 @@ final class Transcriber {
         }
     }
 
-    private func transcript(_ folder: URL) async throws -> [String] {
+    private func transcript(_ folder: URL, _ choice: SpeechChoice) async throws -> [String] {
         let file = folder.appendingPathComponent(SessionStore.transcriptFile)
         if SessionStore.hasText(SessionStore.transcriptFile, in: folder) {
             return try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n").filter { $0.hasPrefix("[") }
         }
         let tracks = RetentionPolicy.audioFiles.filter { (SessionStore.size(of: $0, in: folder) ?? 0) >= SessionScanner.minTrackBytes }
         guard !tracks.isEmpty else { throw Problem(text: Phrase.noSoundRecorded(language())) }
-        let speech = try await engines.transcribe(folder, tracks: tracks, progress: reporter(folder))
+        guard engines.canTranscribe(with: choice.model) else { throw NoModel() }
+        let speech = try await engines.transcribe(folder, tracks: tracks, with: choice, progress: reporter(folder))
         try Task.checkCancellation()
-        let merged = TranscriptMerger.merge(speech.segments), lang = language()
-        let header = header(folder, Phrase.transcript, language: speech.language)
+        let merged = TranscriptMerger.merge(speech.segments, hasInventions: speech.hasInventions), lang = language()
+        let header = header(folder, Phrase.transcript, language: speech.language, model: speech.model)
         let text = TranscriptMerger.markdown(merged, header: header) + (merged.isEmpty ? "\n_\(Phrase.noSpeechFound(lang))_\n" : "")
         try text.write(to: file, atomically: true, encoding: .utf8)
         return TranscriptMerger.lines(merged, header: header)
@@ -140,19 +155,21 @@ final class Transcriber {
     private func summarize(_ folder: URL, _ lines: [String]) async throws {
         let body = try await engines.summarize(lines, progress: reporter(folder))
         try Task.checkCancellation()
-        let title = header(folder, Phrase.summary, language: nil).title
+        let title = header(folder, Phrase.summary, language: nil, model: ModelCatalog.summarizer.id).title
         let text = "# \(title)\n\n\(body)\n\n---\n*\(Phrase.writtenByModel(language())) \(ModelCatalog.summarizer.id)*\n"
         try text.write(to: folder.appendingPathComponent(SessionStore.summaryFile), atomically: true, encoding: .utf8)
     }
 
-    private func header(_ folder: URL, _ kind: Phrase, language spoken: String?) -> TranscriptHeader {
+    private func header(_ folder: URL, _ kind: Phrase, language spoken: String?, model: String) -> TranscriptHeader {
         let manifest = SessionStore.manifest(in: folder), lang = language()
         let title = manifest?.eventTitle ?? manifest?.appName ?? Phrase.callWithoutAnEvent(lang)
         return TranscriptHeader(
             title: "\(kind(lang)): \(title)", startedAt: manifest?.startedAt ?? Date(), duration: manifest?.duration,
-            language: spoken, model: ModelCatalog.whisper.id, meLabel: Phrase.me(lang), othersLabel: Phrase.others(lang)
+            language: spoken, model: model, meLabel: Phrase.me(lang), othersLabel: Phrase.others(lang)
         )
     }
+
+    private struct NoModel: Error {}
 
     private struct Problem: LocalizedError {
         var text: String

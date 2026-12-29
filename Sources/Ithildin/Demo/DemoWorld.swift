@@ -2,6 +2,7 @@ import CalendarCore
 import ClaudeCore
 import CountryCore
 import Foundation
+import IthildinKit
 import NotchCore
 import PixelCore
 import RecorderCore
@@ -355,6 +356,10 @@ extension DemoWorld: RecorderProviding {
             )
         }
     }
+
+    /// As in the app itself.
+    func canTranscribe(with model: SpeechModel) -> Bool { model != .giga }
+    var speechLanguages: [String] { ["de_DE", "en_GB", "en_US", "es_ES", "fr_FR", "ru_RU"] }
 
     func voices() -> Voices { voices(at: Date().timeIntervalSince(begun)) }
 

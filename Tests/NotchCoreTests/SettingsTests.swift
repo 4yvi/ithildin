@@ -17,7 +17,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
         "fx_all": "rays", "fx_states": [String: Any](),
         "reach": "e", "rnd": false, "speed": 100, "under": false, "on_claude": true, "on_meet": true, "on_cal": true,
         "on_mirror": false, "on_flag": true, "askopen": true, "quiet": true, "donefx": true, "cal": "tape", "job": true,
-        "own": true, "warn": 15, "last": true, "offer": true, "askstop": true, "summ": true, "keep": 30, "folder": "",
+        "own": true, "warn": 15, "last": true, "offer": true, "askstop": true, "summ": true, "keep": 30, "folder": "", "asr": "whisper", "asrlang": "",
         "pers": "", "corp": "", "p2c": true, "c2p": true, "allday": true, "free": true, "block": "Busy", "excl": "",
         "blockset": false, "pause": false, "fnote": true, "fcol": true, "ftray": true
     ]
@@ -36,6 +36,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     settings.calendarStyle = .city
     settings.excludedWords = "doctor, gift"
     settings.showsFlagInMenuBar = false
+    (settings.speechModel, settings.speechLanguage) = (.apple, "ru_RU")
     #expect(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings)) == settings)
 }
 
@@ -49,7 +50,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     #expect(try decode("[1, 2]") == Settings())
     // The crabs on hover are gone.
     #expect(try decode(#"{"hint": "crabs"}"#) == Settings())
-    let mixed = try decode(#"{"lang": "xx", "th": 7, "warn": "soon", "glow": 900, "speed": 60, "fx_cal": "none", "cal": "road", "new": 1}"#)
+    let mixed = try decode(#"{"lang": "xx", "th": 7, "warn": "soon", "glow": 900, "speed": 60, "fx_cal": "none", "cal": "road", "asr": "tiny", "new": 1}"#)
     var expected = Settings()
     expected.speed = 60
     expected.calendarStyle = .road
@@ -90,6 +91,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     (kept.personalCalendarID, kept.workCalendarID, kept.isSyncPaused) = ("a", "b", true)
     (kept.keepAudioDays, kept.recordingsFolder, kept.launchesAtLogin) = (0, "/records", false)
     (kept.mirrorsPersonalToWork, kept.skipsAllDay, kept.skipsFree, kept.excludedWords) = (false, false, false, "doctor")
+    (kept.speechModel, kept.speechLanguage) = (.apple, "ru_RU")
     kept.enabledParts.remove(.mirror)
     kept.blockTitle = "Out"
     var settings = kept

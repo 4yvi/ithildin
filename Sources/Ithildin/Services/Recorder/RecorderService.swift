@@ -1,5 +1,6 @@
 import AppKit
 import CalendarCore
+import IthildinKit
 import NotchCore
 import PixelCore
 import RecorderCore
@@ -130,6 +131,8 @@ final class RecorderService: RecorderProviding {
     /// Nothing is deleted before.
     private var regretUntil = Date.distantPast
 
+    private(set) var speechLanguages: [String] = []
+
     private(set) var watchTimer: Timer?
     private(set) var upkeepTimer: Timer?
     private var spaceTimer: Timer?
@@ -145,6 +148,12 @@ final class RecorderService: RecorderProviding {
         transcriber = Transcriber(engines: world.engines)
         transcriber.language = { [weak self] in self?.settings.language ?? .en }
         transcriber.writesSummary = { [weak self] in self?.settings.writesSummary ?? false }
+        transcriber.choice = { [weak self] in self?.settings.speechChoice ?? SpeechChoice() }
+        transcriber.onWaiting = { [weak self] in
+            guard let self else { return }
+            self.change { self.problem = self.problem ?? self.missingModel }
+            self.readRows()
+        }
         transcriber.onChange = { [weak self] in self?.transcriberChanged() }
         transcriber.onFinished = { [weak self] name in
             guard let self, self.isAllowed else { return }
@@ -278,6 +287,11 @@ final class RecorderService: RecorderProviding {
             updateActivity()
             guard isAllowed else { return }
             if new.recordingsFolder != old.recordingsFolder { readRows() }
+            if new.speechModel != old.speechModel {
+                if [.cannotTranscribe, .gigaNotReady].contains(problem) { problem = nil }
+                // What has waited for a model is taken up.
+                if world.engines.canTranscribe(with: new.speechModel) { upkeep(in: Self.firstLook) }
+            }
             if new.recordingsFolder != old.recordingsFolder || new.keepAudioDays != old.keepAudioDays {
                 regretUntil = world.now() + Self.regret
                 upkeep(in: Self.regret)
@@ -712,7 +726,7 @@ final class RecorderService: RecorderProviding {
             // Beside Meeting Reporter the recording waits in its folder.
             guard isAllowed else { return }
             rows.insert(SessionRow(name: name, manifest: open.manifest, status: nil, hasTranscript: false), at: 0)
-            if world.engines.canTranscribe { transcriber.enqueue(open.folder) } else { problem = problem ?? .cannotTranscribe }
+            if canWriteDown(open.folder) { transcriber.enqueue(open.folder) } else { problem = problem ?? missingModel }
         }
     }
 
@@ -782,8 +796,10 @@ final class RecorderService: RecorderProviding {
             }.value
             guard let self, self.isAllowed, root == self.folder else { return }
             self.received(rows, from: root, known: known)
-            guard self.world.engines.canTranscribe else { return }
-            for name in pending where !busy.contains(name) { self.transcriber.enqueue(root.appendingPathComponent(name, isDirectory: true)) }
+            for name in pending where !busy.contains(name) {
+                let session = root.appendingPathComponent(name, isDirectory: true)
+                if self.canWriteDown(session) { self.transcriber.enqueue(session) }
+            }
         }
     }
 
@@ -795,8 +811,28 @@ final class RecorderService: RecorderProviding {
 
     func transcribe(_ id: String) {
         guard isAllowed, rows.contains(where: { $0.name == id }) else { return }
-        guard world.engines.canTranscribe else { return change { problem = .cannotTranscribe } }
-        transcriber.enqueue(folder.appendingPathComponent(id, isDirectory: true), isAsked: true)
+        let session = folder.appendingPathComponent(id, isDirectory: true)
+        guard canWriteDown(session) else { return change { problem = missingModel } }
+        transcriber.enqueue(session, isAsked: true)
+    }
+
+    /// A recording that has its transcript needs no speech model, only the summary is missing.
+    private func canWriteDown(_ session: URL) -> Bool {
+        canTranscribe(with: settings.speechModel) || SessionStore.hasText(SessionStore.transcriptFile, in: session)
+    }
+
+    private var missingModel: Phrase { settings.speechModel == .giga ? .gigaNotReady : .cannotTranscribe }
+
+    func canTranscribe(with model: SpeechModel) -> Bool { world.engines.canTranscribe(with: model) }
+
+    func loadSpeechLanguages() {
+        guard speechLanguages.isEmpty else { return }
+        Task { [weak self, engines = world.engines] in
+            let languages = await engines.languages(of: .apple)
+            guard let self, self.speechLanguages != languages else { return }
+            self.speechLanguages = languages
+            self.onChange()
+        }
     }
 
     func wasOpened(_ id: String) { if id == ready?.name { putSummaryOff() } }
