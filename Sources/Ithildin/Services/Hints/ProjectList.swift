@@ -1,0 +1,73 @@
+import Foundation
+import HintCore
+import IthildinKit
+
+/// The folders Claude Code has been started in, from its own file. The file is only ever read.
+struct ProjectList: Sendable {
+    var file: URL
+    var home: String
+    /// Folders of this app: its data and the recordings. Nothing in them is read.
+    var closed: [String]
+
+    static let largest = 8 << 20
+
+    init(home: HomeFolder, environment: [String: String], userHome: URL, recordings: URL?) {
+        if home.isOverridden {
+            file = home.url.appendingPathComponent("claude.json")
+        } else if let folder = environment["CLAUDE_CONFIG_DIR"], !folder.isEmpty {
+            file = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(".claude.json")
+        } else {
+            file = userHome.appendingPathComponent(".claude.json")
+        }
+        self.home = Self.real(userHome.path) ?? userHome.path
+        closed = [home.url.path, recordings?.path].compactMap { $0.map { Self.real($0) ?? $0 } }
+    }
+
+    /// For the page of the settings.
+    func folders(_ settings: HintSettings) -> [ProjectFolder] {
+        ProjectFolder.list(
+            paths(), settings: settings, home: home,
+            temporary: ["/tmp", "/private/tmp", "/private/var/folders", "/var/folders"], closed: closed
+        ) { path in [".git", "CLAUDE.md"].contains { FileManager.default.fileExists(atPath: path + "/" + $0) } }
+    }
+
+    /// Where to look for answers.
+    func plan(_ settings: HintSettings) -> HintIndexer.Plan {
+        var places: [HintIndexer.Place] = []
+        func add(_ path: String, isMain: Bool = false) {
+            guard let path = Self.real(path), !closed.contains(where: { ProjectFolder.holds($0, path) }), !places.contains(where: { $0.path == path }) else { return }
+            places.append(HintIndexer.Place(path: path, isMain: isMain))
+        }
+        if !settings.mainFolder.isEmpty { add(settings.mainFolder, isMain: true) }
+        settings.folders.forEach { add($0) }
+        if settings.knowsProjects { folders(settings).filter(\.isOn).forEach { add($0.path) } }
+        // A project that is switched off is not read as a part of a folder around it either.
+        let off = settings.knowsProjects ? settings.excludedProjects.map { Self.real($0) ?? $0 } : []
+        return HintIndexer.Plan(places: places, closed: closed + off.filter { path in !places.contains { $0.path == path } })
+    }
+
+    /// The beginning of the `CLAUDE.md` of the main folder.
+    static func map(_ settings: HintSettings, longest: Int = 6000) -> String {
+        guard !settings.mainFolder.isEmpty,
+              let file = try? FileHandle(forReadingFrom: URL(fileURLWithPath: settings.mainFolder).appendingPathComponent("CLAUDE.md")),
+              // Four bytes are the longest letter.
+              let data = try? file.read(upToCount: longest * 4) else { return "" }
+        return String(String(decoding: data, as: UTF8.self).prefix(longest))
+    }
+
+    /// Only folders that are there.
+    private func paths() -> [String] {
+        guard let size = try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int, size <= Self.largest,
+              let data = try? Data(contentsOf: file), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let projects = json["projects"] as? [String: Any] else { return [] }
+        return projects.keys.compactMap(Self.real).sorted()
+    }
+
+    /// Without links. Nil when there is no such folder.
+    private static func real(_ path: String) -> String? {
+        var info = stat()
+        guard path.hasPrefix("/"), stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, let real = realpath(path, nil) else { return nil }
+        defer { free(real) }
+        return String(cString: real)
+    }
+}

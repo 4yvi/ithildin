@@ -1,0 +1,71 @@
+import Foundation
+@testable import HintCore
+import Testing
+
+private let now = Date(timeIntervalSince1970: 1_790_000_000)
+
+private func file(_ path: String, daysAgo: Double = 1, isMain: Bool = false) -> NoteFile {
+    NoteFile(path: path, root: "/notes", isMain: isMain, modified: now - daysAgo * 86_400)
+}
+
+struct NoteIndexTests {
+    @Test func aWordIsFoundInItsOtherForms() {
+        var index = NoteIndex()
+        let text = "# Склад\n\n## Приёмка\nНакладная Марса подписана, отгрузка в среду.\n"
+        index.replace(file: file("/notes/a.md"), chunks: NoteChunker.chunks(text, isMarkdown: true))
+        index.replace(file: file("/notes/b.md"), chunks: NoteChunker.chunks("Совсем о другом: телескоп и купол.", isMarkdown: true))
+        let found = index.search(["накладных", "отгрузки"], now: now)
+        #expect(found.hits.map(\.file.name) == ["a.md"] && found.isHit)
+        #expect(found.hits.first?.chunk.headings == ["Склад", "Приёмка"])
+        // One word of three is not an answer.
+        #expect(!index.search(["накладная", "венера", "бюджет"], now: now).isHit)
+    }
+
+    @Test func theLaterOfTwoEqualNotesComesFirstAndAGoneOneNotAtAll() {
+        var index = NoteIndex()
+        let chunks = [NoteChunk(headings: [], line: 1, text: "The dome of the moon base is late")]
+        index.replace(file: file("/notes/old.md", daysAgo: 200), chunks: chunks)
+        index.replace(file: file("/notes/new.md", daysAgo: 2), chunks: chunks)
+        // Its name is newer than the file.
+        index.replace(file: file("/notes/2020-01-02-plan.md", daysAgo: 0), chunks: chunks)
+        #expect(index.search(["dome"], now: now).hits.map(\.file.name) == ["new.md", "old.md", "2020-01-02-plan.md"])
+        index.replace(file: file("/notes/new.md", daysAgo: 1), chunks: [NoteChunk(headings: [], line: 1, text: "Nothing")])
+        index.remove(path: "/notes/old.md")
+        #expect(index.search(["dome"], now: now).hits.map(\.file.name) == ["2020-01-02-plan.md"])
+    }
+
+    @Test func aLongPartIsCutAndAShortOneJoined() {
+        let long = Array(repeating: "Ten words of nothing much about the moon and Mars.", count: 60).joined(separator: "\n")
+        let text = "# Base\nShort.\n## Dome\nAlso short.\n```\n# no heading\n```\n## Long\n\(long)\n"
+        let chunks = NoteChunker.chunks(text, isMarkdown: true)
+        #expect(chunks.allSatisfy { $0.text.count <= NoteChunker.longest } && chunks.count >= 3)
+        #expect(chunks[0].headings == ["Base"] && chunks[0].text.contains("## Dome\nAlso short.\n```\n# no heading"))
+        #expect(chunks.last?.headings == ["Base", "Long"])
+    }
+
+    @Test func secretsAreNotRead() {
+        for name in [".env", "id_rsa", "id_rsa.txt", "API-Tokens.md", "server.key.txt", "hints.md", "transcript.giga.md", "photo.png"] {
+            #expect(!HintExclusions.isOpen(file: name), "\(name)")
+        }
+        #expect(HintExclusions.isOpen(file: "TASKS.md") && HintExclusions.isOpen(file: "notes.TXT"))
+        #expect(["private", "Secrets", ".git", "node_modules"].allSatisfy(HintExclusions.isClosed(folder:)))
+    }
+
+    @Test func aFolderThatHoldsTooMuchWaitsForItsOwner() {
+        var settings = HintSettings()
+        let home = "/Users/neil", projects = home + "/projects", moon = projects + "/moon", mars = projects + "/mars"
+        func list(isProject: @escaping (String) -> Bool = { _ in false }) -> [String: Bool] {
+            let all = ProjectFolder.list(
+                ["/", home, home + "/Desktop", projects, moon, mars, "/private/tmp/x", home + "/private/x", home + "/data/log"],
+                settings: settings, home: home, temporary: ["/private/tmp"], closed: [home + "/data"], isProject: isProject
+            )
+            return Dictionary(uniqueKeysWithValues: all.map { ($0.path, $0.isOn) })
+        }
+        #expect(list().filter(\.value).keys.sorted() == [mars, moon])
+        #expect(list()[home + "/data/log"] == nil && list().count == 8)
+        #expect(list { $0 == projects }[projects] == true)
+        settings.includedProjects = [home + "/Desktop"]
+        settings.excludedProjects = [moon]
+        #expect(list().filter(\.value).keys.sorted() == [home + "/Desktop", mars])
+    }
+}

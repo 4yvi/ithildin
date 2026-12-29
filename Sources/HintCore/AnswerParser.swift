@@ -1,0 +1,95 @@
+import Foundation
+
+/// Makes a card of an answer while it is being written. It reads all of it anew with every piece, so it does not matter how
+/// the text was cut.
+public struct AnswerParser: Equatable, Sendable {
+    private enum Part { case lead, point, example, source }
+
+    static let longestLead = 240, longestPoint = 160
+
+    public private(set) var body = CardBody()
+    /// There is no answer. The body may hold the closest thing there was.
+    public private(set) var isNone = false
+    /// The numbers of the notes it names.
+    public private(set) var sources: [Int] = []
+    public private(set) var isGeneral = false
+    private var text = "", isFinished = false
+    private let length: HintLength
+
+    public init(length: HintLength = .normal) { self.length = length }
+
+    @discardableResult
+    public mutating func feed(_ delta: String) -> CardBody {
+        text += delta
+        read()
+        return body
+    }
+
+    /// Nothing more comes. The program writes the source itself.
+    @discardableResult
+    public mutating func finish() -> CardBody {
+        isFinished = true
+        read()
+        return body
+    }
+
+    private mutating func read() {
+        (body, isNone, sources, isGeneral) = (CardBody(), false, [], false)
+        var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        // The beginning of a line does not tell yet what will become of it.
+        if !isFinished, let last = lines.last, Self.isUnclear(last) { lines.removeLast() }
+        var part = Part.lead, source = "", points: [String] = []
+        for line in lines where !line.isEmpty {
+            var rest = line[...]
+            if let marked = Self.marked(line) {
+                (part, rest) = marked
+                if part == .point { points.append("") }
+            }
+            let clean = rest.replacing("**", with: "").replacing("`", with: "").trimmingCharacters(in: .whitespaces)
+            if body.isEmpty && points.isEmpty && part == .lead && Self.isNo(clean) {
+                isNone = true
+                part = .point
+                continue
+            }
+            switch part {
+            case .lead: body.lead = Self.joined(body.lead, clean)
+            case .point: if points.isEmpty { points = [clean] } else { points[points.count - 1] = Self.joined(points[points.count - 1], clean) }
+            case .example: body.example = Self.joined(body.example, clean)
+            case .source: source = Self.joined(source, clean)
+            }
+        }
+        body.lead = CleanText.cut(body.lead, to: Self.longestLead)
+        body.points = points.filter { !$0.isEmpty }.prefix(length == .short ? 1 : 4).map { CleanText.cut($0, to: Self.longestPoint) }
+        body.example = length == .detailed ? CleanText.cut(body.example, to: Self.longestLead) : ""
+        for number in source.split(whereSeparator: { !$0.isNumber }).compactMap({ Int($0) }) where !sources.contains(number) { sources.append(number) }
+        isGeneral = sources.isEmpty && source.lowercased().hasPrefix("general")
+    }
+
+    private static func marked(_ line: String) -> (Part, Substring)? {
+        for (mark, part) in [("L:", Part.lead), ("X:", .example), ("S:", .source), ("- ", .point), ("• ", .point)] where line.hasPrefix(mark) {
+            return (part, line.dropFirst(mark.count))
+        }
+        return nil
+    }
+
+    private static func isNo(_ line: String) -> Bool { line.trimmingCharacters(in: .punctuationCharacters) == "NONE" }
+
+    private static func isUnclear(_ line: String) -> Bool {
+        ["L", "X", "S", "-", "•"].contains(line) || (!line.isEmpty && "NONE".hasPrefix(line)) || (line.hasPrefix("L:") && "NONE".hasPrefix(line.dropFirst(2).trimmingCharacters(in: .whitespaces)))
+    }
+
+    private static func joined(_ first: String, _ second: String) -> String {
+        first.isEmpty || second.isEmpty ? first + second : first + " " + second
+    }
+}
+
+public enum SourceLine {
+    /// Under the answer: "TASKS.md, 26 December". Not more than two files. The model only names numbers, so neither a file
+    /// nor a day can be made up.
+    public static func text(_ parser: AnswerParser, notes: [Int: NoteHit], isRussian: Bool, now: Date) -> String {
+        if parser.isGeneral { return isRussian ? "общие знания" : "general knowledge" }
+        var files: [NoteFile] = []
+        for file in parser.sources.compactMap({ notes[$0]?.file }) where !files.contains(where: { $0.path == file.path }) { files.append(file) }
+        return files.prefix(2).map { $0.label(isRussian: isRussian, now: now) }.joined(separator: "; ")
+    }
+}
