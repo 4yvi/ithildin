@@ -52,7 +52,7 @@ struct LiveTests {
         for second in 1...30 {
             for case .piece(let samples, _) in track.add(sound(1, 1), start: Double(second), probability: isLoud) { pieces.append(Double(samples.count) / 16_000) }
         }
-        #expect(pieces.count == 2 && pieces.allSatisfy { 11...12 ~= $0 })
+        #expect(pieces.count == 3 && pieces.allSatisfy { 7.5...8 ~= $0 })
     }
 
     @Test func aSlowModelGivesUpOldSoundOnly() {

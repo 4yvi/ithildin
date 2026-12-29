@@ -14,9 +14,15 @@ public struct SpeechSegmenter {
         var minSplitSilence = 1_568
         var padding = SpeechSegmenter.padding
         var step = 512
+        /// After so much speech a shorter silence is enough.
+        var longSpeech = Int.max
+        var shortSilence = Int.max
+        /// What is left after a cut remembers its own pauses.
+        var keepsPauses = false
 
-        /// For a conversation that goes on: a phrase is over after a short pause, and nobody waits long for a long one.
-        static let live = Settings(maxSpeech: 192_000, minSilence: 4_800)
+        /// For a conversation that goes on: a phrase is over after a short pause, after four seconds a breath is enough, and
+        /// nobody waits longer than eight.
+        static let live = Settings(maxSpeech: 128_000, minSilence: 4_800, longSpeech: 64_000, shortSilence: 2_400, keepsPauses: true)
     }
 
     private let settings: Settings
@@ -25,6 +31,7 @@ public struct SpeechSegmenter {
     private var start: Int?
     private var silenceStart: Int?
     private var bestPause: Range<Int>?
+    private var pauses: [Range<Int>] = []
     /// A span whose end waits for the next one, to share the pause between them.
     private var pending: Range<Int>?
     private var lastEnd = 0
@@ -50,6 +57,7 @@ public struct SpeechSegmenter {
             if let silence = silenceStart {
                 let duration = sample - silence
                 if duration > settings.minSplitSilence, duration > bestPause?.count ?? 0 { bestPause = silence..<sample }
+                if settings.keepsPauses, duration > settings.minSplitSilence { pauses.append(silence..<sample) }
                 silenceStart = nil
             }
             if start == nil { start = sample }
@@ -58,9 +66,9 @@ public struct SpeechSegmenter {
         if let begin = start, probability < settings.silenceThreshold {
             let silence = silenceStart ?? sample
             silenceStart = silence
-            if sample - silence >= settings.minSilence {
+            if sample - silence >= (silence - begin >= settings.longSpeech ? settings.shortSilence : settings.minSilence) {
                 if silence - begin > settings.minSpeech { spans += accept(begin..<silence) }
-                (start, silenceStart, bestPause) = (nil, nil, nil)
+                (start, silenceStart, bestPause, pauses) = (nil, nil, nil, [])
             }
         }
         return spans + drain(at: sample)
@@ -84,7 +92,8 @@ public struct SpeechSegmenter {
             (end, next) = (sample, silenceStart != nil || probability < settings.silenceThreshold ? nil : sample)
         }
         let spans = accept(begin..<end)
-        (start, silenceStart, bestPause) = (next, nil, nil)
+        pauses.removeAll { $0.lowerBound < next ?? .max }
+        (start, silenceStart, bestPause) = (next, nil, pauses.max { $0.count < $1.count })
         return spans
     }
 

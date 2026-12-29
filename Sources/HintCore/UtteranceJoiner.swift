@@ -1,7 +1,9 @@
+import Foundation
+
 /// Makes utterances of phrases. All times are seconds of the clock the sound was stamped with, `now` too.
 ///
 /// A phrase that ends with a question mark ends its utterance as soon as the next one begins, so a question in the middle
-/// of a long talk does not wait for the end of the talk.
+/// of a long talk does not wait for the end of the talk. One in the middle of a phrase ends it right there.
 public struct UtteranceJoiner: Sendable {
     private struct Side {
         var open: Utterance?
@@ -40,10 +42,29 @@ public struct UtteranceJoiner: Sendable {
         open.text += (open.text.isEmpty ? "" : " ") + text
         open.end = max(open.end, phrase.end)
         sides[phrase.voice]?.open = open
+        if let mark = text.lastIndex(of: "?"), !open.endsAsQuestion {
+            divide(phrase, text, after: mark)
+            open = sides[phrase.voice]?.open ?? open
+        }
         // The next speech may have begun before the words of this one were known.
         if let next = sides[phrase.voice]?.speaking.first, next > open.end, open.endsAsQuestion || next >= open.end + Self.pause { return close(phrase.voice) }
         if open.end - open.start >= Self.longest || open.text.split(separator: " ").count >= Self.mostWords { close(phrase.voice) }
     }
+
+    /// Everything up to the question mark is over, the rest goes on. Nobody knows when it began, but the length of the text
+    /// tells about when.
+    private mutating func divide(_ phrase: HeardPhrase, _ text: String, after mark: String.Index) {
+        guard var open = sides[phrase.voice]?.open else { return }
+        let rest = text[text.index(after: mark)...]
+        let turn = phrase.end - (phrase.end - phrase.start) * Double(rest.count) / Double(text.count)
+        open.text.removeLast(rest.count)
+        open.end = turn
+        ready.append(open)
+        sides[phrase.voice]?.open = Utterance(voice: phrase.voice, start: turn, end: phrase.end, text: rest.trimmingCharacters(in: .whitespaces))
+    }
+
+    /// When this side began to say what has no words yet.
+    public func speakingSince(_ voice: Voice) -> Double? { sides[voice]?.speaking.first }
 
     /// Those whose time is up, in the order they were said.
     public mutating func closed(now: Double) -> [Utterance] {

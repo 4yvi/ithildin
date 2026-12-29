@@ -622,7 +622,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     hearingYou|Listening to you|Слушает тебя
     hintsOff|off|выключены
     hintsReady|ready, the microphone is off|наготове, микрофон выключен
-    hintsHearOthers|listening to the others|слушаю собеседников
+    hintsHearOthers|listening to the meeting|слушаю встречу
     hintsHearCall|listening to the others, without a recording|слушаю собеседников, без записи
     hintsHearYou|listening to you|слушаю тебя
     interview|Interview|Интервью

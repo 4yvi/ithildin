@@ -1,6 +1,8 @@
 /// One question to the model that tells questions from the rest.
 public struct GateRequest: Equatable, Sendable {
     public var id: Int
+    /// Who has said it.
+    public var voice: Voice
     public var utterance: String
     /// What was said before it, the oldest first.
     public var context: [Utterance]
@@ -12,7 +14,7 @@ public struct GateRequest: Equatable, Sendable {
 
 /// Remembers what is said and hands over what may be a question, one at a time. Times as in `UtteranceJoiner`.
 public struct GateQueue: Sendable {
-    public enum Skip: String, Sendable { case filler, context, overload }
+    public enum Skip: String, Sendable { case filler, context, overload, echo }
 
     private struct Line { var number: Int, said: Utterance }
     private struct Waiting {
@@ -20,12 +22,20 @@ public struct GateQueue: Sendable {
         var lines: [Int]
         var said: Utterance
     }
+    /// Something the owner has said. Without headphones it may be the others, heard by the microphone, and their words often
+    /// come later than this copy.
+    private struct Held { var what: Waiting, since: Double }
 
-    static let mostWaiting = 2, mostContext = 8, contextSeconds = 90.0, contextLength = 1200, mostWords = 40
+    static let mostWaiting = 4, mostContext = 8, contextSeconds = 90.0, contextLength = 1200, mostWords = 40
     static let replySeconds = 3.0, unfinishedSeconds = 6.0, previousSeconds = 180.0, echoSeconds = 3.0
+    /// How long the words of the others are waited for, and how long when they were speaking at the same time.
+    static let echoWait = 1.5, longestEchoWait = 10.0
 
     private var lines: [Line] = []
     private var waiting: [Waiting] = []
+    private var held: [Held] = []
+    /// What the others have said, also what is no whole utterance yet.
+    private var heard: [HeardPhrase] = []
     private var asked: (id: Int, what: Waiting)?
     /// The beginning of a question whose end has not been heard yet.
     private var unfinished: (what: Waiting, until: Double)?
@@ -36,36 +46,63 @@ public struct GateQueue: Sendable {
 
     public var isAsking: Bool { asked != nil }
 
-    /// Nil: it will be asked about, unless something better pushes it out.
+    /// The words of the others as they come. An echo is known by them.
+    public mutating func hear(_ phrase: HeardPhrase) {
+        if phrase.voice == .me { return }
+        heard.append(phrase)
+        heard.removeAll { $0.end < phrase.end - Self.contextSeconds }
+    }
+
+    /// Nil: it will be asked about, unless something better pushes it out or it turns out to be an echo. `now`: right after its
+    /// last word when nothing is said.
     @discardableResult
-    public mutating func add(_ said: Utterance) -> Skip? {
+    public mutating func add(_ said: Utterance, now: Double? = nil) -> Skip? {
+        let now = now ?? said.end
         let isReply = said.voice == .them && lines.contains { line in
             line.said.voice == .me && !isEcho(line.said) && (0...Self.replySeconds).contains(said.start - line.said.end)
         }
         let verdict = QuestionCue.verdict(said.text, isReply: isReply)
         if let unfinished, said.start > unfinished.until { self.unfinished = nil }
-        let goesOn = said.voice == .them && unfinished != nil
+        let goesOn = unfinished?.what.said.voice == said.voice
         if verdict == .filler && !goesOn { return .filler }
         count += 1
         lines.append(Line(number: count, said: said))
         lines.removeAll { $0.said.end < said.end - Self.contextSeconds * 2 }
-        if said.voice == .me { return .context }
         if goesOn, let begun = unfinished?.what {
             unfinished = nil
-            return wait(Self.join(begun, Waiting(lines: [count], said: said)))
+            return wait(Self.join(begun, Waiting(lines: [count], said: said)), now: now)
         }
-        return verdict == .candidate ? wait(Waiting(lines: [count], said: said)) : .context
+        return verdict == .candidate ? wait(Waiting(lines: [count], said: said), now: now) : .context
     }
 
-    /// What to ask now. Nil while an answer is on its way.
+    /// Lets those of the owner go on whose time has come, and names those that were an echo. `othersSince`: when the others
+    /// began to say what has no words yet.
+    public mutating func release(now: Double, othersSince: Double? = nil) -> [(said: Utterance, skip: Skip)] {
+        var gone: [(Utterance, Skip)] = []
+        let due = held.filter { Self.end(of: $0, othersSince) <= now }
+        held.removeAll { Self.end(of: $0, othersSince) <= now }
+        for what in due.map(\.what) {
+            if isEcho(what.said) { gone.append((what.said, .echo)) } else if let skip = line(up: what) { gone.append((what.said, skip)) }
+        }
+        return gone
+    }
+
+    /// When to call `release` again.
+    public func nextDeadline(othersSince: Double? = nil) -> Double? { held.map { Self.end(of: $0, othersSince) }.min() }
+
+    private static func end(of held: Held, _ othersSince: Double?) -> Double {
+        held.since + (othersSince.map { $0 < held.what.said.end } == true ? longestEchoWait : echoWait)
+    }
+
+    /// What to ask now. Nil while an answer is on its way. The others come first.
     public mutating func next(now: Double) -> GateRequest? {
         if asked != nil || waiting.isEmpty { return nil }
-        let next = waiting.removeFirst()
+        let next = waiting.remove(at: waiting.firstIndex { $0.said.voice == .them } ?? 0)
         count += 1
         asked = (count, next)
         let words = next.said.text.split(separator: " ")
         let before = previous.flatMap { now - $0.at <= Self.previousSeconds ? $0.text : nil } ?? ""
-        return GateRequest(id: count, utterance: words.suffix(Self.mostWords).joined(separator: " "), context: context(of: next, words), previous: before, end: next.said.end)
+        return GateRequest(id: count, voice: next.said.voice, utterance: words.suffix(Self.mostWords).joined(separator: " "), context: context(of: next, words), previous: before, end: next.said.end)
     }
 
     /// The question for a card, if it was one. `verdict` is nil when the model has not answered: then an obvious question
@@ -98,13 +135,16 @@ public struct GateQueue: Sendable {
     /// What came next may be here already.
     private mutating func hold(_ what: Waiting, now: Double) {
         let last = what.lines.last ?? 0
-        guard let next = lines.first(where: { $0.number > last && $0.said.voice == .them }) else {
+        guard let next = lines.first(where: { $0.number > last && $0.said.voice == what.said.voice }) else {
             unfinished = (what, now + Self.unfinishedSeconds)
             return
         }
         guard next.said.start <= what.said.end + Self.unfinishedSeconds else { return }
         waiting.removeAll { $0.lines.contains(next.number) }
-        waiting.insert(Self.join(what, Waiting(lines: [next.number], said: next.said)), at: 0)
+        held.removeAll { $0.what.lines.contains(next.number) }
+        let both = Self.join(what, Waiting(lines: [next.number], said: next.said))
+        if both.said.voice == .me { return held.append(Held(what: both, since: now)) }
+        waiting.insert(both, at: 0)
         _ = trim()
     }
 
@@ -116,15 +156,21 @@ public struct GateQueue: Sendable {
         return both
     }
 
-    private mutating func wait(_ what: Waiting) -> Skip? {
+    private mutating func wait(_ what: Waiting, now: Double) -> Skip? {
+        if what.said.voice == .them { return line(up: what) }
+        held.append(Held(what: what, since: now))
+        return nil
+    }
+
+    private mutating func line(up what: Waiting) -> Skip? {
         waiting.append(what)
         return trim() == what.lines ? .overload : nil
     }
 
-    /// The one that had to go: first those that do not even sound like a question, then the oldest.
+    /// The one that had to go: first those that do not even sound like a question, then the owner's, then the oldest.
     private mutating func trim() -> [Int]? {
         if waiting.count <= Self.mostWaiting { return nil }
-        return waiting.remove(at: waiting.firstIndex { !QuestionCue.asks($0.said.text) } ?? 0).lines
+        return waiting.remove(at: waiting.firstIndex { !QuestionCue.asks($0.said.text) } ?? waiting.firstIndex { $0.said.voice == .me } ?? 0).lines
     }
 
     private func context(of what: Waiting, _ words: [Substring]) -> [Utterance] {
@@ -151,15 +197,24 @@ public struct GateQueue: Sendable {
         return context.reversed()
     }
 
-    /// Without headphones the microphone hears the others too.
+    /// Without headphones the microphone hears the others too, often in slightly other words.
     private func isEcho(_ mine: Utterance) -> Bool {
         func words(_ text: String) -> Set<String> { Set(QuestionCue.words(text).filter { $0.count >= 3 }) }
+        var near = heard.map { Utterance(voice: .them, start: $0.start, end: $0.end, text: $0.text) }
+        near += lines.map(\.said).filter { $0.voice == .them }
+        near = near.filter { $0.start < mine.end + Self.echoSeconds && $0.end > mine.start - Self.echoSeconds }
+        // An echo sounds while they speak. What he says after them is his own, also in their words.
+        var together = 0.0, end = mine.start
+        for said in near.sorted(by: { $0.start < $1.start }) {
+            together += max(min(said.end, mine.end) - max(said.start, end), 0)
+            end = max(end, said.end)
+        }
+        let part = together / max(mine.end - mine.start, 0.1)
+        if part < 0.5 { return false }
         let own = words(mine.text)
         if own.isEmpty { return false }
-        let theirs = lines.filter {
-            $0.said.voice == .them && $0.said.start < mine.end + Self.echoSeconds && $0.said.end > mine.start - Self.echoSeconds
-        }.reduce(into: Set<String>()) { $0.formUnion(words($1.said.text)) }
-        return own.intersection(theirs).count * 2 > own.count
+        let shared = own.intersection(near.reduce(into: Set<String>()) { $0.formUnion(words($1.text)) }).count
+        return shared * 2 > own.count || (part >= 0.7 && shared * 3 >= own.count)
     }
 }
 

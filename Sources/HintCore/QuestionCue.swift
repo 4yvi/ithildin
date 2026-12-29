@@ -46,9 +46,9 @@ public enum QuestionCue {
     /// What may stand before the question itself.
     private static let leads = set("а и ну так вот хорошо тогда and so well ok okay")
     private static let asking = set("""
-    кто кого кому кем что чего чему где куда откуда когда почему зачем отчего как какой какая какое какие каких какую каким каком \
+    сравни кто кого кому кем что чего чему где куда откуда когда почему зачем отчего как какой какая какое какие каких какую каким каком \
     сколько ли чем чей можете можешь могли what how why when where which who whom whose
     """)
-    private static let beginnings = ["расскаж", "объясн", "опиш", "подел", "explain", "describe"]
+    private static let beginnings = ["расскаж", "объясн", "опиш", "подел", "поясни", "назови", "перечисл", "сравните", "скажи", "explain", "describe", "compare"]
     private static let pairs: Set<String> = ["tell me", "tell us", "walk me", "walk us", "could you", "can you", "would you", "do you", "did you", "have you", "are you"]
 }

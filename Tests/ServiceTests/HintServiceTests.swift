@@ -104,6 +104,19 @@ struct HintServiceTests {
         try await stage.end()
     }
 
+    /// Nobody says anything after it, so nothing but its own time brings it on.
+    @Test(.timeLimit(.minutes(1))) func aQuestionOfTheOwnerInARecordingIsAnsweredToo() async throws {
+        let stage = try Stage(), service = stage.service
+        service.setOn(true)
+        // Without a recording his side is not listened to.
+        stage.speech.say("When does the glass arrive?", .me)
+        try stage.record()
+        stage.speech.say("So when does the glass arrive?", .me)
+        try await until { service.cards.first?.status == .done }
+        #expect(service.cards.count == 1 && service.cards[0].isOwn && stage.claude.lines("heard").count == 2)
+        try await stage.end()
+    }
+
     @Test(.timeLimit(.minutes(1))) func theEarsCloseWithTheMeetingAndBeforeARecording() async throws {
         let stage = try Stage(), service = stage.service
         // Switched on in the first seconds of the call: nobody is sure of it yet, but it belongs to it.

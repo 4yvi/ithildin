@@ -122,7 +122,7 @@ The first transcript needs about 3 GB of models, which are downloaded once: Whis
 
 Switch **Hints** on in the panel. It needs [Claude Code](https://code.claude.com) 2.1.248 or later, installed and logged in; there is no API key, and the hints use the limits of your Claude plan.
 
-- **In a call** Ithildin listens to the others, notices what they ask and shows the answer at the right edge of the screen: the point first, up to four details, the source with its date. A recording is not needed. Without one your own microphone stays off.
+- **In a call** Ithildin answers every question of substance it hears, whoever is asked, at the right edge of the screen: the point first, up to four details, the source with its date. A recording is not needed. While you record, your own questions are answered too; without a recording your microphone stays off.
 - **At any time** press the yellow microphone in the panel and ask, or type the question.
 - **Interview** answers from general knowledge first, **Work meeting** from your notes. If the notes have no answer, the card says so.
 - A card leaves after a minute. It waits while the pointer is on it, and it can be pinned.
@@ -178,7 +178,7 @@ No accounts, no analytics, no server of ours. Ithildin itself goes online for tw
 - **Country**: [api.ipify.org](https://www.ipify.org) is asked for your IP address over HTTPS every second and when the network changes; not while the screen is asleep. It sees the address, as any site does. [ip-api.com](https://ip-api.com) is told the address only when it is a new one, to name its country, or is asked instead when ipify does not answer. Its free plan has no HTTPS, so the network you are on can see that request and forge the answer, and it is for non-commercial use. Switch off *Show country* and no requests are made.
 - **Models**: downloaded from huggingface.co before the first transcript, GigaAM when you choose it. A language for Apple's model comes from Apple.
 
-**While hints are on**, text leaves your Mac through your own Claude Code and goes to Anthropic: what the others have said, as recognized text, a few of your own lines for the context if a recording runs, your question, the matching pieces of your notes, the names of the files in the chosen folders and the beginning of the `CLAUDE.md` of the main folder. The sound stays on the Mac. This Claude Code runs without tools, hooks and connections, so it cannot open or change anything; its sessions are not kept. With hints off nothing of this happens.
+**While hints are on**, text leaves your Mac through your own Claude Code and goes to Anthropic: what the others have said, as recognized text, your own lines too if a recording runs, the question you ask yourself, the matching pieces of your notes, the names of the files in the chosen folders and the beginning of the `CLAUDE.md` of the main folder. The sound stays on the Mac. This Claude Code runs without tools, hooks and connections, so it cannot open or change anything; its sessions are not kept. With hints off nothing of this happens.
 
 GigaAM runs on ONNX Runtime, a library by Microsoft whose official build reports how it is used. Ithildin switches that off and runs GigaAM in a program of its own that has no access to the network; without that protection it does not start.
 

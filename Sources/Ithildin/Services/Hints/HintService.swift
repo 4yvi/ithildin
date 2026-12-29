@@ -11,7 +11,10 @@ final class HintService: HintProviding {
     /// A question on its way to its card.
     private final class Job {
         let question: GateQuestion
+        /// The owner has said it.
         let isOwn: Bool
+        /// He has asked it here, by voice or by typing, and waits for it. Not one of the meeting.
+        let isAsked: Bool
         let asked: Date
         /// When its last word was said, by the clock of the sound.
         let end: Double
@@ -21,8 +24,8 @@ final class HintService: HintProviding {
         var isShown = false, hasWords = false, isFinished = false
         var work: [Task<Void, Never>] = []
 
-        init(_ question: GateQuestion, isOwn: Bool, asked: Date, end: Double, recording: (folder: URL, since: Date)?, status: CardStatus) {
-            (self.question, self.isOwn, self.asked) = (question, isOwn, asked)
+        init(_ question: GateQuestion, isOwn: Bool, isAsked: Bool, asked: Date, end: Double, recording: (folder: URL, since: Date)?, status: CardStatus) {
+            (self.question, self.isOwn, self.isAsked, self.asked) = (question, isOwn, isAsked, asked)
             (self.end, self.recording, self.status) = (end, recording, status)
         }
     }
@@ -229,7 +232,7 @@ final class HintService: HintProviding {
         case .ask(let text):
             let previous = lastQuestion.flatMap { world.now().timeIntervalSince($0.at) <= 180 ? $0.text : nil } ?? ""
             gate.remember(text, now: speech.feed.now)
-            open(GateQuestion(asked: text, mode: settings.hints.mode, previous: previous), isOwn: true, end: speech.feed.now)
+            open(GateQuestion(asked: text, mode: settings.hints.mode, previous: previous), isOwn: true, isAsked: true, end: speech.feed.now)
         }
     }
 
@@ -391,10 +394,14 @@ final class HintService: HintProviding {
         case .phrase(let phrase) where phrase.voice == .me && isAsking:
             log(phrase)
             return take(.phrase(phrase.text))
+        // The end of his question by voice, without a recording: it has been asked already.
+        case .speech(.me, _) where listening.me != .recording: return
+        case .phrase(let phrase) where phrase.voice == .me && listening.me != .recording: return
         case .speech(let voice, let start): joiner.speechBegan(voice, at: start)
         case .quiet(let voice): joiner.quiet(voice)
         case .phrase(let phrase):
             log(phrase)
+            gate.hear(phrase)
             joiner.add(phrase)
         }
         goOn()
@@ -414,12 +421,15 @@ final class HintService: HintProviding {
 
     private func add(_ said: Utterance) {
         journal?("utterance", ["who": name(said.voice), "start": said.start, "end": said.end, "text": said.text, "ms": milliseconds(since: said.end)])
-        if let skip = gate.add(said) { journal?("skip", ["why": skip.rawValue, "end": said.end]) } else { journal?("candidate", ["end": said.end]) }
+        if let skip = gate.add(said, now: speech.feed.now) { journal?("skip", ["why": skip.rawValue, "end": said.end]) } else { journal?("candidate", ["end": said.end]) }
     }
 
     private func goOn() {
         guard machine.isOn else { return update() }
         joiner.closed(now: speech.feed.now).forEach(add)
+        for (said, skip) in gate.release(now: speech.feed.now, othersSince: joiner.speakingSince(.them)) {
+            journal?("skip", ["why": skip.rawValue, "who": name(said.voice), "end": said.end])
+        }
         askGate()
         update()
     }
@@ -432,16 +442,16 @@ final class HintService: HintProviding {
             guard run == self.run else { return }
             journal?("gate", ["utterance": request.utterance, "answer": verdict.map { "\($0)" } ?? "none", "ms": milliseconds(since: sent)])
             let question = gate.answered(request.id, verdict, mode: mode, now: speech.feed.now)
-            if let question { open(question, isOwn: false, end: request.end) }
+            if let question { open(question, isOwn: request.voice == .me, isAsked: false, end: request.end) }
             goOn()
         }
     }
 
     // MARK: - Answers
 
-    private func open(_ question: GateQuestion, isOwn: Bool, end: Double) {
+    private func open(_ question: GateQuestion, isOwn: Bool, isAsked: Bool, end: Double) {
         let now = world.now()
-        if isOwn {
+        if isAsked {
             // He may have mended it since.
             if [.noClaude, .oldClaude, .needsLogin].contains(pool.trouble) { pool.start(world.claude()) }
         } else if [.noClaude, .oldClaude, .needsLogin].contains(pool.trouble) {
@@ -456,11 +466,11 @@ final class HintService: HintProviding {
         }
         let recording = recorder.recordingFolder.flatMap { folder in recorder.recordingSince.map { (folder: folder, since: $0) } }
         let asked = now.addingTimeInterval(-max(speech.feed.now - end, 0))
-        let job = Job(question, isOwn: isOwn, asked: asked, end: end, recording: recording, status: .waiting(pool.isWarm ? .searching(folderName) : .starting))
+        let job = Job(question, isOwn: isOwn, isAsked: isAsked, asked: asked, end: end, recording: recording, status: .waiting(pool.isWarm ? .searching(folderName) : .starting))
         let id = deck.expect(question.text, now: now)
         jobs[id] = job
         journal?("question", ["card": id, "question": question.text, "terms": question.terms, "kind": question.kind.rawValue, "own": isOwn])
-        let turn = isOwn ? now : deck.turn(now: now)
+        let turn = isAsked ? now : deck.turn(now: now)
         if turn <= now { show(id, job) } else {
             job.work.append(Task {
                 try? await Task.sleep(for: .seconds(turn.timeIntervalSince(now)))
@@ -510,9 +520,9 @@ final class HintService: HintProviding {
             if withNotes { request.notes = found.hits }
             set(id, job, .waiting(pool.isWarm ? .thinking : .starting))
             update()
-            result = await pool.answer(request, isOwn: job.isOwn) { [weak self] in self?.wrote(id, job, $0) }
+            result = await pool.answer(request, isOwn: job.isAsked) { [weak self] in self?.wrote(id, job, $0) }
             if case .answer(let parser, _) = result, parser.isNone {
-                route = HintRoute.afterNone(question, mode: hints.mode, isOwn: job.isOwn, searchesDeeper: hints.searchesDeeper)
+                route = HintRoute.afterNone(question, mode: hints.mode, isOwn: job.isAsked, searchesDeeper: hints.searchesDeeper)
             }
         }
         if route == .deeper, isWanted(id, job) {
@@ -635,8 +645,8 @@ final class HintService: HintProviding {
     /// One look at the right moment. No timer at rest.
     private func schedule() {
         let now = world.now()
-        let said = machine.isOn ? joiner.nextDeadline.map { now.addingTimeInterval($0 - speech.feed.now) } : nil
-        let next = [machine.nextDeadline, said, deck.nextEnd, speechEnds].compactMap(\.self).min().map { max($0, now.addingTimeInterval(0.01)) }
+        let said = machine.isOn ? [joiner.nextDeadline, gate.nextDeadline(othersSince: joiner.speakingSince(.them))].compactMap(\.self).min() : nil
+        let next = [machine.nextDeadline, said.map { now.addingTimeInterval($0 - speech.feed.now) }, deck.nextEnd, speechEnds].compactMap(\.self).min().map { max($0, now.addingTimeInterval(0.01)) }
         timer?.invalidate()
         timer = .once(at: next) { [weak self] in self?.tick() }
     }

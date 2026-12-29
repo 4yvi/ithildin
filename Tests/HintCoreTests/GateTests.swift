@@ -43,6 +43,17 @@ struct UtteranceJoinerTests {
         joiner.add(phrase(9.3, 11.5, "And who pays?"))
         #expect(joiner.closed(now: 12.1).map(\.text) == ["And who pays?"])
     }
+
+    @Test func aQuestionInTheMiddleOfAPhraseIsOverAtItsMark() {
+        var joiner = UtteranceJoiner()
+        joiner.add(phrase(0, 2, "Now to the dome."))
+        joiner.add(phrase(2.2, 12.2, "What is it made of? Well, that is an easy one, it is"))
+        let first = joiner.closed(now: 12.3)
+        #expect(first.map(\.text) == ["Now to the dome. What is it made of?"] && (5...7).contains(first[0].end))
+        joiner.add(phrase(12.4, 13, "glass."))
+        let rest = joiner.closed(now: 14)
+        #expect(rest.map(\.text) == ["Well, that is an easy one, it is glass."] && rest[0].start == first[0].end)
+    }
 }
 
 private func next(_ queue: inout GateQueue, _ now: Double) throws -> GateRequest {
@@ -84,7 +95,8 @@ struct GateTests {
         queue.add(said(2, 3, "My own words here", .me))
         #expect(queue.add(said(4, 5, "the second one")) == nil)
         #expect(queue.add(said(6, 7, "Who pays for the dome?")) == nil && queue.add(said(8, 9, "When is the launch?")) == nil)
-        #expect(queue.next(now: 9) == nil)
+        for time in [10.0, 12] { #expect(queue.add(said(time, time + 1, "How thick is it?")) == nil) }
+        #expect(queue.next(now: 13) == nil)
         // Too late an answer to an obvious question: it goes on by itself.
         #expect(queue.answered(first.id, nil, mode: .work, now: 10)?.terms == ["dome", "made"])
         let second = try next(&queue, 10)
@@ -99,5 +111,29 @@ struct GateTests {
         queue.add(said(5, 6, "Why is it late?"))
         let request = try next(&queue, 7)
         #expect(request.context.map(\.voice) == [.them])
+    }
+
+    @Test func anEchoIsNoQuestionOfTheOwnerAlsoWhenItComesFirst() throws {
+        var queue = GateQueue()
+        #expect(queue.add(said(0, 4, "What keeps the dome so called?", .me), now: 4.5) == nil)
+        // The others were speaking then, and their words are still being looked for.
+        #expect(queue.release(now: 6.5, othersSince: 0.2).isEmpty && queue.next(now: 6.5) == nil)
+        #expect(queue.nextDeadline(othersSince: 0.2) == 14.5)
+        queue.hear(phrase(0.2, 7, "What keeps the dome so cold? I will tell you."))
+        #expect(queue.release(now: 7.5).map(\.skip) == [.echo] && queue.nextDeadline() == nil && queue.next(now: 7.5) == nil)
+    }
+
+    @Test func aQuestionOfTheOwnerWaitsButStopsNobody() throws {
+        var queue = GateQueue()
+        queue.hear(phrase(0, 2, "We keep it all in the crater."))
+        // In their words, but after them.
+        queue.add(said(2.5, 4, "Why in the crater?", .me), now: 4.5)
+        queue.add(said(4.2, 5, "Who asks?"), now: 5.5)
+        let others = try next(&queue, 5.5)
+        #expect(others.voice == .them && queue.nextDeadline() == 6)
+        _ = queue.answered(others.id, .nothing, mode: .work, now: 6)
+        #expect(queue.release(now: 6).isEmpty)
+        let own = try next(&queue, 6)
+        #expect(own.voice == .me && own.utterance == "Why in the crater?" && GatePrompt.message(own, mode: .work).contains(#""who":"me""#))
     }
 }

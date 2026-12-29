@@ -37,6 +37,26 @@ struct SpeechSegmenterTests {
         ])
     }
 
+    /// Windows of 32 ms: speech, then a pause of so many, and so on.
+    @Test func aLongTalkIsCutAtABreath() {
+        func spans(_ parts: [Int]) -> [Double] {
+            var segmenter = SpeechSegmenter(isLive: true), at = 0, ends: [Double] = []
+            for (index, count) in parts.enumerated() {
+                for _ in 0..<count {
+                    ends += segmenter.process(index % 2 == 0 ? 0.9 : 0.1, at: at * 512).map { Double($0.upperBound) / 16_000 }
+                    at += 1
+                }
+            }
+            return ends
+        }
+        // A breath after two seconds is nothing, the same one after five ends the phrase.
+        let breath = spans([62, 6, 90, 6, 30])
+        #expect(breath.count == 1 && (5...5.2).contains(breath[0]))
+        // Without one the cuts are where the pauses were, the later one is not forgotten.
+        let hurry = spans([50, 6, 100, 4, 150, 10])
+        #expect(hurry.count >= 2 && abs(hurry[0] - 1.6) < 0.1 && abs(hurry[1] - 5.1) < 0.1, "\(hurry)")
+    }
+
     @Test func silenceGivesNothing() {
         var segmenter = SpeechSegmenter()
         for index in 0..<100 { #expect(segmenter.process(0.1, at: index * 512).isEmpty) }
