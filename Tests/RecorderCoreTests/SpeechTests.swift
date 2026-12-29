@@ -29,6 +29,39 @@ import Testing
     #expect(texts("ja") == ["月の基地", "です"] && texts("ru") == ["月の 基地", "です"])
 }
 
+/// A pause that was counted to the word after it is taken out of that word. A long word and a short pause stay.
+@Test func aWordDoesNotLastForAPause() {
+    let pieces = SpokenPieces.withoutPauses([
+        SpokenPiece(text: "base", start: 1, end: 1.5), SpokenPiece(text: " ", start: 1.5, end: 1.5), SpokenPiece(text: "is", start: 1.5, end: 30),
+        SpokenPiece(text: " ", start: 30, end: 30), SpokenPiece(text: "extraordinarily", start: 41, end: 43), SpokenPiece(text: ".", start: 43, end: .nan)
+    ])
+    #expect(pieces.map(\.start).prefix(2) == [1, 1.5] && pieces[2].end == 41 && abs(pieces[2].start - 40.86) < 0.001)
+    #expect(pieces[4] == SpokenPiece(text: "extraordinarily", start: 41, end: 43) && pieces.count == 6)
+    #expect(SpokenPieces.phrases(pieces, speaker: .me).map(\.text) == ["base", "is extraordinarily."])
+}
+
+/// A cut is made in the pause between words, every sample is played once, and a time in what was played leads back to the track.
+@Test func aTrackIsCutInItsPauses() {
+    // 20 seconds of sound with pauses at 6 and 13.
+    let rate = 1000.0, samples = (0..<20_000).map { (6_000..<6_400).contains($0) || (13_000..<13_400).contains($0) ? Float(0) : 0.5 }
+    let parts = SoundParts(samples, rate: rate), blocks = parts.blocks(of: 4096)
+    #expect(parts.starts.count == 3 && (6_000..<6_400).contains(parts.starts[1]) && (13_000..<13_400).contains(parts.starts[2]))
+    #expect(blocks.flatMap { block -> [Int] in if case .sound(let range) = block { Array(range) } else { [] } } == Array(samples.indices))
+    #expect(blocks.filter { $0 == .silence(2000) }.count == 2)
+    let first = Double(parts.starts[1]) / rate
+    #expect(parts.time(5) == 5 && abs(parts.time(12) - 10) < 0.001 && abs(parts.time(23) - 19) < 0.001)
+    // Inside a pause that was put in, just before its end, after everything, and unknown.
+    #expect(parts.time(first + 1) == first && parts.time(first + 1.97) == first && parts.time(99) == 20 && parts.time(.nan).isNaN)
+}
+
+/// Neither an empty track nor a silent one is a problem, and without any pause the parts are still short.
+@Test func aTrackWithoutPauses() {
+    #expect(SoundParts([], rate: 16_000).blocks(of: 4096).isEmpty && SoundParts([], rate: 16_000).time(1) == 0)
+    #expect(SoundParts([Float](repeating: 0, count: 20_000), rate: 1000).starts == [0, 8_000, 16_000])
+    let loud = SoundParts([Float](repeating: 0.5, count: 60_000), rate: 1000).starts + [60_000]
+    #expect(zip(loud, loud.dropFirst()).allSatisfy { $1 - $0 <= 8_000 })
+}
+
 /// Read back from what `markdown` has written, and from nothing else.
 @Test func aTranscriptNamesItsModel() {
     func text(_ model: String, _ language: String?) -> String {

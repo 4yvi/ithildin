@@ -72,21 +72,25 @@ struct AppleSpeech: SpeechEngine {
     }
 
     private func read(_ url: URL, _ locale: Locale, progress: @escaping @Sendable (Int) -> Void) async throws -> [SpokenPiece] {
-        let file = try AVAudioFile(forReading: url), seconds = Double(file.length) / file.processingFormat.sampleRate
+        let samples = try await Background.run { _ in try AudioLoader.samples(url) }
+        try Task.checkCancellation()
+        // The results of an analysis that gets nothing never end.
+        if samples.isEmpty { return [] }
+        let parts = SoundParts(samples, rate: PlayedSound.rate), seconds = Double(samples.count) / PlayedSound.rate
         let module = module(locale), hasSpaces = SpokenPieces.hasSpaces(locale.language.languageCode?.identifier)
         let analyzer = SpeechAnalyzer(modules: [module])
         let reader = Task {
             var pieces: [SpokenPiece] = []
             for try await result in module.results where result.isFinal {
-                pieces += SpokenPieces.apart(Self.pieces(result), hasSpaces: hasSpaces)
-                let end = result.range.end.seconds
+                pieces += SpokenPieces.apart(SpokenPieces.withoutPauses(Self.pieces(result, parts)), hasSpaces: hasSpaces)
+                let end = parts.time(result.range.end.seconds)
                 if end.isFinite, seconds > 0 { progress(min(100, Int(end / seconds * 100))) }
             }
             return pieces
         }
         return try await withTaskCancellationHandler {
             do {
-                if let last = try await analyzer.analyzeSequence(from: file) {
+                if let last = try await analyzer.analyzeSequence(PlayedSound(samples: samples, blocks: parts.blocks(of: PlayedSound.size))) {
                     try await analyzer.finalizeAndFinish(through: last)
                 } else {
                     await analyzer.cancelAndFinishNow()
@@ -104,10 +108,49 @@ struct AppleSpeech: SpeechEngine {
         }
     }
 
-    private static func pieces(_ result: DictationTranscriber.Result) -> [SpokenPiece] {
+    /// With the times of the track.
+    private static func pieces(_ result: DictationTranscriber.Result, _ parts: SoundParts) -> [SpokenPiece] {
         result.text.runs.map { run in
             let range = run.audioTimeRange ?? result.range
-            return SpokenPiece(text: String(result.text[run.range].characters), start: range.start.seconds, end: range.end.seconds)
+            return SpokenPiece(
+                text: String(result.text[run.range].characters), start: parts.time(range.start.seconds), end: parts.time(range.end.seconds)
+            )
+        }
+    }
+}
+
+/// The blocks of `SoundParts` as sound, each made only when it is asked for.
+private struct PlayedSound: AsyncSequence, Sendable {
+    /// What `AudioLoader` gives, and the dictation takes.
+    static let rate = 16_000.0
+    /// The dictation loses most of the words when it gets the whole track in one buffer.
+    static let size = 4096
+
+    var samples: [Float]
+    var blocks: [SoundParts.Block]
+
+    func makeAsyncIterator() -> Iterator { Iterator(samples: samples, blocks: blocks[...]) }
+
+    struct Iterator: AsyncIteratorProtocol {
+        let samples: [Float]
+        var blocks: ArraySlice<SoundParts.Block>
+
+        mutating func next() async throws -> AnalyzerInput? {
+            guard let block = blocks.popFirst() else { return nil }
+            let count = switch block {
+            case .sound(let range): range.count
+            case .silence(let count): count
+            }
+            guard let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: PlayedSound.rate, channels: 1, interleaved: false),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)), let data = buffer.int16ChannelData?[0]
+            else { throw AudioLoader.Problem.unsupported }
+            buffer.frameLength = AVAudioFrameCount(count)
+            switch block {
+            case .sound(let range):
+                for (index, sample) in samples[range].enumerated() { data[index] = Int16(Swift.max(-1, Swift.min(1, sample)) * 32_767) }
+            case .silence: data.update(repeating: 0, count: count)
+            }
+            return AnalyzerInput(buffer: buffer)
         }
     }
 }
