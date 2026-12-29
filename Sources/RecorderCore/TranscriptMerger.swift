@@ -70,8 +70,11 @@ public enum TranscriptMerger {
     }
 
     /// Sorts both tracks by time and joins neighbouring phrases of the same speaker (gap below `joinGap`).
+    /// Phrases with the same start keep their order, `sorted` alone does not promise that.
     public static func merge(_ segments: [TranscriptSegment], joinGap: TimeInterval = 3) -> [TranscriptSegment] {
-        let sorted = clean(segments).sorted { $0.start < $1.start }
+        let sorted = clean(segments).enumerated()
+            .sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }
+            .map(\.element)
         var result: [TranscriptSegment] = []
         for seg in sorted {
             if var last = result.last, last.speaker == seg.speaker, seg.start - last.end <= joinGap {

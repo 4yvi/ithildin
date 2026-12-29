@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Fixed
+
+- The first phrase after a long pause in a transcript has the time when it was said, not one from the middle of the pause.
+
 ## [0.2.4]
 
 ### Added

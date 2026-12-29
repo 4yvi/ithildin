@@ -72,6 +72,37 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(TranscriptMerger.merge(segs).count, 4)
     }
 
+    func testMergeKeepsTheOrderOfEqualStarts() {
+        let segs = (0..<40).map { TranscriptSegment(start: 5, end: 6, text: "\($0)", speaker: $0.isMultiple(of: 2) ? .me : .others) }
+        XCTAssertEqual(TranscriptMerger.merge(segs).map(\.text), (0..<40).map(String.init))
+    }
+
+    // MARK: speech intervals
+
+    private func start(_ start: TimeInterval, _ end: TimeInterval, in intervals: [(start: TimeInterval, end: TimeInterval)]) -> TimeInterval {
+        SpeechIntervals(intervals).start(of: TranscriptSegment(start: start, end: end, text: "a", speaker: .me))
+    }
+
+    func testStartInAPauseMovesToTheNextSpeech() {
+        XCTAssertEqual(start(201.61, 479.76, in: [(15.49, 16.67), (479.04, 479.87)]), 479.04)
+        XCTAssertEqual(start(247.5, 482.72, in: [(15.2, 16.35), (478.66, 479.65)]), 478.66)
+        XCTAssertEqual(start(7.63, 11.03, in: [(6.15, 6.56), (9.25, 11.17)]), 9.25)
+    }
+
+    func testStartInSpeechOrNextToItStays() {
+        let intervals: [(start: TimeInterval, end: TimeInterval)] = [(10, 12), (20, 25)]
+        for time in [9.9, 10, 11, 12, 12.1, 19.9] { XCTAssertEqual(start(time, 24, in: intervals), time) }
+    }
+
+    func testStartStaysWithoutIntervals() {
+        XCTAssertEqual(start(7, 9, in: []), 7)
+    }
+
+    func testStartStaysWithoutSpeechBeforeTheEnd() {
+        XCTAssertEqual(start(14, 16, in: [(10, 12), (20, 25)]), 14)
+        XCTAssertEqual(start(30, 31, in: [(10, 12), (20, 25)]), 30)
+    }
+
     func testTimestampsAndLines() {
         XCTAssertEqual(TranscriptMerger.timestamp(75), "01:15")
         XCTAssertEqual(TranscriptMerger.timestamp(3725), "1:02:05")

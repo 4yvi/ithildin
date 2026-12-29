@@ -108,13 +108,19 @@ enum WhisperEngine {
         if watch.stop.value { throw CancellationError() }
         guard code == 0 else { throw Problem.failed(code) }
 
+        // In the time of the track, like the segments. Without the voice model there are none.
+        let intervals = SpeechIntervals((0..<whisper_full_n_vad_segments(context)).map { index in
+            (Double(whisper_full_get_vad_segment_t0(context, index)) / 100, Double(whisper_full_get_vad_segment_t1(context, index)) / 100)
+        })
         var speech = Speech()
         for index in 0..<whisper_full_n_segments(context) {
             guard let text = whisper_full_get_segment_text(context, index) else { continue }
-            speech.segments.append(TranscriptSegment(
+            var segment = TranscriptSegment(
                 start: Double(whisper_full_get_segment_t0(context, index)) / 100,
                 end: Double(whisper_full_get_segment_t1(context, index)) / 100, text: String(cString: text), speaker: .me
-            ))
+            )
+            segment.start = intervals.start(of: segment)
+            speech.segments.append(segment)
         }
         // Without speech there is no language either, Whisper would say English.
         if !speech.segments.isEmpty, let name = whisper_lang_str(whisper_full_lang_id(context)) { speech.language = String(cString: name) }
