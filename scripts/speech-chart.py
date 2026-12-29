@@ -11,7 +11,7 @@ MIC = ["...###...", "..#####..", "..#####..", "..#####..", "#.#####.#", "#.#####
        "....#....", "..#####.."]
 SHEET = ["#######..", "#.....##.", "#.....###", "#.......#", "#.#####.#", "#.......#", "#.#####.#", "#.......#", "#.#####.#",
          "#.......#", "#########"]
-# Name, percent that differs from the majority, seconds for 50 minutes of sound, colour.
+# Name, percent that differs from the majority, seconds for 50 minutes of sound, colour of the model as a whole.
 MODELS = [("GigaAM v4", 6.1, 40, GREEN), ("TinyASR", 11.0, 34, YELLOW), ("Whisper", 13.2, 135, YELLOW), ("Apple", 24.4, 88, RED)]
 CELLS, PERCENT_PER_CELL, SECONDS_PER_CELL = 20, 1.25, 7
 TEXTS = {
@@ -38,6 +38,11 @@ def bar(x, y, lit, colour):
     return "".join(f'<rect x="{x + i * 8}" y="{y}" width="6" height="14" fill="{colour if i < lit else OFF}"/>' for i in range(CELLS))
 
 
+def grade(value, values):
+    """In each column by itself: the best is green, the worst is red."""
+    return GREEN if value == min(values) else RED if value == max(values) else YELLOW
+
+
 def text(x, y, words, size=15, colour=TEXT, weight=400):
     return f'<text x="{x}" y="{y}" fill="{colour}" font-size="{size}" font-weight="{weight}">{words}</text>'
 
@@ -58,8 +63,8 @@ def chart(t):
         y = 146 + i * 62
         out += [
             art(MIC, 92, y, 3, colour), text(134, y + 14, name, 16, weight=600), text(134, y + 33, t["verdict"][i], 13, colour),
-            bar(268, y + 8, round(percent / PERCENT_PER_CELL), colour), text(438, y + 20, t["percent"](percent), 15),
-            bar(534, y + 8, round(seconds / SECONDS_PER_CELL), colour), text(704, y + 20, t["seconds"](seconds), 15)]
+            bar(268, y + 8, round(percent / PERCENT_PER_CELL), grade(percent, [m[1] for m in MODELS])), text(438, y + 20, t["percent"](percent), 15),
+            bar(534, y + 8, round(seconds / SECONDS_PER_CELL), grade(seconds, [m[2] for m in MODELS])), text(704, y + 20, t["seconds"](seconds), 15)]
     return "\n".join(out + ["</svg>", ""])
 
 
