@@ -12,6 +12,10 @@ private final class FakeRecorder: HintRecording {
     var running: OngoingCall?, call: OngoingCall?, recordingFolder: URL?, recordingSince: Date?
     let usualFolder = "/moon/recordings", tap = SoundTap()
     var isListening = true, watchesForHints = false
+    /// A call may be about to begin, and an ended recording may still hold the sound.
+    var mayBeOnCall = false, isClosing = false
+    var isOnCall: Bool { mayBeOnCall || call != nil || running != nil }
+    func soundClosed() async { while isClosing { try? await Task.sleep(for: .milliseconds(2)) } }
     func liveSpeech(progress: (Int) -> Void) async throws -> LiveSpeech.Launch { throw SpeechProblem.notHere }
 }
 
@@ -96,23 +100,30 @@ struct HintServiceTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path) == ["hints.md"])
         // Without its ears nothing happens to the recording, and the owner can still type.
         stage.speech.onEvent(.failed("broken"))
-        #expect(service.hints.trouble == .noSpeechModel(percent: nil) && service.hints.phase == .meeting(isRecorded: true) && stage.recorder.running != nil)
+        #expect(service.hints.trouble == .speechIsBroken && service.hints.phase == .meeting(isRecorded: true) && stage.recorder.running != nil)
         try await stage.end()
     }
 
     @Test(.timeLimit(.minutes(1))) func theEarsCloseWithTheMeetingAndBeforeARecording() async throws {
         let stage = try Stage(), service = stage.service
-        stage.recorder.call = OngoingCall(since: stage.time.value, eventID: nil)
-        service.recorderChanged()
+        // Switched on in the first seconds of the call: nobody is sure of it yet, but it belongs to it.
+        stage.recorder.mayBeOnCall = true
         service.setOn(true)
+        (stage.recorder.mayBeOnCall, stage.recorder.call) = (false, OngoingCall(since: stage.time.value, eventID: nil))
+        service.recorderChanged()
         try await until { stage.call.isOpen }
         #expect(!stage.microphone.isOpen)
         // A recording begins in the middle.
         try stage.record()
         await service.beforeRecording()
         #expect(!stage.call.isOpen)
+        // It ends, and the call goes on. Our own ear waits until the sound is free.
         (stage.recorder.running, stage.recorder.recordingFolder, stage.recorder.recordingSince) = (nil, nil, nil)
+        stage.recorder.isClosing = true
         service.recorderChanged()
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(!stage.call.isOpen)
+        stage.recorder.isClosing = false
         service.toggleMicrophone()
         try await until { stage.call.isOpen && stage.microphone.isOpen }
         #expect(service.states.keys.contains(.hear))
@@ -124,6 +135,19 @@ struct HintServiceTests {
         service.recorderChanged()
         #expect(service.hints.phase == .off && service.states.isEmpty && !stage.speech.isOn && !stage.recorder.watchesForHints)
         try await until { !stage.call.isOpen && !stage.microphone.isOpen }
+        try await stage.end()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func anOldAnswerDoesNotMeetANewCard() async throws {
+        let stage = try Stage(), service = stage.service
+        service.ask("When does the glass arrive?")
+        // The numbers of the cards begin again.
+        service.settings.enabledParts.remove(.hint)
+        #expect(service.cards.isEmpty && service.hints.phase == .off)
+        service.settings.enabledParts.insert(.hint)
+        service.ask("Which glass is on its way?")
+        try await until { service.cards.first?.status == .done }
+        #expect(service.cards.map(\.question) == ["Which glass is on its way?"])
         try await stage.end()
     }
 

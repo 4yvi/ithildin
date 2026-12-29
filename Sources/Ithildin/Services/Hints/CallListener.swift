@@ -23,8 +23,8 @@ final class CallListener: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     private let listener: SoundTap.Listener
     private let onEvent: @Sendable (Event) -> Void
     private var stream: SCStream?
-    /// On its way to become that.
-    private var opening: SCStream?
+    /// On its way to become that, and the work that brings it there.
+    private var opening: SCStream?, work: Task<Void, Never>?
     /// One start of it. What an earlier one still brings is not wanted.
     private var number = 0
     private var isOn = false, isOpening = false
@@ -57,12 +57,18 @@ final class CallListener: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         }
     }
 
-    /// Returns when nothing comes any more. The system may take longer to let go of it, but not longer than 3 seconds.
+    /// Returns when nothing comes any more, also of a stream that was only being opened. The system may take longer to let go
+    /// of it, but not longer than 3 seconds.
     func stop() async {
-        let old = await withCheckedContinuation { (continuation: CheckedContinuation<Opened?, Never>) in
-            queue.async { continuation.resume(returning: self.close()) }
+        let old = await withCheckedContinuation { (continuation: CheckedContinuation<(Opened?, Task<Void, Never>?), Never>) in
+            queue.async { continuation.resume(returning: (self.close(), self.work)) }
         }
-        if let old { _ = await SystemTrack.wait(atMost: 3) { try? await old.stream.stopCapture() } }
+        if old.0 == nil && old.1 == nil { return }
+        let isGone = await SystemTrack.wait(atMost: 3) {
+            try? await old.0?.stream.stopCapture()
+            await old.1?.value
+        }
+        if !isGone { NSLog("Ithildin does not wait any longer for the sound of the call to stop for the hints") }
     }
 
     private func close() -> Opened? {
@@ -80,18 +86,11 @@ final class CallListener: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         isOpening = true
         number += 1
         let number = number
-        Task { [weak self] in
+        work = Task { [weak self] in
             do {
                 guard let new = try await self?.begin(number) else { return }
-                self?.queue.async { [weak self] in
-                    guard let self, isOn, self.number == number else {
-                        Task { try? await new.stream.stopCapture() }
-                        return
-                    }
-                    (isOpening, opening, stream) = (false, nil, new.stream)
-                    plan.works(at: Self.now)
-                    onEvent(.on)
-                }
+                // Whoever stops waits for this work, so a stream nobody wants any more is closed before it ends.
+                if await self?.keep(new, number) != true { try? await new.stream.stopCapture() }
             } catch {
                 self?.queue.async { [weak self] in
                     guard let self, isOn, self.number == number else { return }
@@ -101,7 +100,8 @@ final class CallListener: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         }
     }
 
-    private func begin(_ number: Int) async throws -> Opened {
+    /// Nil when it was stopped in the meantime.
+    private func begin(_ number: Int) async throws -> Opened? {
         let display = try await SystemTrack.display()
         let stream = SCStream(
             filter: SCContentFilter(display: display, excludingWindows: []), configuration: SystemTrack.settings(), delegate: self
@@ -109,9 +109,29 @@ final class CallListener: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
         let new = Opened(stream: stream)
         // Before it can tell about any trouble.
-        queue.async { if self.number == number { self.opening = new.stream } }
+        let isWanted = await onQueue {
+            guard self.isOn, self.number == number else { return false }
+            self.opening = new.stream
+            return true
+        }
+        if !isWanted { return nil }
         try await stream.startCapture()
         return new
+    }
+
+    /// Whether it is the one that is heard from now on.
+    private func keep(_ new: Opened, _ number: Int) async -> Bool {
+        await onQueue { [self] in
+            guard isOn, self.number == number else { return false }
+            (isOpening, opening, stream) = (false, nil, new.stream)
+            plan.works(at: Self.now)
+            onEvent(.on)
+            return true
+        }
+    }
+
+    private func onQueue(_ step: @escaping @Sendable () -> Bool) async -> Bool {
+        await withCheckedContinuation { continuation in queue.async { continuation.resume(returning: step()) } }
     }
 
     private func ended(_ error: any Error) {

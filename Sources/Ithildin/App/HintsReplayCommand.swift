@@ -69,6 +69,8 @@ enum HintsReplayCommand {
         var watchesForHints = false
         private let engines: LocalEngines
 
+        var isOnCall: Bool { running != nil }
+
         init(home: HomeFolder, models: String?) {
             usualFolder = home.url.appendingPathComponent("Recordings").path
             engines = LocalEngines(
@@ -83,6 +85,7 @@ enum HintsReplayCommand {
             (running, recordingFolder, recordingSince) = (OngoingCall(since: Date(), eventID: nil), folder, Date())
         }
 
+        func soundClosed() async {}
         func liveSpeech(progress: (Int) -> Void) async throws -> LiveSpeech.Launch { try await engines.liveSpeech(isBeside: false) }
     }
 

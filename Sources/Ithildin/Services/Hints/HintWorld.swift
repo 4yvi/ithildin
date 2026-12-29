@@ -17,7 +17,11 @@ protocol HintRecording: AnyObject {
     var tap: SoundTap { get }
     /// Whether it would notice a call.
     var isListening: Bool { get }
+    /// A call or a recording is on, or may be about to.
+    var isOnCall: Bool { get }
     var watchesForHints: Bool { get set }
+    /// Returns when the recording that has ended has let go of the sound.
+    func soundClosed() async
     func liveSpeech(progress: (Int) -> Void) async throws -> LiveSpeech.Launch
 }
 
@@ -51,6 +55,8 @@ enum HintEarEvent: Equatable, Sendable {
     case on, notAllowed
     /// It has given up. Why, for the log.
     case failed(String)
+    /// In the menu of the system.
+    case endedByOwner
 }
 
 /// Everything the hints touch outside of themselves. Tests and the replay bring their own.
@@ -70,7 +76,7 @@ struct HintWorld {
             case .on: onEvent(.on)
             // It tries again by itself.
             case .lost: break
-            case .ended(let isByOwner): onEvent(.failed(isByOwner ? "ended by the owner" : "the call cannot be heard"))
+            case .ended(let isByOwner): onEvent(isByOwner ? .endedByOwner : .failed("it has given up"))
             case .notAllowed: onEvent(.notAllowed)
             }
         }

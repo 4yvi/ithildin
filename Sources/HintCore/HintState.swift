@@ -9,6 +9,9 @@ public enum HintTrouble: Equatable, Sendable {
     /// The speech model is missing; percent while it is on its way.
     case noSpeechModel(percent: Int?)
     case needsMicrophone, needsCallAudio
+    /// The speech helper has broken down twice, the sound of the call has gone, the owner has ended it in the menu of the system.
+    /// Switching the hints on anew helps.
+    case speechIsBroken, callIsLost, callEndedByOwner
 }
 
 public struct HintState: Equatable, Sendable {

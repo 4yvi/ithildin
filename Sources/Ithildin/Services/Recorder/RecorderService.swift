@@ -135,6 +135,8 @@ final class RecorderService: RecorderProviding {
     private var startNumber = 0
     /// Files that are still being closed.
     private var closing: Set<String> = []
+    /// The sound of them.
+    private var closingSound: Task<Void, Never>?
     private var callSince: Date?
     private var callMeeting: CurrentMeeting?
     private var attended: Attended?
@@ -754,11 +756,16 @@ final class RecorderService: RecorderProviding {
             closing.insert(open.folder.lastPathComponent)
             updateActivity()
         }
-        Task { [weak self, open] in
+        let last = closingSound
+        closingSound = Task { [weak self, open] in
             await open.sound.stop()
             self?.closed(open)
+            await last?.value
         }
     }
+
+    /// Returns when nothing of an ended recording is open any more.
+    func soundClosed() async { await closingSound?.value }
 
     private func closed(_ open: Recording) {
         write(open)

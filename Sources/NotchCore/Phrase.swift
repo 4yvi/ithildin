@@ -88,6 +88,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case workMeeting, askByVoice, finishQuestion, question, typeQuestion, pinCard, unpinCard, closeCard, startingClaude
     case thinking, searchingDeeper, noAnswerFound, foldersChecked, claudeAtLimit, recordingGoesOn, questionKept
     case noClaudeCode, oldClaudeCode, claudeNeedsLogin, claudeIsSilent, noSpeechModel, noMicrophoneAccess
+    case hintsSpeechBroken, hintsCallLost, hintsCallEnded
     case noCallAudioAccess, allowMicrophone, allowCallAudio, openSettings, hintsNote, showHints, whereClaudeLooks
     case mainFolder, mainFolderNote, remove, allProjects, allProjectsNote, otherFolder, otherFolderNote, add
     case lookDeeper, lookDeeperNote, hintsPrivacy, hintsInRussian, hintCard, answerLength, answerShort, answerNormal
@@ -648,6 +649,9 @@ public enum Phrase: String, CaseIterable, Sendable {
     noSpeechModel|The speech model is not on this Mac yet|Модели речи на этом Mac ещё нет
     noMicrophoneAccess|No access to the microphone|Нет доступа к микрофону
     noCallAudioAccess|No access to the sound of the calls|Нет доступа к звуку звонков
+    hintsSpeechBroken|Speech recognition has stopped. Turn the hints off and on|Распознавание речи сломалось. Выключи и включи подсказки
+    hintsCallLost|The call cannot be heard any more. Turn the hints off and on|Звонок больше не слышно. Выключи и включи подсказки
+    hintsCallEnded|You stopped the sound of the call. Turn the hints off and on|Захват звонка остановлен тобой. Выключи и включи подсказки
     allowMicrophone|Allow the microphone|Разрешить микрофон
     allowCallAudio|Allow the sound|Разрешить звук
     openSettings|Open Settings|Открыть настройки

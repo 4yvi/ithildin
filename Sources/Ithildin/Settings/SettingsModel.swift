@@ -233,6 +233,7 @@ final class SettingsModel {
     func open(_ section: SettingsSection) {
         if section == self.section || !sections.contains(section) { return }
         self.section = section
+        if section == .hints { services.hints.lookForProjects() }
         endTrial()
     }
 
@@ -241,6 +242,7 @@ final class SettingsModel {
     func windowOpened() {
         services.claude.readHookStatus()
         services.login.readLoginState()
+        if section == .hints { services.hints.lookForProjects() }
         refresh()
     }
 

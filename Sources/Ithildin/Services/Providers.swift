@@ -325,11 +325,14 @@ protocol HintProviding: Provider {
     /// How loud the owner is while he asks. Only `me` counts, and only for the picture.
     func voices() -> Voices
     var projects: [HintProject] { get }
+    /// Their page is on the screen: another one may have been started since.
+    func lookForProjects()
     /// Nil while nobody knows.
     var indexedFiles: Int? { get }
 }
 
 extension HintProviding {
+    func lookForProjects() {}
     func voices() -> Voices { Voices() }
 }
 

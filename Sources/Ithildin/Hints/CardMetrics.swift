@@ -63,6 +63,9 @@ extension HintTrouble {
         case .noSpeechModel(let percent): percent.map(Formatters(lang).bringingSpeechModel) ?? Phrase.noSpeechModel(lang)
         case .needsMicrophone: Phrase.noMicrophoneAccess(lang)
         case .needsCallAudio: Phrase.noCallAudioAccess(lang)
+        case .speechIsBroken: Phrase.hintsSpeechBroken(lang)
+        case .callIsLost: Phrase.hintsCallLost(lang)
+        case .callEndedByOwner: Phrase.hintsCallEnded(lang)
         }
     }
 }

@@ -67,7 +67,11 @@ final class HintService: HintProviding {
     private var jobs: [Int: Job] = [:]
     private var lastQuestion: (text: String, at: Date)?
     private var earlier: [AnswerRequest.Earlier] = []
-    private var folders: Task<Void, Never>?, foldersNumber = 0, foldersReadAt: Date?, map = ""
+    private var folders: Task<Void, Never>?, foldersNumber = 0, map = ""
+    /// What the notes are read from. Nil while that is not known.
+    private var plan: HintIndexer.Plan?
+    /// Their page has been open. Until then, and with the mode off, nobody looks into the projects.
+    private var showsProjects = false
     private var file: (folder: URL, hints: HintsFile)?
     private let writing = DispatchQueue(label: "ithildin.hints.file", qos: .utility)
     private var timer: Timer?, shown: Shown?
@@ -83,6 +87,8 @@ final class HintService: HintProviding {
     var clock: Double { speech.feed.now }
     var lostSound: Double { speech.feed.dropped }
 
+    /// Until the mode is switched on for the first time there is neither a speech helper nor Claude Code.
+    private var hasBegun: Bool { run > 0 }
     private var isEnabled: Bool { settings.enabledParts.contains(.hint) }
 
     // MARK: - For the notch
@@ -95,10 +101,11 @@ final class HintService: HintProviding {
         return machine.onSince.map { [.hint: $0] } ?? [:]
     }
 
-    /// Looked for anew when somebody asks after a while: another one may have been started since.
-    var projects: [HintProject] {
-        if isEnabled, foldersReadAt.map({ world.now().timeIntervalSince($0) > 60 }) ?? true { readFolders() }
-        return knownProjects
+    var projects: [HintProject] { knownProjects }
+
+    func lookForProjects() {
+        showsProjects = true
+        if isEnabled { readFolders() }
     }
 
     func voices() -> Voices { Voices(me: machine.hearingSince == nil ? nil : loudest.take()) }
@@ -141,11 +148,16 @@ final class HintService: HintProviding {
     /// The recorder is about to open the sound of the Mac itself. Two at once would disturb each other.
     func beforeRecording() async {
         recorderChanged()
-        await callSteps?.value
+        let steps = [callSteps, microphoneSteps].compactMap(\.self)
+        if steps.isEmpty { return }
+        // The recording begins in any case.
+        if await !SystemTrack.wait(atMost: 1, for: { for step in steps { await step.value } }) {
+            NSLog("Ithildin does not wait any longer for the hints to stop listening")
+        }
     }
 
     /// Another program needs the Mac now, or does not any more.
-    func transcribingChanged() { speech.refresh() }
+    func transcribingChanged() { if hasBegun { speech.refresh() } }
 
     /// The owner has answered the question of the system.
     func accessChanged() {
@@ -160,12 +172,17 @@ final class HintService: HintProviding {
     /// The app quits. After the recorder: a recording is worth more.
     func stop() {
         // Without the moment the processes usually have to leave.
-        pool.stop(atOnce: true)
-        speech.stopNow()
+        if hasBegun {
+            pool.stop(atOnce: true)
+            speech.stopNow()
+        }
         take(.setOn(false))
         timer?.invalidate()
         timer = nil
-        writing.sync {}
+        // A disk that hangs must not keep the app.
+        let isWritten = DispatchSemaphore(value: 0)
+        writing.async(qos: .userInitiated, flags: .enforceQoS) { isWritten.signal() }
+        _ = isWritten.wait(timeout: .now() + 0.5)
     }
 
     private func settingsChanged(from old: Settings) {
@@ -181,7 +198,7 @@ final class HintService: HintProviding {
             let hints = settings.hints
             return [hints.mainFolder, hints.knowsProjects, hints.excludedProjects, hints.includedProjects, hints.folders, settings.recordingsFolder]
         }
-        if places(new) != places(old) || !old.enabledParts.contains(.hint) { readFolders() }
+        if machine.isOn || showsProjects, places(new) != places(old) || !old.enabledParts.contains(.hint) { readFolders() }
         update()
     }
 
@@ -218,8 +235,8 @@ final class HintService: HintProviding {
 
     private func begin() {
         run += 1
-        // Nobody has looked for calls until now, so whether there is one is not known yet.
-        if !recorder.isListening { inputs.append(.unsure) }
+        // Nobody has looked for calls until now, or one is just beginning: whether this is a meeting is not known yet.
+        if !recorder.isListening || recorder.isOnCall { inputs.append(.unsure) }
         recorder.watchesForHints = true
         pool.stop()
         pool.start(world.claude())
@@ -230,6 +247,7 @@ final class HintService: HintProviding {
         run += 1
         pool.stop()
         indexer.stop()
+        plan = nil
         speech.stop()
         Array(jobs.keys).forEach(drop)
         deck.dropUnfinished()
@@ -247,7 +265,7 @@ final class HintService: HintProviding {
     }
 
     private func poolChanged() {
-        if pool.isWarm { for (id, job) in jobs where job.status == .waiting(.starting) { set(id, .waiting(.thinking)) } }
+        if pool.isWarm { for (id, job) in jobs where job.status == .waiting(.starting) { set(id, job, .waiting(.thinking)) } }
         take(.warm(pool.isWarm))
     }
 
@@ -282,7 +300,7 @@ final class HintService: HintProviding {
             endUtterance(.me)
             if old.me == .own { inOrder(&microphoneSteps) { await $0.microphone.stop() } }
             if old.me != nil { inOrder(&microphoneSteps) { $0.speech.reset(.me) } }
-            if new.me == .own { inOrder(&microphoneSteps) { $0.microphone.start() } }
+            if new.me == .own { inOrder(&microphoneSteps) { if $0.listening.me == .own { $0.microphone.start() } } }
         }
         if [new.others, new.me].contains(.recording) { recorder.tap.connect(sink()) } else { recorder.tap.disconnect() }
         if new == .nothing {
@@ -292,7 +310,12 @@ final class HintService: HintProviding {
     }
 
     private func hear(others isOn: Bool) {
-        inOrder(&callSteps) { if isOn { $0.callEar.start() } else { await $0.callEar.stop() } }
+        inOrder(&callSteps) { service in
+            if !isOn { return await service.callEar.stop() }
+            // A recording that has just ended may still hold the sound of the Mac.
+            await service.recorder.soundClosed()
+            if service.listening.others == .own { service.callEar.start() }
+        }
     }
 
     /// The last words of his question. Sound that comes after a flush would belong to the next phrase.
@@ -313,7 +336,12 @@ final class HintService: HintProviding {
     private func callEar(_ event: HintEarEvent) {
         if case .failed(let why) = event { NSLog("Ithildin does not hear the call for the hints: %@", why) }
         guard listening.others == .own else { return }
-        callTrouble = event == .on ? nil : .needsCallAudio
+        callTrouble = switch event {
+        case .on: nil
+        case .notAllowed: .needsCallAudio
+        case .failed: .callIsLost
+        case .endedByOwner: .callEndedByOwner
+        }
         update()
     }
 
@@ -329,14 +357,22 @@ final class HintService: HintProviding {
     private func makeSpeech() -> any HintSpeech {
         let speech = world.speech { [weak self, recorder] in
             do {
-                return try await recorder.liveSpeech { self?.speechTrouble = .noSpeechModel(percent: $0) }
+                let launch = try await recorder.liveSpeech { percent in self?.speechFailed(.noSpeechModel(percent: percent)) }
+                self?.speechFailed(nil)
+                return launch
             } catch {
-                self?.speechTrouble = .noSpeechModel(percent: nil)
+                if error is SpeechProblem { self?.speechFailed(.noSpeechModel(percent: nil)) }
                 throw error
             }
         }
         speech.onEvent = { [weak self] in self?.heard($0) }
         return speech
+    }
+
+    private func speechFailed(_ trouble: HintTrouble?) {
+        guard machine.isOn else { return }
+        speechTrouble = trouble
+        update()
     }
 
     private func heard(_ event: LiveSpeech.Event) {
@@ -347,7 +383,8 @@ final class HintService: HintProviding {
         case .failed(let why):
             NSLog("Ithildin cannot listen for the hints: %@", why)
             journal?("error", ["what": "speech", "text": why])
-            speechTrouble = .noSpeechModel(percent: nil)
+            // Without the model there was nothing that could break.
+            if speechTrouble != .noSpeechModel(percent: nil) { speechTrouble = .speechIsBroken }
         case .speech(.me, _) where isAsking: return take(.speech)
         case .quiet(.me) where isAsking: return take(.quiet)
         case .phrase(let phrase) where phrase.voice == .me && isAsking:
@@ -380,6 +417,7 @@ final class HintService: HintProviding {
     }
 
     private func goOn() {
+        guard machine.isOn else { return update() }
         joiner.closed(now: speech.feed.now).forEach(add)
         askGate()
         update()
@@ -422,10 +460,10 @@ final class HintService: HintProviding {
         jobs[id] = job
         journal?("question", ["card": id, "question": question.text, "terms": question.terms, "kind": question.kind.rawValue, "own": isOwn])
         let turn = isOwn ? now : deck.turn(now: now)
-        if turn <= now { show(id) } else {
+        if turn <= now { show(id, job) } else {
             job.work.append(Task {
                 try? await Task.sleep(for: .seconds(turn.timeIntervalSince(now)))
-                if !Task.isCancelled { show(id) }
+                if !Task.isCancelled { show(id, job) }
             })
         }
         job.work.append(Task { await answer(id, job) })
@@ -433,8 +471,11 @@ final class HintService: HintProviding {
 
     private var folderName: String { (settings.hints.mainFolder as NSString).lastPathComponent }
 
-    private func show(_ id: Int) {
-        guard let job = jobs[id], !job.isShown else { return }
+    /// The numbers begin again when the part is switched off and on, so an old answer could meet a new card.
+    private func isWanted(_ id: Int, _ job: Job) -> Bool { jobs[id] === job }
+
+    private func show(_ id: Int, _ job: Job) {
+        guard isWanted(id, job), !job.isShown else { return }
         job.isShown = true
         deck.show(id, job.question.text, isOwn: job.isOwn)
         deck.update(id, body: job.body, status: job.status, now: world.now())
@@ -442,8 +483,8 @@ final class HintService: HintProviding {
         update()
     }
 
-    private func set(_ id: Int, _ status: CardStatus, _ body: CardBody? = nil) {
-        guard let job = jobs[id] else { return }
+    private func set(_ id: Int, _ job: Job, _ status: CardStatus, _ body: CardBody? = nil) {
+        guard isWanted(id, job) else { return }
         (job.status, job.body) = (status, body ?? job.body)
         if job.isShown { deck.update(id, body: body, status: status, now: world.now()) }
     }
@@ -456,64 +497,65 @@ final class HintService: HintProviding {
 
     private func answer(_ id: Int, _ job: Job) async {
         // After a start the folders are not known at once.
-        await folders?.value
+        if plan == nil, let folders { _ = await SystemTrack.wait(atMost: 3) { await folders.value } }
+        guard isWanted(id, job) else { return }
         let began = speech.feed.now, hints = settings.hints, question = job.question
         let found = await indexer.search(for: question)
-        if jobs[id] == nil { return }
+        guard isWanted(id, job) else { return }
         journal?("search", ["card": id, "hits": found.hits.count, "coverage": found.coverage, "ms": milliseconds(since: began)])
         var request = AnswerRequest(question: question.text, mode: hints.mode, length: hints.length, map: map, earlier: AnswerRequest.recent(earlier, now: world.now()))
         var route = HintRoute.first(question, mode: hints.mode, found: found, searchesDeeper: hints.searchesDeeper), result: ClaudeAnswer?
         if case .answer(let withNotes) = route {
             if withNotes { request.notes = found.hits }
-            set(id, .waiting(pool.isWarm ? .thinking : .starting))
+            set(id, job, .waiting(pool.isWarm ? .thinking : .starting))
             update()
-            result = await pool.answer(request, isOwn: job.isOwn) { [weak self] in self?.wrote(id, $0) }
+            result = await pool.answer(request, isOwn: job.isOwn) { [weak self] in self?.wrote(id, job, $0) }
             if case .answer(let parser, _) = result, parser.isNone {
                 route = HintRoute.afterNone(question, mode: hints.mode, isOwn: job.isOwn, searchesDeeper: hints.searchesDeeper)
             }
         }
-        if route == .deeper, jobs[id] != nil {
-            set(id, .waiting(.deeper), CardBody())
+        if route == .deeper, isWanted(id, job) {
+            set(id, job, .waiting(.deeper), CardBody())
             journal?("deep", ["card": id])
             update()
             result = await pool.lookDeeper(request, searched: question.terms, listing: await indexer.listing()) { [indexer] in
                 await indexer.search([$0]).hits
             } onFind: { [weak self] in
                 self?.journal?("deep", ["card": id, "find": $0])
-            } onBody: { [weak self] in self?.wrote(id, $0) }
+            } onBody: { [weak self] in self?.wrote(id, job, $0) }
         }
-        finish(id, result)
+        finish(id, job, result)
     }
 
-    private func wrote(_ id: Int, _ body: CardBody) {
-        guard let job = jobs[id] else { return }
+    private func wrote(_ id: Int, _ job: Job, _ body: CardBody) {
+        guard isWanted(id, job) else { return }
         if !body.isEmpty && !job.hasWords {
             job.hasWords = true
             journal?("first_text", ["card": id, "ms": milliseconds(since: job.end)])
         }
         // Empty: another process begins from the first word.
-        set(id, body.isEmpty ? .waiting(.thinking) : .writing, body)
+        set(id, job, body.isEmpty ? .waiting(.thinking) : .writing, body)
         update()
     }
 
     /// Nil: nobody was asked, because nothing was found.
-    private func finish(_ id: Int, _ result: ClaudeAnswer?) {
-        guard let job = jobs[id] else { return }
+    private func finish(_ id: Int, _ job: Job, _ result: ClaudeAnswer?) {
+        guard isWanted(id, job) else { return }
         switch result {
-        case .answer(let parser, _) where parser.isNone: set(id, .none, parser.body)
+        case .answer(let parser, _) where parser.isNone: set(id, job, .none, parser.body)
         case .answer(let parser, let notes):
             var body = parser.body
             body.source = SourceLine.text(parser, notes: notes, isRussian: settings.language == .ru, now: world.now())
             earlier.append(.init(question: job.question.text, answer: body.lead, at: world.now()))
             earlier = AnswerRequest.recent(earlier, now: world.now())
-            set(id, .done, body)
-        case .trouble(.limit(let until)): set(id, .limit(until: until))
-        case .trouble(let trouble): set(id, .trouble(trouble))
+            set(id, job, .done, body)
+        case .trouble(.limit(let until)): set(id, job, .limit(until: until))
+        case .trouble(let trouble): set(id, job, .trouble(trouble))
         case .dropped:
             journal?("dropped", ["card": id, "why": "not in time"])
             drop(id)
             return update()
-        case nil: set(id, .none, CardBody())
+        case nil: set(id, job, .none, CardBody())
         }
         job.isFinished = true
         journal?("answer", [
@@ -554,7 +596,6 @@ final class HintService: HintProviding {
     /// Looking into all projects takes a while, so it does not happen here.
     private func readFolders() {
         foldersNumber += 1
-        foldersReadAt = world.now()
         let number = foldersNumber, hints = settings.hints, make = world.projects
         let recordings = URL(fileURLWithPath: settings.recordingsFolder.isEmpty ? recorder.usualFolder : settings.recordingsFolder, isDirectory: true)
         folders = Task {
@@ -564,7 +605,10 @@ final class HintService: HintProviding {
             }.value
             guard number == foldersNumber else { return }
             (knownProjects, self.map) = (found.map { HintProject(path: $0.path, isTooWide: $0.isWide, isOn: $0.isOn) }, map)
-            if machine.isOn { indexer.start(plan) }
+            if machine.isOn, plan != self.plan {
+                self.plan = plan
+                indexer.start(plan)
+            }
             update()
         }
     }
