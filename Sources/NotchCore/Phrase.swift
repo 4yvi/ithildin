@@ -56,6 +56,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     case copyAll, find, findNext, findPrevious, copySummary, copyTranscript, copied, copyFailed, myVoice, openRecordingFolder, soundDeleted, noSound
     case openingText, textUnreadable, noSummaryYet, noTranscriptYet, noSummaryThere, noTranscriptThere, transcriptionFailed
     case recordingIsGone, onlyTheBeginning
+    case firstTranscript, transcribeAgain, alreadyUsed, summaryOfTheFirst, againSoundDeleted, againSoundPartial, againNoSound
+    case againNotNow, modelNotHere, tryAgain, transcripts
     // What turns speech into text.
     case speechHeading, byDefault, forRussian, partOfMacOS, notInThisVersion, notInThisBuild, speechLanguage, speechLanguageNote
     case systemLanguage, shorterIsBetter, disagreesWithMajority, timeForFiftyMinutes, gradeBest, gradeFair, gradePoor
@@ -449,6 +451,17 @@ public enum Phrase: String, CaseIterable, Sendable {
     transcriptionFailed|The recording could not be transcribed|Не удалось расшифровать запись
     recordingIsGone|This recording is no longer in the folder|Этой записи больше нет в папке
     onlyTheBeginning|This is only the beginning: the file is too long to show. Copying takes all of it.|Показано только начало: файл слишком длинный. Копируется он целиком.
+    firstTranscript|First transcript|Первая расшифровка
+    transcribeAgain|Transcribe again|Расшифровать заново
+    alreadyUsed|already used here|уже была
+    summaryOfTheFirst|The summary was made from the first transcript.|Конспект сделан по первой расшифровке.
+    againSoundDeleted|The sound has been deleted, so it cannot be transcribed again.|Звук удалён, поэтому расшифровать заново нельзя.
+    againSoundPartial|Only one side of the sound is left, so it cannot be transcribed again.|Звук остался только с одной стороны, поэтому расшифровать заново нельзя.
+    againNoSound|There is no sound, so it cannot be transcribed again.|Звука нет, поэтому расшифровать заново нельзя.
+    againNotNow|This works only while Meeting Recorder is on and Meeting Reporter is not running.|Это работает, только когда запись встреч включена, а Meeting Reporter закрыт.
+    modelNotHere|This model does not work here.|Эта модель здесь не работает.
+    tryAgain|Try again|Повторить
+    transcripts|Transcripts|Расшифровки
     effectsNote|How the notch lights up. Choose what happens, and below it the light for it.|Как светится вырез. Выбери, что происходит, а ниже эффект для этого.
     whenItComes|When it comes up|Когда появляется
     whileItLasts|While it lasts|Пока длится

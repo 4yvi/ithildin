@@ -785,12 +785,13 @@ final class RecorderService: RecorderProviding {
         guard isAllowed else { return }
         upkeep(in: Self.day)
         let root = folder, days = settings.keepAudioDays, now = world.now(), runID = transcriber.runID, log = world.dueLog
+        let hold = transcriber.hold
         let known = Set(rows.map(\.name))
         let busy = Set([recording, starting].compactMap { $0?.folder.lastPathComponent }).union(closing)
         Task { [weak self] in
             let (pending, rows) = await Task.detached(priority: .utility) {
                 SessionStore.closeUnfinished(in: root, except: busy, now: now)
-                RetentionCleaner.run(root: root, retentionDays: days, now: now, log: log)
+                RetentionCleaner.run(root: root, retentionDays: days, now: now, log: log, hold: hold)
                 let infos = SessionStore.sessionFolders(in: root).map(SessionStore.info)
                 return (SessionScanner.pending(infos, currentRunID: runID), SessionStore.rows(in: root))
             }.value
@@ -815,6 +816,21 @@ final class RecorderService: RecorderProviding {
         guard canWriteDown(session) else { return change { problem = missingModel } }
         transcriber.enqueue(session, isAsked: true)
     }
+
+    /// Only for a recording that is done: until then its first transcript is on its way.
+    func transcribeAgain(_ id: String, with model: SpeechModel) -> Bool {
+        guard isAllowed, let row = rows.first(where: { $0.name == id }).map(row), row.stage == .ready, row.hasTranscript else { return false }
+        transcriber.enqueueAnother(
+            folder.appendingPathComponent(id, isDirectory: true), SpeechChoice(model: model, language: settings.speechLanguage)
+        )
+        return true
+    }
+
+    func forgetAnother(_ id: String) {
+        if let session = Self.session(id, in: folder) { transcriber.forgetAnother(session) }
+    }
+
+    func another(of id: String) -> AnotherStatus? { transcriber.another[id] }
 
     /// A recording that has its transcript needs no speech model, only the summary is missing.
     private func canWriteDown(_ session: URL) -> Bool {
@@ -855,17 +871,18 @@ final class RecorderService: RecorderProviding {
                 RecordingFacts(
                     title: manifest.eventTitle ?? manifest.appName, startedAt: manifest.startedAt,
                     minutes: Int(((manifest.duration ?? 0) / 60).rounded()), tracks: Self.sides(in: session),
-                    isSoundDeleted: manifest.audioDeletedAt != nil
+                    isSoundDeleted: manifest.audioDeletedAt != nil, versions: SessionStore.versions(in: session),
+                    soundGap: SessionStore.soundGap(in: session), request: SessionStore.request(in: session)
                 )
             }
         }.value
     }
 
-    func read(_ text: RecordingText, of id: String, limit: Int) async -> RecordingContent {
-        let root = folder
+    func read(_ text: RecordingText, by model: SpeechModel?, of id: String, limit: Int) async -> RecordingContent {
+        let root = folder, file = text.file(by: model)
         return await Task.detached(priority: .userInitiated) {
-            guard let session = Self.session(id, in: root), SessionStore.hasText(text.file, in: session) else { return .nothing }
-            guard let found = SessionStore.text(text.file, in: session, limit: limit) else { return .unreadable }
+            guard let session = Self.session(id, in: root), SessionStore.hasText(file, in: session) else { return .nothing }
+            guard let found = SessionStore.text(file, in: session, limit: limit) else { return .unreadable }
             return .text(ReadableText.clean(found.text), isWhole: found.isWhole)
         }.value
     }
@@ -877,11 +894,11 @@ final class RecorderService: RecorderProviding {
     }
 
     /// Selects the file, or the other one. Without any the folder opens: a click always leads somewhere.
-    func showInFinder(_ id: String, _ text: RecordingText) {
+    func showInFinder(_ id: String, _ text: RecordingText, by model: SpeechModel?) {
         guard let session = Self.session(id, in: folder) else { return openFolder() }
-        let files = [text] + RecordingText.allCases.filter { $0 != text }
-        if let there = files.first(where: { SessionStore.hasText($0.file, in: session) }) {
-            world.reveal(session.appendingPathComponent(there.file))
+        let files = [text.file(by: model)] + RecordingText.allCases.map(\.file)
+        if let there = files.first(where: { SessionStore.hasText($0, in: session) }) {
+            world.reveal(session.appendingPathComponent(there))
         } else {
             world.open(session)
         }
@@ -1002,12 +1019,13 @@ final class RecorderService: RecorderProviding {
         var phase: RecorderPhase, states: [StateID: Date], recent: [RecordingRow]
         var eventID, callName: String?
         var reason: StopReason, note, trouble: Phrase?, takeover: Takeover?, plan: RecorderTakeoverPlan?
+        var another: [String: AnotherStatus]
     }
 
     private var shown: Shown {
         Shown(
             phase: phase, states: states, recent: recent, eventID: eventID, callName: callName, reason: stopReason, note: recorderNote,
-            trouble: recordingTrouble, takeover: recorderTakeover, plan: takeoverPlan
+            trouble: recordingTrouble, takeover: recorderTakeover, plan: takeoverPlan, another: transcriber.another
         )
     }
 

@@ -19,6 +19,26 @@ import Testing
     #expect(SpokenPieces.phrases([], speaker: .me).isEmpty && SpokenPieces.phrases([piece(" ", 0, 1)], speaker: .me).isEmpty)
 }
 
+/// Japanese has no spaces, so none are made up, and the text still falls into phrases.
+@Test func aLanguageWithoutSpaces() {
+    let results = [[SpokenPiece(text: "月の", start: 0, end: 1)], [SpokenPiece(text: "基地", start: 1, end: 2)], [SpokenPiece(text: "です", start: 9, end: 10)]]
+    func texts(_ language: String) -> [String] {
+        let hasSpaces = SpokenPieces.hasSpaces(language)
+        return SpokenPieces.phrases(results.flatMap { SpokenPieces.apart($0, hasSpaces: hasSpaces) }, speaker: .me, hasSpaces: hasSpaces).map(\.text)
+    }
+    #expect(texts("ja") == ["月の基地", "です"] && texts("ru") == ["月の 基地", "です"])
+}
+
+/// Read back from what `markdown` has written, and from nothing else.
+@Test func aTranscriptNamesItsModel() {
+    func text(_ model: String, _ language: String?) -> String {
+        let header = TranscriptHeader(title: "Moon - base", startedAt: Date(timeIntervalSince1970: 0), duration: 60, language: language, model: model)
+        return TranscriptMerger.markdown([TranscriptSegment(start: 0, end: 1, text: "- giga", speaker: .me)], header: header)
+    }
+    #expect(TranscriptMerger.model(of: text(ModelCatalog.whisper.id, "ru")) == .whisper && TranscriptMerger.model(of: text("apple-dictation", nil)) == .apple)
+    #expect(TranscriptMerger.model(of: text("something", "en")) == nil && TranscriptMerger.model(of: "[00:01] Me: hello") == nil)
+}
+
 /// The picture of the README has numbers of its own.
 @Test func theComparisonIsThatOfTheReadme() throws {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

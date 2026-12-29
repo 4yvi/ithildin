@@ -54,7 +54,7 @@ private final class FakeSound: SoundRecording, @unchecked Sendable {
 
 /// Hears what it is told, or waits to be let go.
 private final class FakeEngines: TextEngines, @unchecked Sendable {
-    var missing: Set<SpeechModel> = [], waits = false, summaryFails = false, summaryWaits = false
+    var missing: Set<SpeechModel> = [], waits = false, fails = false, summaryFails = false, summaryWaits = false
     var speech = Speech(model: "a model", segments: [TranscriptSegment(start: 1, end: 2, text: "The moon base is ready", speaker: .me)], language: "en")
     var wasStopped = false
     /// What each transcript was asked for with.
@@ -72,6 +72,7 @@ private final class FakeEngines: TextEngines, @unchecked Sendable {
                 throw error
             }
         }
+        if fails { throw NoMicrophone() }
         return speech
     }
 
@@ -1152,6 +1153,139 @@ struct RecorderTests {
         stage.recorder.upkeep()
         try await wait { SessionStore.status(in: second)?.state == .done }
         #expect(stage.engines.choices.value.map(\.model) == [.whisper, .apple])
+    }
+
+    // MARK: - Another transcript
+
+    /// A recording that is done, with everything that must not change.
+    private func done(_ stage: Stage) async throws -> (folder: URL, id: String, files: () -> [Data?]) {
+        try await stage.record()
+        stage.recorder.stop()
+        try await wait { stage.states.active == [.ready] }
+        let folder = try #require(stage.sessions.first)
+        stage.engines.speech = Speech(
+            model: "apple-dictation", segments: [TranscriptSegment(start: 1, end: 2, text: "The moon bass is ready", speaker: .me)], language: "en"
+        )
+        return (folder, folder.lastPathComponent, {
+            ["transcript.md", "summary.md", "transcription.json", "manifest.json", "me.m4a"].map { try? Data(contentsOf: folder.appendingPathComponent($0)) }
+        })
+    }
+
+    @Test func anotherTranscriptStandsBesideTheFirst() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.engines.speech.model = "whisper-large-v3-turbo-q5_0"
+        let (folder, id, files) = try await done(stage), before = files(), row = stage.recorder.recent, reader = ReaderModel(island: stage.model)
+        #expect(!before.contains(nil))
+        stage.model.onChange = { [weak reader] in reader?.refresh() }
+        func page() -> String { if case .page(let page) = reader.content { page.text.string } else { "" } }
+        reader.open(.transcript, of: id)
+        try await wait { !reader.isLoading }
+        #expect(reader.versions.map(\.title) == ["First transcript: Whisper"] && reader.gap == nil && reader.wish == nil)
+
+        stage.engines.waits = true
+        reader.transcribeAgain(with: .apple)
+        try await wait { reader.wishText == "Apple: transcribing 50%" }
+        // Nobody else sees anything of it, and the text is not there before it is whole.
+        #expect(stage.recorder.recent == row && stage.states.active == [.ready] && files() == before && reader.versions.count == 1)
+        stage.engines.waits = false
+        try await wait { reader.versions.map(\.title) == ["First transcript: Whisper", "Apple"] && !reader.isLoading }
+        #expect(reader.wish == nil && SessionStore.request(in: folder) == nil && page().contains("moon base"))
+        reader.choose(.apple)
+        #expect(page().contains("moon bass") && stage.recorder.recent == row && files() == before)
+        reader.openFolder()
+        #expect(stage.revealed.map(\.lastPathComponent) == ["transcript.apple.md"])
+    }
+
+    /// Broken, silent, stopped by the owner or cut off by the end of the app: the texts are the same as before.
+    @Test(arguments: ["fails", "silent", "stopped", "quit"]) func whatComesToNothingChangesNothing(how: String) async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        let (folder, id, files) = try await done(stage), before = files(), own = folder.appendingPathComponent("transcript.apple.md")
+        try Data("an earlier one".utf8).write(to: own)
+        (stage.engines.waits, stage.engines.fails) = (true, how == "fails")
+        if how == "silent" { stage.engines.speech.segments = [] }
+        #expect(stage.recorder.transcribeAgain(id, with: .apple))
+        try await wait { stage.recorder.another(of: id)?.stage == .transcribing(50) }
+        #expect(SessionStore.request(in: folder) == AnotherRequest(model: .apple))
+        switch how {
+        case "stopped": stage.recorder.forgetAnother(id)
+        case "quit": stage.recorder.end()
+        default: stage.engines.waits = false
+        }
+        try await wait { stage.recorder.another(of: id)?.isActive != true }
+        if ["stopped", "quit"].contains(how) { try await wait { stage.engines.wasStopped } }
+        #expect(files() == before && (try? String(contentsOf: own, encoding: .utf8)) == "an earlier one")
+        #expect(stage.recorder.recent.first?.stage == .ready && stage.recorder.failedTexts.isEmpty)
+
+        // The window says what has not been done, also after another start, until the owner has read it.
+        let reader = ReaderModel(island: stage.model)
+        reader.open(.transcript, of: id)
+        try await wait { !reader.isLoading }
+        let request = SessionStore.request(in: folder)
+        switch how {
+        case "stopped": #expect(request == nil && reader.wish == nil)
+        case "quit": #expect(request == AnotherRequest(model: .apple) && reader.wishText == "The transcript by Apple was not finished.")
+        case "silent": #expect(request?.error == "No speech was found" && reader.wishText?.hasSuffix("No speech was found") == true)
+        default: #expect(request?.error != nil && reader.wish?.isActive == false)
+        }
+        reader.forgetAnother()
+        #expect(SessionStore.request(in: folder) == nil && reader.wish == nil)
+    }
+
+    @Test func anotherTranscriptNeedsAllOfTheSound() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        let (folder, id, _) = try await done(stage), reader = ReaderModel(island: stage.model)
+        stage.model.onChange = { [weak reader] in reader?.refresh() }
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("others.m4a"))
+        reader.open(.transcript, of: id)
+        try await wait { !reader.isLoading }
+        #expect(reader.gap?.hasPrefix("Only one side of the sound is left") == true)
+        // Asked for all the same, as when the file goes while the window is open.
+        reader.transcribeAgain(with: .apple)
+        try await wait { reader.another?.isActive == false }
+        #expect(stage.engines.choices.value.count == 1)
+        var manifest = try #require(SessionStore.manifest(in: folder))
+        manifest.audioDeletedAt = Date()
+        try SessionStore.write(manifest, in: folder)
+        reader.reload()
+        try await wait { reader.gap?.hasPrefix("The sound has been deleted") == true }
+    }
+
+    /// Also when the other transcript has begun already: it begins anew afterwards.
+    @Test func aNewMeetingComesFirst() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        let (folder, id, files) = try await done(stage), before = files()
+        stage.engines.waits = true
+        #expect(stage.recorder.transcribeAgain(id, with: .apple))
+        try await wait { stage.engines.choices.value.count == 2 }
+        stage.now += 60
+        try await stage.record()
+        stage.recorder.stop()
+        try await wait { stage.engines.choices.value.count == 3 }
+        #expect(stage.engines.choices.value.map(\.model) == [.whisper, .apple, .whisper])
+        #expect(stage.recorder.another(of: id)?.stage == .waiting)
+        stage.engines.waits = false
+        try await wait { SessionStore.hasText("transcript.apple.md", in: folder) }
+        #expect(stage.engines.choices.value.map(\.model) == [.whisper, .apple, .whisper, .apple] && files() == before)
+        #expect(stage.recorder.recent.map(\.stage) == [.ready, .ready])
+    }
+
+    /// The system may not stop a download when it is told to.
+    @Test func whatDoesNotStopIsNotWaitedFor() async throws {
+        let isOver = Shared(false), hasBegun = Shared(false)
+        let task = Task {
+            try await Background.whileWanted {
+                hasBegun.value = true
+                while !isOver.value { try? await Task.sleep(for: .milliseconds(2)) }
+            }
+        }
+        try await wait { hasBegun.value }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        isOver.value = true
     }
 
     // MARK: - The system

@@ -16,6 +16,7 @@ struct ReaderView: View {
                     tools(isNarrow: true)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 12)
+                versions
                 notices
                 Look.line.frame(height: 1)
                 content.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -44,6 +45,56 @@ struct ReaderView: View {
             .disabled(!model.canCopy)
             Spacer(minLength: 0)
         }
+    }
+
+    /// Which transcript it is, and the way to another one.
+    @ViewBuilder private var versions: some View {
+        let lang = model.lang
+        if model.hasVersions && model.tab == .transcript {
+            VStack(alignment: .leading, spacing: 8) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        authors
+                        Spacer(minLength: 0)
+                        again
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        authors
+                        again
+                    }
+                }
+                if let gap = model.gap { Line(gap, limit: nil).foregroundStyle(Look.dim).fixedSize(horizontal: false, vertical: true) }
+                if let wish = model.wish, let text = model.wishText {
+                    HStack(spacing: 8) {
+                        Line(text, limit: nil).foregroundStyle(wish.isActive ? Look.dim : Look.warning)
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        Spacer(minLength: 0)
+                        if !wish.isActive && model.gap == nil {
+                            TextButton(Phrase.tryAgain(lang)) { model.transcribeAgain(with: wish.model) }
+                        }
+                        TextButton((wish.isActive ? Phrase.stop : .dismiss)(lang)) { model.forgetAnother() }
+                    }
+                }
+            }
+            .padding(.horizontal, 14).padding(.bottom, 12)
+        } else if model.hasVersions && model.versions.count > 1 {
+            Line(Phrase.summaryOfTheFirst(lang), limit: nil).foregroundStyle(Look.dim)
+                .padding(.horizontal, 14).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var authors: some View {
+        if model.versions.count > 1 {
+            Segments(name: Phrase.transcripts(model.lang), choices: model.versions, selected: model.version) { model.choose($0) }
+        } else {
+            Line(model.versions.first?.title ?? "").fixedSize().foregroundStyle(Look.dim)
+        }
+    }
+
+    private var again: some View {
+        MenuButton(title: Phrase.transcribeAgain(model.lang), choices: model.models) { model.transcribeAgain(with: $0) }
+            .disabled(model.gap != nil || model.wish?.isActive == true)
+            .help(model.gap ?? "")
     }
 
     @ViewBuilder private var notices: some View {

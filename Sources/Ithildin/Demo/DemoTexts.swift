@@ -9,17 +9,20 @@ extension DemoWorld {
         guard let row = recent.first(where: { $0.id == id }) else { return nil }
         return RecordingFacts(
             title: row.title, startedAt: row.startedAt, minutes: row.minutes, tracks: scene.hasNoSound ? [] : [.me, .others],
-            isSoundDeleted: scene.hasNoSound
+            isSoundDeleted: scene.hasNoSound,
+            versions: row.hasTranscript
+                ? [TranscriptVersion(model: .whisper, isFirst: true)] + scene.versions.map { TranscriptVersion(model: $0, isFirst: false) } : [],
+            soundGap: scene.hasNoSound ? .deleted : nil
         )
     }
 
-    func read(_ text: RecordingText, of id: String, limit: Int) async -> RecordingContent {
+    func read(_ text: RecordingText, by model: SpeechModel?, of id: String, limit: Int) async -> RecordingContent {
         guard let row = recent.first(where: { $0.id == id }), text == .summary ? row.hasSummary : row.hasTranscript else { return .nothing }
-        return .text(text == .summary ? summary(row) : transcript(row), isWhole: true)
+        return .text(text == .summary ? summary(row) : transcript(row, by: model ?? .whisper), isWhole: true)
     }
 
     func play(_ side: Speaker, of id: String) -> Bool { true }
-    func showInFinder(_ id: String, _ text: RecordingText) {}
+    func showInFinder(_ id: String, _ text: RecordingText, by model: SpeechModel?) {}
 
     private var lang: Lang { isRussian ? .ru : .en }
 
@@ -29,14 +32,15 @@ extension DemoWorld {
     }
 
     /// Put together as a real one is.
-    private func transcript(_ row: RecordingRow) -> String {
+    private func transcript(_ row: RecordingRow, by model: SpeechModel) -> String {
         let talk = isRussian ? Self.russianTalk : Self.englishTalk
         let segments = talk.enumerated().map { index, text in
             TranscriptSegment(start: Double(4 + index * 19), end: Double(16 + index * 19), text: text, speaker: index % 2 == 0 ? .others : .me)
         }
         let header = TranscriptHeader(
             title: "\(Phrase.transcript(lang)): \(row.title ?? Phrase.callWithoutAnEvent(lang))", startedAt: row.startedAt,
-            duration: Double(row.minutes * 60), language: isRussian ? "ru" : "en", model: ModelCatalog.whisper.id,
+            duration: Double(row.minutes * 60), language: isRussian ? "ru" : "en",
+            model: model == .whisper ? ModelCatalog.whisper.id : model == .apple ? AppleSpeech.id : model.rawValue,
             meLabel: Phrase.me(lang), othersLabel: Phrase.others(lang)
         )
         return TranscriptMerger.markdown(segments, header: header, timeZone: .gmt)

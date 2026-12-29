@@ -61,8 +61,23 @@ enum ModelDownloader {
     private static func sum(of file: URL) async throws -> String { try await Background.run { try ModelLocator.sha256(of: file, isCancelled: $0) } }
 }
 
-/// Long work that is not a task: it would hold one of the few threads all tasks share.
 enum Background {
+    /// Ends at once when the task is cancelled. Work that does not listen to that goes on by itself, and nobody waits for it.
+    static func whileWanted(_ work: @escaping @Sendable () async throws -> Void) async throws {
+        let (end, tell) = AsyncThrowingStream<Void, any Error>.makeStream()
+        let task = Task {
+            do {
+                try await work()
+                tell.finish()
+            } catch { tell.finish(throwing: error) }
+        }
+        try await withTaskCancellationHandler { for try await _ in end {} } onCancel: {
+            task.cancel()
+            tell.finish()
+        }
+        try Task.checkCancellation()
+    }
+
     private final class Flag: @unchecked Sendable {
         private let lock = NSLock()
         private var isOn = false
@@ -70,7 +85,8 @@ enum Background {
         func set() { lock.withLock { isOn = true } }
     }
 
-    /// The work has to ask now and then whether it is still wanted.
+    /// Long work that is not a task: it would hold one of the few threads all tasks share. It has to ask now and then whether
+    /// it is still wanted.
     static func run<Value: Sendable>(_ work: @escaping @Sendable (_ isCancelled: () -> Bool) throws -> Value) async throws -> Value {
         let flag = Flag()
         return try await withTaskCancellationHandler {

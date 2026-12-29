@@ -20,7 +20,7 @@ import Testing
 @Test(arguments: [
     ["--state", "nope"], ["--mode"], ["--what"], ["--notch", "12"], ["--snapshot", "--demo"],
     ["--mix", "23"], ["--mix", "0"], ["--now", "25:00"], ["--calendar", "moon"], ["--scale", "50"], ["--height", "1000000"],
-    ["--notch", "90000x32"], ["--hovering", "2"], ["--my-voice", "1.5"], ["--their-voice"]
+    ["--notch", "90000x32"], ["--hovering", "2"], ["--my-voice", "1.5"], ["--their-voice"], ["--versions", "nobody"]
 ])
 func refusesNonsense(arguments: [String]) {
     #expect(throws: LaunchOptions.Problem.self) { try LaunchOptions(arguments: arguments) }

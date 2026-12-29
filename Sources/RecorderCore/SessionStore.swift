@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import IthildinKit
 
 /// One finished recording as it lies on the disk.
 public struct SessionRow: Equatable, Sendable {
@@ -23,6 +24,9 @@ public enum RecordingText: String, CaseIterable, Sendable {
     case summary, transcript
 
     public var file: String { self == .summary ? SessionStore.summaryFile : SessionStore.transcriptFile }
+
+    /// `model`: which of the transcripts, nil for the first one. There is only one summary.
+    public func file(by model: SpeechModel?) -> String { self == .summary ? file : SessionStore.transcriptFile(by: model) }
 }
 
 /// The files of the recordings. A folder is one of ours when its name is a date, it is a real folder and it has our

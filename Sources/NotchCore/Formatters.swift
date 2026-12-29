@@ -80,6 +80,15 @@ public struct Formatters: Equatable, Sendable {
         )
     }
 
+    /// How far another transcript is.
+    public func transcribing(_ model: String, _ percent: Int) -> String { pick("\(model): transcribing \(percent)%", "\(model): расшифровываю, \(percent)%") }
+    public func downloading(_ model: String, _ percent: Int) -> String {
+        pick("\(model): downloading what it needs, \(percent)%", "\(model): скачиваю нужное, \(percent)%")
+    }
+    public func notFinished(_ model: String) -> String {
+        pick("The transcript by \(model) was not finished.", "Расшифровка \(model) не доделана.")
+    }
+
     public func languageIsMissing(_ language: String) -> String {
         let name = self.language(language)
         return pick("The language is not on this Mac: \(name)", "Этого языка нет на этом Mac: \(name)")

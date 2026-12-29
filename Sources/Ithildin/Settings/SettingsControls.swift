@@ -236,8 +236,7 @@ struct PopUpList<Value: Hashable>: View {
             HStack(spacing: 4) {
                 Line(title)
                 Spacer(minLength: 0)
-                Path { $0.addLines([CGPoint(x: 0, y: 0), CGPoint(x: 4, y: 4), CGPoint(x: 8, y: 0)]) }
-                    .stroke(Look.text, lineWidth: 1.2).frame(width: 8, height: 4)
+                MenuArrow()
             }
             .padding(.leading, 14).padding(.trailing, 5)
             .frame(width: width, height: 30)
@@ -256,25 +255,52 @@ struct PopUpList<Value: Hashable>: View {
     }
 }
 
+/// Something to do in one of a few ways. Those that are not possible can be seen, but not chosen.
+struct MenuButton<Value>: View {
+    var title: String
+    var choices: [(value: Value, title: String, isPossible: Bool)]
+    var pick: (Value) -> Void
+    @State private var anchor = MenuAnchor()
+
+    var body: some View {
+        TextButton(title, isMenu: true, action: open).background { MenuAnchorView(anchor: anchor) }
+            .accessibilityHint(choices.map(\.title).joined(separator: ", "))
+    }
+
+    private func open() {
+        let sleeping = Set(choices.indices.filter { !choices[$0].isPossible })
+        anchor.open(titles: choices.map(\.title), selected: nil, sleeping: sleeping) { pick(choices[$0].value) }
+    }
+}
+
+private struct MenuArrow: View {
+    var body: some View {
+        Path { $0.addLines([CGPoint(x: 0, y: 0), CGPoint(x: 4, y: 4), CGPoint(x: 8, y: 0)]) }
+            .stroke(Look.text, lineWidth: 1.2).frame(width: 8, height: 4)
+    }
+}
+
 /// Where the menu of a list opens.
 @MainActor
 final class MenuAnchor: NSObject {
     fileprivate weak var view: NSView?
     private var pick: (Int) -> Void = { _ in }
 
-    fileprivate func open(titles: [String], selected: Int, pick: @escaping (Int) -> Void) {
+    fileprivate func open(titles: [String], selected: Int?, sleeping: Set<Int> = [], pick: @escaping (Int) -> Void) {
         guard let view else { return }
         self.pick = pick
         let menu = NSMenu()
+        menu.autoenablesItems = false
         for (index, title) in titles.enumerated() {
             let item = NSMenuItem(title: title, action: #selector(picked), keyEquivalent: "")
             item.target = self
             item.tag = index
             item.state = index == selected ? .on : .off
+            item.isEnabled = !sleeping.contains(index)
             menu.addItem(item)
         }
         menu.minimumWidth = view.bounds.width
-        menu.popUp(positioning: menu.item(at: selected), at: CGPoint(x: 0, y: view.isFlipped ? 4 : view.bounds.height - 4), in: view)
+        menu.popUp(positioning: selected.flatMap { menu.item(at: $0) }, at: CGPoint(x: 0, y: view.isFlipped ? 4 : view.bounds.height - 4), in: view)
     }
 
     @objc private func picked(_ item: NSMenuItem) { pick(item.tag) }
@@ -341,13 +367,15 @@ struct TextButton: View {
     var icon: SettingsIcon?
     /// Everything it may be called later: it is wide enough for all of that from the beginning.
     var otherTitles: [String] = []
+    var isMenu = false
     var action: () -> Void
 
-    init(_ title: String, name: String? = nil, icon: SettingsIcon? = nil, otherTitles: [String] = [], action: @escaping () -> Void) {
+    init(_ title: String, name: String? = nil, icon: SettingsIcon? = nil, otherTitles: [String] = [], isMenu: Bool = false, action: @escaping () -> Void) {
         self.title = title
         self.name = name
         self.icon = icon
         self.otherTitles = otherTitles
+        self.isMenu = isMenu
         self.action = action
     }
 
@@ -359,6 +387,7 @@ struct TextButton: View {
                     ForEach(otherTitles, id: \.self) { Line($0).fixedSize().hidden() }
                     Line(title).fixedSize()
                 }
+                if isMenu { MenuArrow() }
             }
             .padding(.horizontal, 12).frame(height: 30).modifier(Bordered())
         }

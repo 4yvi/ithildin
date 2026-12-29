@@ -16,13 +16,16 @@ struct AppleSpeech: SpeechEngine {
 
     func transcribe(_ tracks: [SpeechTrack], language: String, progress: @escaping SpeechProgress) async throws -> Speech {
         let locale = try await locale(language)
-        try await install(locale, progress)
+        // The system may not listen when it is told to stop, and the next recording must not wait for it.
+        try await Background.whileWanted { try await install(locale, progress) }
+        let hasSpaces = SpokenPieces.hasSpaces(locale.language.languageCode?.identifier)
         progress(.transcribing, 0)
         var speech = Speech(model: Self.id)
         for (index, track) in tracks.enumerated() {
             try Task.checkCancellation()
             speech.segments += SpokenPieces.phrases(
-                try await read(track.url, locale) { progress(.transcribing, (index * 100 + $0) / tracks.count) }, speaker: track.speaker
+                try await read(track.url, locale) { progress(.transcribing, (index * 100 + $0) / tracks.count) }, speaker: track.speaker,
+                hasSpaces: hasSpaces
             )
         }
         // Without speech there is no language either.
@@ -62,16 +65,20 @@ struct AppleSpeech: SpeechEngine {
         progress(.downloadingModel, 0)
         let watch = request.progress.observe(\.fractionCompleted) { now, _ in progress(.downloadingModel, Int(now.fractionCompleted * 100)) }
         defer { watch.invalidate() }
-        try await withTaskCancellationHandler { try await request.downloadAndInstall() } onCancel: { request.progress.cancel() }
+        try await withTaskCancellationHandler { try await request.downloadAndInstall() } onCancel: {
+            watch.invalidate()
+            request.progress.cancel()
+        }
     }
 
     private func read(_ url: URL, _ locale: Locale, progress: @escaping @Sendable (Int) -> Void) async throws -> [SpokenPiece] {
         let file = try AVAudioFile(forReading: url), seconds = Double(file.length) / file.processingFormat.sampleRate
-        let module = module(locale), analyzer = SpeechAnalyzer(modules: [module])
+        let module = module(locale), hasSpaces = SpokenPieces.hasSpaces(locale.language.languageCode?.identifier)
+        let analyzer = SpeechAnalyzer(modules: [module])
         let reader = Task {
             var pieces: [SpokenPiece] = []
             for try await result in module.results where result.isFinal {
-                pieces += Self.pieces(result)
+                pieces += SpokenPieces.apart(Self.pieces(result), hasSpaces: hasSpaces)
                 let end = result.range.end.seconds
                 if end.isFinite, seconds > 0 { progress(min(100, Int(end / seconds * 100))) }
             }
@@ -98,12 +105,9 @@ struct AppleSpeech: SpeechEngine {
     }
 
     private static func pieces(_ result: DictationTranscriber.Result) -> [SpokenPiece] {
-        var pieces = result.text.runs.map { run in
+        result.text.runs.map { run in
             let range = run.audioTimeRange ?? result.range
             return SpokenPiece(text: String(result.text[run.range].characters), start: range.start.seconds, end: range.end.seconds)
         }
-        // Results follow each other without a space between them.
-        if let first = pieces.first, first.text.first?.isWhitespace == false { pieces[0].text = " " + first.text }
-        return pieces
     }
 }

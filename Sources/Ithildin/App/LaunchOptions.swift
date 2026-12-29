@@ -75,6 +75,8 @@ struct LaunchOptions: Equatable {
       --tab \(EffectTab.allCases.map(\.id).joined(separator: "|")), --find <country>
       --sessions \(DemoWorld.History.allCases.map(\.rawValue).joined(separator: "|"))
       --reader summary|transcript, --recording <id>, --no-sound
+      --versions <model,model>  more transcripts of each: \(SpeechModel.allCases.map(\.rawValue).joined(separator: " "))
+      --another \(DemoWorld.Another.allCases.map(\.rawValue).joined(separator: "|"))
       --recordings <n>      how many there are, 13 without it
       --my-voice <0…1>, --their-voice <0…1>  how loud they speak in a recording
       --no-hooks, --old-programs, --failed-recordings, --no-services
@@ -202,6 +204,12 @@ struct LaunchOptions: Equatable {
         case "--my-voice": scene.myVoice = try arguments.number(name, orZero: true, upTo: 1)
         case "--their-voice": scene.theirVoice = try arguments.number(name, orZero: true, upTo: 1)
         case "--no-sound": scene.hasNoSound = true
+        case "--versions":
+            scene.versions = try arguments.value(name).split(separator: ",").map { text in
+                guard let model = SpeechModel(rawValue: String(text)) else { throw Problem(message: "no model \(text)") }
+                return model
+            }
+        case "--another": scene.another = try arguments.choice(name)
         case "--recordings": scene.recordings = Int(try arguments.number(name, orZero: true, upTo: 1000))
         case "--recordings-shown": recordingsShown = max(ContentBuilder.recordingLimit, Int(try arguments.number(name, upTo: 1000)))
         default: return false

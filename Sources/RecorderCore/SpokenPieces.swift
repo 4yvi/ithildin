@@ -15,8 +15,18 @@ public enum SpokenPieces {
     /// Without a full stop a phrase ends after so long, or the answers of the other side would come too late.
     static let longest: TimeInterval = 15
 
-    /// Phrases out of pieces that go in the order of time. A word is never cut in two.
-    public static func phrases(_ pieces: [SpokenPiece], speaker: Speaker) -> [TranscriptSegment] {
+    /// Whether words are written apart. `language`: a code like `ja`, nil if it is not known.
+    public static func hasSpaces(_ language: String?) -> Bool { !["zh", "yue", "ja", "th"].contains(language) }
+
+    /// What follows a result without anything between them. Nothing is needed where words are not written apart.
+    public static func apart(_ pieces: [SpokenPiece], hasSpaces: Bool) -> [SpokenPiece] {
+        guard hasSpaces, let first = pieces.first, first.text.first?.isWhitespace == false else { return pieces }
+        return [SpokenPiece(text: " " + first.text, start: first.start, end: first.end)] + pieces.dropFirst()
+    }
+
+    /// Phrases out of pieces that go in the order of time. A word is never cut in two. Without spaces nobody can tell where
+    /// one ends, so there a phrase may end after any piece.
+    public static func phrases(_ pieces: [SpokenPiece], speaker: Speaker, hasSpaces: Bool = true) -> [TranscriptSegment] {
         var phrases: [TranscriptSegment] = [], open: TranscriptSegment?
         for piece in pieces {
             // A time that is not known is the end of what came before.
@@ -27,7 +37,7 @@ public enum SpokenPieces {
                 continue
             }
             if let phrase = open {
-                let isBetweenWords = phrase.text.last?.isWhitespace == true || piece.text.first?.isWhitespace == true
+                let isBetweenWords = !hasSpaces || phrase.text.last?.isWhitespace == true || piece.text.first?.isWhitespace == true
                 let isOver = phrase.text.last { !$0.isWhitespace }.map { ".?!…。？！".contains($0) } == true
                 if isBetweenWords && (isOver || start - phrase.end > pause || end - phrase.start > longest) {
                     phrases.append(phrase)

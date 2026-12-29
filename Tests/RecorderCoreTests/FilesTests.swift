@@ -56,6 +56,18 @@ struct FilesTests {
         #expect(place.clean(30, place.now) == 0)
     }
 
+    /// It is being transcribed once more.
+    @Test func soundThatIsReadStays() throws {
+        let place = try Place(), folder = try place.session("2026-01-01_10-00-00"), hold = SoundHold()
+        func clean(_ days: Double) -> Int64 {
+            RetentionCleaner.run(root: place.root, retentionDays: 30, now: place.now + days * place.day, log: place.log, hold: hold)
+        }
+        hold.hold(folder.lastPathComponent)
+        #expect(clean(0) == 0 && clean(1) == 0 && place.hasSound(folder) && SessionStore.manifest(in: folder)?.audioDeletedAt == nil)
+        hold.release(folder.lastPathComponent)
+        #expect(clean(2) == 4000)
+    }
+
     /// Everything seems old for a moment. Only what is so on another day too may go.
     @Test func aClockThatJumpsDeletesNothing() throws {
         let place = try Place(), folder = try place.session("2026-01-02_10-00-00", ageDays: 5), year = 365 * place.day

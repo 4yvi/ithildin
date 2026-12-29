@@ -18,6 +18,11 @@ final class DemoWorld {
         case many
     }
 
+    /// Another transcript of a recording.
+    enum Another: String, CaseIterable {
+        case waiting, downloading, transcribing, failed, unfinished
+    }
+
     struct Scene: Equatable {
         var states: [StateID] = [.idle]
         /// The minute of the day it begins at.
@@ -37,6 +42,10 @@ final class DemoWorld {
         var recordings = 13
         /// The sound of all recordings has been deleted.
         var hasNoSound = false
+        /// Every recording has transcripts by these models too.
+        var versions: [SpeechModel] = []
+        /// What has become of the wish for another transcript of the latest one.
+        var another: Another?
         /// How loud somebody speaks all the time, 0…1. Without both of them they take turns.
         var myVoice, theirVoice: Double?
         /// Pictures stand still.
@@ -71,6 +80,7 @@ final class DemoWorld {
     /// What goes on by itself after "Sync now".
     private var pass: Task<Void, Never>?
     private var isRetrying = false
+    private var wish: (id: String, status: AnotherStatus?)?
 
     init(_ scene: Scene) {
         self.scene = scene
@@ -89,6 +99,17 @@ final class DemoWorld {
         recordingSince = .distantPast
         recordingSince = now.addingTimeInterval(-Double(recordedSeconds))
         transcribed = "\(scene.states.contains(.rec) ? max(0, meeting - 1) : meeting)"
+    }
+
+    private static func status(_ wish: Another, _ lang: Lang) -> AnotherStatus {
+        let stage: AnotherStatus.Stage = switch wish {
+        case .waiting: .waiting
+        case .downloading: .downloading(12)
+        case .transcribing: .transcribing(40)
+        case .failed: .stopped(Phrase.noSpeechFound(lang))
+        case .unfinished: .stopped(nil)
+        }
+        return AnotherStatus(model: .apple, stage: stage)
     }
 
     lazy var services = Services(
@@ -386,6 +407,22 @@ extension DemoWorld: RecorderProviding {
     func keepRecording() { step(from: .stop, to: .rec) }
     func wasOpened(_ id: String) { if active.contains(.ready) { step(from: .ready, to: nil) } }
     func putSummaryOff() { step(from: .ready, to: nil) }
+
+    func another(of id: String) -> AnotherStatus? {
+        if let wish { return wish.id == id ? wish.status : nil }
+        return id == recent.first?.id ? scene.another.map { Self.status($0, isRussian ? .ru : .en) } : nil
+    }
+
+    func transcribeAgain(_ id: String, with model: SpeechModel) -> Bool {
+        wish = (id, AnotherStatus(model: model, stage: .transcribing(40)))
+        onChange()
+        return true
+    }
+
+    func forgetAnother(_ id: String) {
+        wish = (id, nil)
+        onChange()
+    }
 
     func transcribe(_ id: String) {
         isRetrying = true

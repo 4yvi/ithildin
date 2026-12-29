@@ -1,5 +1,21 @@
 import Darwin
 import Foundation
+import Synchronization
+
+/// Recordings whose sound is being read. It is not deleted meanwhile, whatever the age. May be used on any thread.
+public final class SoundHold: Sendable {
+    private let names = Mutex<Set<String>>([])
+
+    public init() {}
+
+    public func hold(_ name: String) { names.withLock { _ = $0.insert(name) } }
+    public func release(_ name: String) { names.withLock { _ = $0.remove(name) } }
+
+    /// Nil when it is held. Nobody can take hold of it during `work`.
+    func unlessHeld<Value: Sendable>(_ name: String, _ work: () -> Value) -> Value? {
+        names.withLock { $0.contains(name) ? nil : work() }
+    }
+}
 
 /// Deletes the sound of old recordings that have been written down. The texts and the manifest stay.
 public enum RetentionCleaner {
@@ -22,7 +38,7 @@ public enum RetentionCleaner {
 
     /// Deletes what an earlier look, written down in `log`, has found due too. Returns the number of bytes freed.
     @discardableResult
-    public static func run(root: URL, retentionDays: Int, now: Date, log file: URL) -> Int64 {
+    public static func run(root: URL, retentionDays: Int, now: Date, log file: URL, hold: SoundHold = SoundHold()) -> Int64 {
         let due = due(root: root, retentionDays: retentionDays, now: now)
         var log = DueLog.read(file)
         let old = log
@@ -33,7 +49,8 @@ public enum RetentionCleaner {
         var freed: Int64 = 0
         for folder in due where confirmed.contains(folder.lastPathComponent) {
             guard var manifest = SessionStore.manifest(in: folder) else { continue }
-            let result = delete(RetentionPolicy.audioFiles.filter(manifest.tracks.contains), in: folder)
+            let tracks = RetentionPolicy.audioFiles.filter(manifest.tracks.contains)
+            guard let result = hold.unlessHeld(folder.lastPathComponent, { delete(tracks, in: folder) }) else { continue }
             freed += result.freed
             guard result.isComplete else { continue }
             manifest.audioDeletedAt = now

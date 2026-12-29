@@ -105,6 +105,11 @@ struct RecordingFacts: Equatable, Sendable {
     /// The sides of the call that can still be heard.
     var tracks: Set<Speaker> = []
     var isSoundDeleted = false
+    var versions: [TranscriptVersion] = []
+    /// Why there can be no other transcript. Nil when there can.
+    var soundGap: SoundGap?
+    /// Another transcript that was wanted and has not come, or is still on its way.
+    var request: AnotherRequest?
 }
 
 /// The answer to the wish to read one.
@@ -129,14 +134,21 @@ protocol RecorderProviding: Provider {
     func wasOpened(_ id: String)
     /// Nil when there is no such recording.
     func facts(of id: String) async -> RecordingFacts?
-    /// At most so many bytes of it, without anything invisible.
-    func read(_ text: RecordingText, of id: String, limit: Int) async -> RecordingContent
+    /// At most so many bytes of it, without anything invisible. `model`: whose transcript, nil for the first one.
+    func read(_ text: RecordingText, by model: SpeechModel?, of id: String, limit: Int) async -> RecordingContent
     /// Opens the sound in a player. False when it is not there.
     func play(_ side: Speaker, of id: String) -> Bool
     /// Shows this text in the Finder, or what there is instead of it.
-    func showInFinder(_ id: String, _ text: RecordingText)
+    func showInFinder(_ id: String, _ text: RecordingText, by model: SpeechModel?)
     /// Transcribes a recording that has no transcript yet.
     func transcribe(_ id: String)
+    /// One more transcript beside the others, by this model. The old ones and the summary stay as they are.
+    /// False when that cannot be done now.
+    func transcribeAgain(_ id: String, with model: SpeechModel) -> Bool
+    /// Stops that, or takes the news away that it has failed.
+    func forgetAnother(_ id: String)
+    /// Nil when nothing of that kind was asked for since the start of the app, or it is done.
+    func another(of id: String) -> AnotherStatus?
     /// Whether this model can work here.
     func canTranscribe(with model: SpeechModel) -> Bool
     /// What Apple's model knows, as identifiers of locales. Empty until `loadSpeechLanguages` has found out.
@@ -177,6 +189,8 @@ protocol RecorderProviding: Provider {
 }
 
 extension RecorderProviding {
+    func read(_ text: RecordingText, of id: String, limit: Int) async -> RecordingContent { await read(text, by: nil, of: id, limit: limit) }
+    func showInFinder(_ id: String, _ text: RecordingText) { showInFinder(id, text, by: nil) }
     var callName: String? { nil }
     var recorderNote: Phrase? { nil }
     var recordingTrouble: Phrase? { nil }

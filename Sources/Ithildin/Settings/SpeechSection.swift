@@ -55,16 +55,6 @@ struct SpeechSection: View {
     }
 }
 
-private extension SpeechModel {
-    var title: String {
-        switch self {
-        case .whisper: "Whisper"
-        case .giga: "GigaAM"
-        case .apple: "Apple"
-        }
-    }
-}
-
 private struct SpeechCard: View {
     var title: String
     var note: String

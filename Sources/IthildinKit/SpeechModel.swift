@@ -1,6 +1,15 @@
 /// What turns the sound of a meeting into text. As they stand in the settings.
 public enum SpeechModel: String, CaseIterable, Codable, Sendable {
     case whisper, giga, apple
+
+    /// Its name, the same in every language.
+    public var title: String {
+        switch self {
+        case .whisper: "Whisper"
+        case .giga: "GigaAM"
+        case .apple: "Apple"
+        }
+    }
 }
 
 /// What the owner has chosen for a transcript.
