@@ -2,6 +2,7 @@ import AppKit
 import CalendarCore
 import ClaudeCore
 import CountryCore
+import HintCore
 import IthildinKit
 import LightCore
 import NotchCore
@@ -12,7 +13,7 @@ import SyncCore
 
 /// The pages of the settings. The names are those of the mock-up, `--settings` takes them.
 enum SettingsSection: String, CaseIterable, Sendable {
-    case general = "gen", notch, effects = "fx", sounds, calendar = "cal", recorder = "meet", sync = "mirror", country = "flag", claude
+    case general = "gen", notch, effects = "fx", sounds, calendar = "cal", recorder = "meet", hints = "hint", sync = "mirror", country = "flag", claude
 
     var title: Phrase {
         switch self {
@@ -22,6 +23,7 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .sounds: .sounds
         case .calendar: .calendar
         case .recorder: .meetingRecorder
+        case .hints: .hints
         case .sync: .calendarSync
         case .country: .country
         case .claude: .claudeCode
@@ -36,6 +38,7 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .sounds: .sound
         case .calendar: .calendar
         case .recorder: .microphone
+        case .hints: .question
         case .sync: .sync
         case .country: .globe
         case .claude: .terminal
@@ -48,12 +51,12 @@ enum EffectTab: Hashable, CaseIterable, Sendable {
     case all
     case state(StateID)
 
-    static let allCases: [EffectTab] = [.all] + StateID.allCases.filter { $0 != .idle }.map(EffectTab.state)
+    static let allCases: [EffectTab] = [.all] + StateID.allCases.filter { $0 != .idle && $0 != .hear }.map(EffectTab.state)
     /// As they stand on the page.
-    static let columns: [[Part]] = [[.claude, .flag], [.cal, .mirror], [.meet]]
+    static let columns: [[Part]] = [[.claude, .flag], [.cal, .mirror, .hint], [.meet]]
     static let icon = 15.0, padding = 6.0, gap = 6.0, margin = 8.0
 
-    static func states(of part: Part) -> [StateID] { StateID.allCases.filter { $0.spec.part == part } }
+    static func states(of part: Part) -> [StateID] { StateID.allCases.filter { $0.spec.part == part && $0 != .hear } }
 
     static func group(_ part: Part) -> Phrase {
         switch part {
@@ -62,6 +65,7 @@ enum EffectTab: Hashable, CaseIterable, Sendable {
         case .meet: .recordingPart
         case .mirror: .effectSync
         case .flag: .country
+        case .hint: .hints
         }
     }
 
@@ -84,6 +88,7 @@ enum EffectTab: Hashable, CaseIterable, Sendable {
         case .trans: .effectTranscribing
         case .sync: .effectSyncing
         case .synced: .done
+        case .hint: .lightOfTheNotch
         default: state.name
         }
     }
@@ -123,6 +128,7 @@ final class SettingsModel {
         var syncProblem: String?
         var lastSync: SyncReport?
         var otherCountryProgram: String?
+        var hintProjects: [HintProject] = [], indexedFiles: Int?
     }
 
     /// The answer to a button, under the buttons of the page. Any other click takes it away.
@@ -145,6 +151,11 @@ final class SettingsModel {
 
     /// Asks for a folder. The answer comes later or not at all.
     @ObservationIgnored var askForFolder: (@escaping (String) -> Void) -> Void = { _ in }
+
+    /// Takes a shortcut for the hints. False when it is not free. And whether another one is being recorded.
+    @ObservationIgnored var register: (HotKey?) -> Bool = { _ in true }
+    @ObservationIgnored var recordsHotKey: (Bool) -> Void = { _ in }
+    private(set) var isHotKeyTaken = false
 
     @ObservationIgnored var openPage: (URL) -> Void = { _ in }
 
@@ -205,6 +216,7 @@ final class SettingsModel {
         // How far it has come is only for the notch.
         if case .running = new.syncState { new.syncState = .running(done: 0, total: 0) }
         new.otherCountryProgram = services.country.otherProgram
+        (new.hintProjects, new.indexedFiles) = (services.hints.projects, services.hints.indexedFiles)
         if new != facts { facts = new }
         if notice == .removing && facts.removal != nil { notice = .removed }
     }
@@ -329,12 +341,14 @@ final class SettingsModel {
 
     /// What the light of a state looks like until another colour is chosen.
     func usualColors(of state: StateID) -> [RGBA] {
-        state == .flag && settings.lightsInFlagColors ? Flags.lightColors(country ?? "NL") : [state.spec.color]
+        state.spec.part == .hint ? [Palette.hint] : state == .flag && settings.lightsInFlagColors ? Flags.lightColors(country ?? "NL") : [state.spec.color]
     }
 
     func isChanged(_ tab: EffectTab) -> Bool {
         switch tab {
         case .all: settings.burst != Settings().burst || settings.picksRandomBurst
+        // Their colour is on their own page.
+        case .state(.hint): settings.effects[.hint].light != nil
         case .state(let state): settings.effects[state] != EffectSettings.Choice()
         }
     }
@@ -345,6 +359,7 @@ final class SettingsModel {
         change {
             switch tab {
             case .all: ($0.burst, $0.picksRandomBurst) = (Settings().burst, false)
+            case .state(.hint): $0.effects[.hint].light = nil
             case .state(let state): $0.effects[state] = EffectSettings.Choice()
             }
         }
@@ -397,6 +412,50 @@ final class SettingsModel {
         var parts = path.dropFirst(home.count).split(separator: "/").map(String.init)
         if parts.first == "Movies" { parts[0] = Phrase.moviesFolder(lang) }
         return parts.joined(separator: "/")
+    }
+
+    // MARK: - Hints
+
+    /// "~/Projects/moon-base"
+    func short(_ path: String) -> String { (path as NSString).abbreviatingWithTildeInPath }
+
+    func chooseMainFolder() {
+        notice = nil
+        askForFolder { [weak self] path in self?.change { $0.hints.mainFolder = path } }
+    }
+
+    func addHintFolder() {
+        notice = nil
+        askForFolder { [weak self] path in self?.change { if !$0.hints.folders.contains(path) { $0.hints.folders.append(path) } } }
+    }
+
+    /// As the owner has chosen it. What he has not touched is as the service says.
+    func isOn(_ project: HintProject) -> Bool {
+        if settings.hints.excludedProjects.contains(project.path) { return false }
+        return settings.hints.includedProjects.contains(project.path) || !project.isTooWide
+    }
+
+    func set(_ project: HintProject, isOn: Bool) {
+        change {
+            $0.hints.excludedProjects.removeAll { $0 == project.path }
+            $0.hints.includedProjects.removeAll { $0 == project.path }
+            if isOn == project.isTooWide {
+                if isOn { $0.hints.includedProjects.append(project.path) } else { $0.hints.excludedProjects.append(project.path) }
+            }
+        }
+    }
+
+    /// Nil: none.
+    func setHotKey(_ hotKey: HotKey?) {
+        isHotKeyTaken = !register(hotKey)
+        // The old one works on.
+        if isHotKeyTaken { _ = register(settings.hints.hotKey) } else { change { $0.hints.hotKey = hotKey } }
+    }
+
+    /// Its light is chosen among the others.
+    func openHintEffects() {
+        open(.effects)
+        select(.state(.hint))
     }
 
     func openFolder() { services.recorder.openFolder() }

@@ -12,6 +12,8 @@ struct ColorRow: View {
     var lang: Lang
     /// Another number: what is being typed is no longer wanted.
     var restores: Int
+    /// False when it stands under a title already.
+    var hasTitle = true
     /// `tries`: whether the notch shows it.
     var set: (_ color: RGBA?, _ tries: Bool) -> Void
 
@@ -24,7 +26,7 @@ struct ColorRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Flow {
-                Line(Phrase.effectColor(lang)).foregroundStyle(Look.dim).frame(height: ColorSample.height).accessibilityHidden(true)
+                if hasTitle { Line(Phrase.effectColor(lang)).foregroundStyle(Look.dim).frame(height: ColorSample.height).accessibilityHidden(true) }
                 asDesigned
                 HStack(spacing: 0) { ForEach(LightColor.allCases, id: \.self, content: sample) }
                 HStack(spacing: 6) {

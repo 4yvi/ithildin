@@ -1,5 +1,6 @@
 import CalendarCore
 import Foundation
+import HintCore
 import IthildinKit
 import LightCore
 import NotchCore
@@ -80,6 +81,8 @@ struct LaunchOptions: Equatable {
       --recordings <n>      how many there are, 13 without it
       --my-voice <0…1>, --their-voice <0…1>  how loud they speak in a recording
       --giga downloading|failed  chosen, but not on this Mac yet
+      --hints \(DemoHints.Look.allCases.map(\.rawValue).joined(separator: "|"))
+      --hint-mode int|work
       --no-hooks, --old-programs, --failed-recordings, --no-services
       --zoom 1|1.4
       --work <effect>       the light of everything that lasts, "blink" too
@@ -96,7 +99,9 @@ struct LaunchOptions: Equatable {
     init(arguments: [String], settings: Settings = Settings()) throws {
         self.settings = settings
         var reader = ArgumentReader(rest: arguments[...])
+        var hasStates = false
         while let name = reader.next() {
+            hasStates = hasStates || name == "--state" || name == "--mix"
             if name.hasPrefix("-NS") || name.hasPrefix("-Apple") {
                 // Defaults the system or Xcode passes along.
                 _ = reader.next()
@@ -106,8 +111,14 @@ struct LaunchOptions: Equatable {
             if try readScene(name, &reader) { continue }
             if try readSettings(name, &reader) { continue }
             if try readRecording(name, &reader) { continue }
+            if try readHints(name, &reader) { continue }
             if try readPicture(name, &reader) { continue }
             throw Problem(message: "unknown option \(name)")
+        }
+        if let look = scene.hints, !hasStates {
+            let minute = scene.minute
+            scene.states = look.states
+            scene.minute = minute == DemoWorld.Scene().minute ? DemoMix.minute(for: look.states) : minute
         }
         try checkPictureSize()
     }
@@ -217,6 +228,15 @@ struct LaunchOptions: Equatable {
         case "--another": scene.another = try arguments.choice(name)
         case "--recordings": scene.recordings = Int(try arguments.number(name, orZero: true, upTo: 1000))
         case "--recordings-shown": recordingsShown = max(ContentBuilder.recordingLimit, Int(try arguments.number(name, upTo: 1000)))
+        default: return false
+        }
+        return true
+    }
+
+    private mutating func readHints(_ name: String, _ reader: inout ArgumentReader) throws -> Bool {
+        switch name {
+        case "--hints": scene.hints = try reader.choice(name)
+        case "--hint-mode": settings.hints.mode = try reader.choice(name)
         default: return false
         }
         return true

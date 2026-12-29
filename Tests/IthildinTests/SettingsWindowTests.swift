@@ -1,6 +1,7 @@
 import AppKit
 import CalendarCore
 import CountryCore
+import HintCore
 import IthildinKit
 import LightCore
 import SwiftUI
@@ -404,7 +405,7 @@ func titlesFit(lang: Lang) {
 /// Every state is on the page. What is chosen for one stays with it, and it goes back alone.
 @MainActor
 @Test func everyStateHasALightOfItsOwn() throws {
-    #expect(Set(EffectTab.columns.joined().flatMap(EffectTab.states)) == Set(StateID.allCases).subtracting([.idle]))
+    #expect(Set(EffectTab.columns.joined().flatMap(EffectTab.states)) == Set(StateID.allCases).subtracting([.idle, .hear]))
     let bench = Bench(.effects)
     for tab in EffectTab.allCases { #expect(bench.pageControls.contains { $0.label == tab.name(.en) }, "\(tab)") }
     try bench.press(EffectTab.state(.rec).name(.en))
@@ -490,4 +491,29 @@ func titlesFit(lang: Lang) {
     try bench.press(Phrase.sameAsAll(.en))
     #expect(bench.controls.count { $0.label == Phrase.colorByHex(.en) } == 2)
     #expect(bench.island.settings.effects[.rec] == .init(burstColor: Palette.lime))
+}
+
+@MainActor
+@Test func theFoldersOfTheHintsAreChosen() throws {
+    let bench = Bench(.hints), all = Phrase.allProjects(.en) + ": "
+    var hints: HintSettings { bench.island.settings.hints }
+    let projects = bench.model.facts.hintProjects, wide = try #require(projects.first { $0.isTooWide }), usual = try #require(projects.first)
+    // Too wide: only when the owner says so.
+    try bench.press(all + bench.model.short(wide.path))
+    #expect(hints.includedProjects == [wide.path])
+    try bench.press(all + bench.model.short(usual.path))
+    #expect(hints.excludedProjects == [usual.path] && !bench.model.isOn(usual))
+    try bench.press(all + bench.model.short(usual.path))
+    #expect(hints.excludedProjects.isEmpty)
+    // A shortcut that is taken is not kept.
+    bench.model.register = { $0?.code != 4 }
+    bench.model.setHotKey(HotKey(code: 4, mods: 2048))
+    #expect(bench.model.isHotKeyTaken && hints.hotKey == nil)
+    // Their light is chosen among the others, and putting it back leaves the colour alone.
+    bench.model.setLightColor(Palette.violet, of: .hint)
+    try bench.press(Phrase.openEffects(.en))
+    try bench.press(Phrase.workCrabs(.en))
+    #expect(bench.island.settings.effects[.hint] == .init(light: .work(.crabs), lightColor: Palette.violet))
+    try bench.press(Phrase.restoreSounds(.en) + ": " + EffectTab.state(.hint).name(.en))
+    #expect(bench.island.settings.effects[.hint] == .init(lightColor: Palette.violet))
 }

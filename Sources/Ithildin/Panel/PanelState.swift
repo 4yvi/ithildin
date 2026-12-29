@@ -2,6 +2,7 @@ import CalendarCore
 import ClaudeCore
 import CountryCore
 import Foundation
+import HintCore
 import IthildinKit
 import NotchCore
 import PixelCore
@@ -89,6 +90,22 @@ struct PanelState: Equatable {
         var button: StateButton
     }
 
+    struct Hints: Equatable {
+        var isOn = false
+        var status = ""
+        var mode = HintMode.interview
+        var isHearing = false
+        /// What has been understood of the question so far.
+        var heard = ""
+        /// Instead of the status, with the title of the button that may help.
+        var problem, remedy: String?
+        /// The button opens the settings. Otherwise it asks the system for the sound.
+        var leadsToSettings = false
+        var color = Palette.hint
+    }
+
+    /// Nil when the part is switched off.
+    var hints: Hints?
     var recorder: Recorder?
     /// The latest ones, the newest first.
     var recordings: [Recording] = []
@@ -111,7 +128,7 @@ extension ContentBuilder {
         state.mode = presentation.mode
         state.lang = settings.language
         if presentation.mode == .shut { return state }
-        state.items = visible.map { PanelState.Item(id: $0, content: content(of: $0)) }
+        state.items = visible.filter { $0.spec.part != .hint }.map { PanelState.Item(id: $0, content: content(of: $0)) }
         if presentation.mode == .card {
             state.cardSecondsLeft = presentation.cardSecondsLeft
             return state
@@ -122,11 +139,36 @@ extension ContentBuilder {
         state.isClaudeConnected = services.claude.hookStatus != .notInstalled || services.claude.sessions.contains { !$0.isSilent }
         state.sessions = state.isClaudeConnected ? listed.map(row) : []
         state.items.removeAll { isListed($0.id, main: visible.first, in: state.sessions) }
+        state.hints = settings.enabledParts.contains(.hint) && services.hints.isReady ? hints : nil
         state.recorder = recorder
         (state.recordings, state.hiddenRecordings) = newest(recordings)
         state.country = settings.enabledParts.contains(.flag) && services.country.isReady ? country : nil
         state.sync = settings.enabledParts.contains(.mirror) && services.sync.isReady ? sync : nil
         return state
+    }
+
+    // MARK: - Hints
+
+    private var hints: PanelState.Hints {
+        let lang = settings.language, now = services.hints.hints
+        let status: Phrase = switch now.phase {
+        case .off: .hintsOff
+        case .starting: .startingClaude
+        case .ready: .hintsReady
+        case .meeting(let isRecorded): isRecorded ? .hintsHearOthers : .hintsHearCall
+        case .hearing: .hintsHearYou
+        }
+        var hints = PanelState.Hints(
+            isOn: now.isOn, status: status(lang), mode: settings.hints.mode, isHearing: now.phase == .hearing, heard: now.heard,
+            problem: now.trouble?.text(lang), color: settings.hintColor
+        )
+        switch now.trouble {
+        case .needsMicrophone: hints.remedy = Phrase.allowMicrophone(lang)
+        case .needsCallAudio: hints.remedy = Phrase.allowCallAudio(lang)
+        case .noSpeechModel(nil): (hints.remedy, hints.leadsToSettings) = (Phrase.openSettings(lang), true)
+        default: break
+        }
+        return hints
     }
 
     // MARK: - Sessions

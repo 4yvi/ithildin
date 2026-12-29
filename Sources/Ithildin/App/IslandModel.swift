@@ -2,8 +2,10 @@ import AppKit
 import CalendarCore
 import ClaudeCore
 import Foundation
+import HintCore
 import IthildinKit
 import NotchCore
+import PixelCore
 import RecorderCore
 
 /// Between the services and the notch: gathers the states, puts them into words and hands the buttons back.
@@ -182,6 +184,25 @@ final class IslandModel {
             services.calendar.requestAccess()
         default: perform(action, with: services.recorder)
         }
+    }
+
+    func perform(_ action: HintAction) {
+        let hints = shown.hints
+        switch action {
+        case .toggle: hints.setOn(!hints.hints.isOn)
+        case .mode(let mode): settings.hints.mode = mode
+        case .microphone: hints.toggleMicrophone()
+        case .ask(let question): hints.ask(question)
+        case .allowSound: shown.recorder.requestSoundAccess()
+        }
+    }
+
+    /// The question of the owner moves the microphone and the columns beside it. Otherwise it is the recording.
+    var voices: Voices {
+        let recorded = shown.recorder.voices()
+        if shown.hints.hints.phase != .hearing { return recorded }
+        let own = shown.hints.voices().me ?? recorded.me
+        return Voices(me: own, others: own, isOnHeadphones: true)
     }
 
     private func perform(_ action: StateAction, with recorder: any RecorderProviding) {

@@ -120,6 +120,9 @@ private func machine(_ inputs: NotchInput..., settings: Settings = hovering) -> 
     #expect(hovered.presentation.mode == .full)
     // A question is different.
     #expect(machine(.barClicked, .activity([.offer], byUser: false)).presentation.mode == .card)
+    // But not while the owner types one of his own.
+    #expect(machine(.barClicked, .typing(true), .activity([.offer], byUser: false)).presentation.mode == .full)
+    #expect(machine(.barClicked, .typing(true), .typing(false), .activity([.offer], byUser: false)).presentation.mode == .card)
 }
 
 @Test func settingsChangeTheStates() {

@@ -48,22 +48,26 @@ public enum Ordering {
     /// Icons on the left and their values on the right, mirrored: the same part is at the same distance from the camera.
     public static func bar(_ visible: [StateID], content: (StateID) -> StateContent) -> BarLayout {
         var slots = Set<Int>()
-        let unique = visible.filter { slots.insert($0.slot).inserted }
+        let hint = visible.first { $0.spec.part == .hint }
+        let unique = visible.filter { $0 != hint && slots.insert($0.slot).inserted }
         let shown = unique.prefix(barLimit).sorted { $0.slot < $1.slot }
+        // The hints have no icon beside the microphone of a meeting: it takes their colour. Alone it stands at the edge.
+        let ownIcon = shown.contains { $0 == .rec || $0 == .call } ? nil : hint
         return BarLayout(
             overflow: unique.count - shown.count,
-            icons: shown.reversed().map { id in
-                let spec = id.spec
+            icons: ((ownIcon.map { [$0] } ?? []) + shown.reversed()).map { id in
+                let spec = id.spec, own = content(id)
                 return BarIcon(
-                    state: id, art: spec.art, mode: content(id).artMode ?? spec.artMode,
-                    size: spec.art == .crab ? 20 : 18, color: spec.iconColor ?? spec.color
+                    state: id, art: own.iconColor != nil && spec.art == .mic ? .hmic : spec.art, mode: own.artMode ?? spec.artMode,
+                    size: spec.art == .crab ? 20 : 18, color: own.iconColor ?? spec.iconColor ?? spec.color
                 )
             },
-            values: shown.map { id in
+            values: (shown + (hint.map { content($0).mark == nil ? [] : [$0] } ?? [])).map { id in
                 let value = content(id)
                 return BarValue(
                     state: id, text: value.text, isBold: value.isBold,
-                    mark: value.markIsForMain && id != visible.first ? nil : value.mark, color: id.spec.color
+                    mark: value.markIsForMain && id != visible.first ? nil : value.mark,
+                    color: id == hint ? value.iconColor ?? id.spec.color : id.spec.color
                 )
             }
         )

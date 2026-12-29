@@ -3,7 +3,7 @@ import PixelCore
 
 /// The parts of the app. Each can be switched off.
 public enum Part: String, CaseIterable, Codable, Sendable {
-    case claude, cal, meet, mirror, flag
+    case claude, cal, meet, mirror, flag, hint
 }
 
 /// Everything the notch can show.
@@ -14,6 +14,8 @@ public enum StateID: String, CaseIterable, Codable, Sendable {
     case offer, rec, call, also, stop, trans, ready
     case sync, synced
     case flag
+    /// The hints are on, and they listen to the question of the owner.
+    case hint, hear
 
     public var spec: StateSpec { StateSpec.all[self] ?? StateSpec(nil, 0, .crab, "still", .idle, Palette.grey) }
 
@@ -37,6 +39,8 @@ public enum StateID: String, CaseIterable, Codable, Sendable {
         case .sync: .calendarSync
         case .synced: .calendarsInSync
         case .flag: .countryChanged
+        case .hint: .hints
+        case .hear: .hearingYou
         }
     }
 
@@ -51,6 +55,7 @@ public enum StateID: String, CaseIterable, Codable, Sendable {
             case .meet: 2
             case .mirror: 4
             case .flag, nil: 5
+            case .hint: 6
             }
         }
     }
@@ -124,6 +129,9 @@ public struct StateSpec: Equatable, Sendable {
         .ready: StateSpec(.meet, 45, .doc, "", .calm, Palette.green, bursts: 2, opensCard: true),
         .sync: StateSpec(.mirror, 15, .syn, "run", .run, Palette.teal),
         .synced: StateSpec(.mirror, 20, .syn, "", .calm, Palette.teal, bursts: 1),
-        .flag: StateSpec(.flag, 43, .flag, "", .calm, Palette.white, bursts: 2)
+        .flag: StateSpec(.flag, 43, .flag, "", .calm, Palette.white, bursts: 2),
+        .hint: StateSpec(.hint, 1, .hmic, "still", .run, Palette.hint),
+        // Under everything that waits for an answer.
+        .hear: StateSpec(.hint, 89, .hmic, "rec", .run, Palette.hint)
     ]
 }

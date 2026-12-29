@@ -22,6 +22,8 @@ public struct Formatters: Equatable, Sendable {
     /// "0:24", then "2:05": since the beginning of a meeting.
     public func elapsed(_ seconds: Int) -> String { String(format: "%d:%02d", max(0, seconds) / 60, max(0, seconds) % 60) }
 
+    /// "30 s", from a minute on "2 min"
+    public func life(_ seconds: Int) -> String { seconds < 60 ? "\(seconds) " + pick("s", "с") : minutes(seconds / 60) }
     public func minutes(_ minutes: Int) -> String { "\(minutes) " + pick("min", "мин") }
 
     /// "1 h 15 min"
@@ -263,6 +265,24 @@ public struct Formatters: Equatable, Sendable {
 
     public func more(_ count: Int) -> String { pick("\(count) more", "ещё \(count)") }
     public func showMore(_ count: Int) -> String { pick("Show \(count) more", "Показать ещё \(count)") }
+
+    // MARK: - Hints
+
+    /// Empty: in all the projects.
+    public func searching(_ folder: String) -> String {
+        pick("looking in ", "ищу: ") + (folder.isEmpty ? pick("the projects", "проекты") : folder) + "…"
+    }
+
+    /// "the limit is renewed at 14:00"
+    public func limitEnds(_ date: Date, calendar: Calendar) -> String {
+        pick("the limit is renewed at ", "лимит обновится в ") + clock(DayMinute.of(date, calendar: calendar))
+    }
+
+    public func bringingSpeechModel(_ percent: Int) -> String { pick("Downloading the speech model, ", "Скачиваю модель речи, ") + "\(percent)%" }
+
+    public func indexed(_ count: Int) -> String {
+        pick("\(count) file\(count == 1 ? "" : "s") indexed", "\(Self.plural(count, "Проиндексирован", "Проиндексировано", "Проиндексировано")) \(count) \(Self.plural(count, "файл", "файла", "файлов"))")
+    }
 
     // MARK: - Days
 

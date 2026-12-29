@@ -128,7 +128,7 @@ public struct EffectSettings: Codable, Equatable, Sendable {
             for state in StateID.allCases where state.spec.part == part && state.spec.bursts > 0 { self[state].burst = .effect(burst) }
         }
         guard let work = try? box.decode(WorkEffect.self, forKey: .work), work != Shine.usualWork else { return }
-        for state in StateID.allCases where state.spec.motion == .run { self[state].light = .work(work) }
+        for state in StateID.allCases where state.spec.motion == .run && state.spec.part != .hint { self[state].light = .work(work) }
     }
 }
 
@@ -180,6 +180,7 @@ extension Settings {
     /// The light of a state: the usual one or that of the owner. The last minute and the beginning of a meeting get his only
     /// while they may be loud: not during another call, and not when their endless light is switched off. His colour is there always.
     public func shine(of state: StateID, content: StateContent) -> Shine {
+        if (content.shinesAs ?? state).spec.part == .hint { return hintShine }
         var shine = Shine()
         (shine.motion, shine.progress) = (state.spec.motion, content.progress)
         // News are all flash: the outline under it goes along.
@@ -189,6 +190,22 @@ extension Settings {
         guard state.lasts, isLoud, let own = effects[state].light else { return shine }
         shine.goesOnUnderBursts = state.spec.motion != .run
         switch own {
+        case .blink: shine.motion = .blink
+        case .work(let effect): (shine.motion, shine.work) = (.run, effect)
+        }
+        return shine
+    }
+
+    /// One colour for the microphone, the light and the timer of the cards.
+    public var hintColor: RGBA { effects[.hint].lightColor ?? Palette.hint }
+
+    /// The light while hints are on, in a meeting too.
+    public static let usualHintLight = LastingLight.work(.breath)
+
+    private var hintShine: Shine {
+        var shine = Shine()
+        (shine.colors, shine.goesOnUnderBursts) = ([hintColor], true)
+        switch effects[.hint].light ?? Self.usualHintLight {
         case .blink: shine.motion = .blink
         case .work(let effect): (shine.motion, shine.work) = (.run, effect)
         }

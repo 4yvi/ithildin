@@ -182,6 +182,7 @@ struct SettingsPage: View {
         case .sounds: SoundsPage(model: model)
         case .calendar: CalendarPage(model: model)
         case .recorder: RecorderPage(model: model)
+        case .hints: HintsPage(model: model)
         case .sync: SyncPage(model: model)
         case .country: CountryPage(model: model)
         case .claude: ClaudePage(model: model)

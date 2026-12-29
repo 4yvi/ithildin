@@ -15,6 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var live: LiveServices?
     /// Nil for the demo, the pictures and the measurements: they stay out of the Dock.
     private var dock: DockPresence?
+    private var stack: HintStackController?
+    /// Nil for the demo, the pictures and the measurements: their shortcuts would be taken from the real app.
+    private var hotKeys: HotKeyCenter?
     private var recordingItem: RecordingItem?
     /// Nil for the demo, the pictures and the measurements: their country is made up. Nor beside the real app.
     private var countryItem: CountryItem?
@@ -23,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let world = DemoWorld(options.scene)
+        world.hintSettings = options.settings.hints
         world.isRussian = options.settings.language == .ru
         let home = SettingsStore.home
         // The demo, the pictures and the measurements touch nothing real.
@@ -55,30 +59,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let store = options.keepsSettings(home: home) ? SettingsStore(home: home) : nil
         if let migrated { store?.save(migrated) }
-        model.onSettings = { [weak controller, weak settings, weak world, weak preview, weak live] new in
+        let stack = HintStackController(model: model) { [weak controller] in controller?.tracker.metrics }
+        self.stack = stack
+        model.onSettings = { [weak controller, weak settings, weak world, weak preview, weak live, weak stack] new in
             store?.save(new)
             live?.settings = new
-            world?.isRussian = new.language == .ru
+            if world?.isRussian != (new.language == .ru) { world?.isRussian = new.language == .ru }
+            world?.hintSettings = new.hints
             preview?.languageChanged(new.language)
             controller?.settings = new
+            stack?.update()
             settings?.languageChanged(new.language)
         }
         if let live { Self.connect(live, model, controller) }
+        if options.command == .run, live != nil { hotKeys = Self.makeHotKeys(model, settings.model) }
         let item = RecordingItem(model: model) { [weak controller] in controller?.openSettings() }
         recordingItem = item
         let showItem = { [weak item, weak controller] in item?.update(hasNotch: controller?.hasNotch == true) ?? () }
-        controller.onScreen = showItem
+        controller.onScreen = { [weak stack] in
+            showItem()
+            stack?.update()
+        }
         let countryItem = options.command != .run || home.isOverridden ? nil : CountryItem(model: model) { [weak controller, weak settings] in
             controller?.send(.present(.shut))
             settings?.show(.country)
         }
         self.countryItem = countryItem
-        model.onChange = { [weak settings, weak reader, weak live, weak countryItem] in
+        model.onChange = { [weak settings, weak reader, weak live, weak countryItem, weak stack] in
             live?.lookForSounds()
             settings?.model.refresh()
             reader?.refresh()
             showItem()
             countryItem?.update()
+            stack?.update()
         }
         MainMenu.install(model.settings.language, settings: settings)
 
@@ -115,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reader?.remember()
         instance?.leave()
         live?.stop()
+        hotKeys?.stop()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) { settings?.model.refresh() }
@@ -124,6 +138,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if dock?.bringLastForward() != true { settings?.show() }
         return false
+    }
+
+    private static func makeHotKeys(_ model: IslandModel, _ settings: SettingsModel) -> HotKeyCenter {
+        let center = HotKeyCenter()
+        center.onPress = { [weak model] in if model?.settings.enabledParts.contains(.hint) == true { model?.services.hints.toggleMicrophone() } }
+        settings.register = { [weak center] in center?.set($0) ?? true }
+        settings.recordsHotKey = { [weak center] in center?.isPaused = $0 }
+        center.set(model.settings.hints.hotKey)
+        return center
     }
 
     /// Whether anything can be seen decides whether Claude waits for an answer from here.
@@ -154,10 +177,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onLeave = { [weak controller] in controller?.send(.dismiss) }
         model.onContent = { [weak controller] in controller?.contentChanged() }
         controller.content = { [weak model] in model?.builder.content(of: $0) ?? StateContent() }
-        controller.voices = { [weak model] in model?.shown.recorder.voices() ?? Voices() }
+        controller.voices = { [weak model] in model?.voices ?? Voices() }
         controller.onSecond = { [weak model] in model?.secondPassed() }
         controller.onPress = { [weak model] in if let ago = $0 { model?.pressBegan(ago: ago) } else { model?.pressEnded() } }
         controller.onTimeout = { [weak model] in model?.timedOut($0) }
+        panel.draft.onTyping = { [weak controller] in controller?.send(.typing($0)) }
         panel.onInteraction = { [weak controller] in controller?.panelInteraction() }
         panel.actions.dismiss = { [weak controller] in controller?.send(.dismiss) }
         panel.actions.openSettings = { [weak controller] in controller?.openSettings() }

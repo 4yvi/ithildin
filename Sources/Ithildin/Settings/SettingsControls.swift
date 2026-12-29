@@ -500,6 +500,11 @@ struct Heading: View {
     }
 }
 
+extension ContainerValues {
+    /// It only adds to the row above it.
+    @Entry var isLowRow = false
+}
+
 /// Rows on one card with lines between them.
 struct Rows<Content: View>: View {
     @ViewBuilder var content: () -> Content
@@ -509,7 +514,7 @@ struct Rows<Content: View>: View {
             Group(subviews: content()) { rows in
                 ForEach(rows) { row in
                     let isLast = row.id == rows.last?.id
-                    row.frame(minHeight: isLast ? 44 : 43).background(Look.card)
+                    row.frame(minHeight: (row.containerValues.isLowRow ? 38 : 44) - (isLast ? 0 : 1)).background(Look.card)
                     // It lies on the card too.
                     if !isLast { Look.line.background(Look.card).frame(height: 1) }
                 }

@@ -83,6 +83,17 @@ public enum Phrase: String, CaseIterable, Sendable {
     case about, hideApp, hideOthers, showAll, allToFront
     // The window about the app.
     case version, developmentBuild, aboutSummary, madeBy, sourceCode, reportBug, freeAndOpen, thirdParty
+    // The hints: the panel, the cards, their page.
+    case hints, hearingYou, hintsOff, hintsReady, hintsHearOthers, hintsHearCall, hintsHearYou, interview
+    case workMeeting, askByVoice, finishQuestion, question, typeQuestion, pinCard, closeCard, startingClaude
+    case thinking, searchingDeeper, noAnswerFound, foldersChecked, claudeAtLimit, recordingGoesOn, questionKept
+    case noClaudeCode, oldClaudeCode, claudeNeedsLogin, claudeIsSilent, noSpeechModel, noMicrophoneAccess
+    case noCallAudioAccess, allowMicrophone, allowCallAudio, openSettings, hintsNote, showHints, whereClaudeLooks
+    case mainFolder, mainFolderNote, remove, allProjects, allProjectsNote, otherFolder, otherFolderNote, add
+    case lookDeeper, lookDeeperNote, hintsPrivacy, hintsInRussian, hintCard, answerLength, answerShort, answerNormal
+    case answerDetailed, cardLife, cardLifeNote, timerGlow, glowNone, glowWeak, glowNormal, glowBright, colorAndLight
+    case hintColorNote, lightOfTheNotch, openEffects, hotKey, hotKeyNote, hotKeyNone, hotKeyPress, hotKeyTaken
+    case hintLightNote
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -606,5 +617,75 @@ public enum Phrase: String, CaseIterable, Sendable {
     reportBug|Report a bug|Сообщить об ошибке
     freeAndOpen|Free and open source, MIT license.|Бесплатно, открытый код, лицензия MIT.
     thirdParty|Third-party components|Сторонние компоненты
+    hints|Hints|Подсказки
+    hearingYou|Listening to you|Слушает вас
+    hintsOff|off|выключены
+    hintsReady|ready, the microphone is off|наготове, микрофон выключен
+    hintsHearOthers|listening to the others|слушаю собеседников
+    hintsHearCall|listening to the others, without a recording|слушаю собеседников, без записи
+    hintsHearYou|listening to you|слушаю вас
+    interview|Interview|Интервью
+    workMeeting|Work meeting|Рабочая встреча
+    askByVoice|Ask by voice|Спросить голосом
+    finishQuestion|Finish the question|Закончить вопрос
+    question|Question|Вопрос
+    typeQuestion|Or type a question and press Return|Или напечатайте вопрос и нажмите Enter
+    pinCard|Pin|Закрепить
+    closeCard|Close|Закрыть
+    startingClaude|starting Claude Code…|запускаю Claude Code…
+    thinking|thinking…|думаю…
+    searchingDeeper|not in the folders, looking deeper…|в папках нет, ищу глубже…
+    noAnswerFound|There is no answer in the notes.|Ответа в записях нет.
+    foldersChecked|the folders have been checked|проверены папки
+    claudeAtLimit|Claude does not answer now: the limit is used up.|Claude сейчас не отвечает: закончился лимит.
+    recordingGoesOn|The recording goes on as usual|Запись идёт как обычно
+    questionKept|The question is kept and can be asked again later|Вопрос сохранён, можно повторить позже
+    noClaudeCode|Claude Code has not been found on this Mac|Claude Code на этом Mac не найден
+    oldClaudeCode|Claude Code is too old, update it|Claude Code устарел, обновите его
+    claudeNeedsLogin|Claude Code asks you to log in|Нужен вход в Claude Code
+    claudeIsSilent|Claude has not answered in time|Claude не ответил вовремя
+    noSpeechModel|The speech model is not on this Mac yet|Модели речи на этом Mac ещё нет
+    noMicrophoneAccess|No access to the microphone|Нет доступа к микрофону
+    noCallAudioAccess|No access to the sound of the calls|Нет доступа к звуку звонков
+    allowMicrophone|Allow the microphone|Разрешить микрофон
+    allowCallAudio|Allow the sound|Разрешить звук
+    openSettings|Open Settings|Открыть настройки
+    hintsNote|Short answers to questions: in a meeting and when you ask one yourself.|Короткие ответы на вопросы: на встрече и когда спросите сами.
+    showHints|Hints in the panel of the notch|Подсказки в панели выреза
+    whereClaudeLooks|Where Claude looks for answers|Где Claude ищет ответы
+    mainFolder|Main folder|Основная папка
+    mainFolderNote|Answers are looked for here first|Ответы ищутся сначала здесь
+    remove|Remove|Убрать
+    allProjects|Know all my projects|Знать обо всех моих проектах
+    allProjectsNote|The folders where you have started Claude Code. New ones are added by themselves|Папки, где вы запускали Claude Code. Новые добавляются сами
+    otherFolder|Another folder|Другая папка
+    otherFolderNote|Notes, transcripts, documents|Заметки, расшифровки, документы
+    add|Add|Добавить
+    lookDeeper|Look deeper if the folders have no answer|Искать глубже, если в папках ответа нет
+    lookDeeperNote|One more, longer search through the files of the same folders|Ещё один поиск, подольше, по файлам этих же папок
+    hintsPrivacy|The text of the question and the pieces found in the folders go to Claude. The sound stays on this Mac.|Текст вопроса и найденные в папках куски уходят в Claude. Звук остаётся на этом Mac.
+    hintsInRussian|Live speech is understood only in Russian for now. A typed question may be in any language.|Живая речь пока распознаётся только русская. Напечатать вопрос можно на любом языке.
+    hintCard|Card|Карточка
+    answerLength|Answer|Ответ
+    answerShort|Short|Коротко
+    answerNormal|Normal|Обычно
+    answerDetailed|Detailed|Подробно
+    cardLife|How long it is seen|Сколько видна
+    cardLifeNote|The time stands still while the pointer is on the card|Пока мышь на карточке, время стоит
+    timerGlow|Glow of the timer|Свечение таймера
+    glowNone|None|Нет
+    glowWeak|Weak|Слабое
+    glowNormal|Normal|Обычное
+    glowBright|Bright|Яркое
+    colorAndLight|Color and light|Цвет и свет
+    hintColorNote|The microphone and the light of the notch, the timer of the card|Микрофон и свет у выреза, таймер на карточке
+    lightOfTheNotch|Light of the notch|Подсветка выреза
+    openEffects|Open “Effects”|Открыть «Эффекты»
+    hotKey|Keyboard shortcut|Сочетание клавиш
+    hotKeyNote|Begins and ends a question from any program|Начать и закончить вопрос из любой программы
+    hotKeyNone|Not set|Не задано
+    hotKeyPress|Press the keys|Нажмите клавиши
+    hotKeyTaken|Another program uses this shortcut already. Choose another one.|Это сочетание уже занято другой программой. Выберите другое.
+    hintLightNote|The light around the notch while hints are on. The color is chosen on the page “Hints”.|Свет вокруг выреза, пока включены подсказки. Цвет выбирается на странице «Подсказки».
     """
 }

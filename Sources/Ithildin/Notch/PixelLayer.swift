@@ -142,8 +142,8 @@ struct PixelView: NSViewRepresentable {
     enum Content: Equatable {
         case art(Art, mode: String)
         case mark(Mark)
-        /// The microphone of a recording, on this frame until another one comes.
-        case voice(Int)
+        /// A microphone, on this frame until another one comes.
+        case voice(Int, Art)
     }
 
     var content: Content
@@ -186,8 +186,8 @@ struct PixelView: NSViewRepresentable {
             key.mode = mode
         case .mark(let mark):
             key.mark = mark
-        case .voice(let number):
-            (key.art, key.mode) = (.mic, "voice")
+        case .voice(let number, let art):
+            (key.art, key.mode) = (art, "voice")
             frame = number
         }
         let shown = Shown(key: key, isStill: isStill || reduceMotion || frame != nil, frame: frame)

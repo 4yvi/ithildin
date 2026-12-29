@@ -1,4 +1,5 @@
 import AppKit
+import HintCore
 import ImageIO
 import IthildinKit
 import LightCore
@@ -21,6 +22,7 @@ enum SnapshotCommand {
         var scenery = options.scene
         scenery.isFrozen = true
         let world = DemoWorld(scenery)
+        world.hintSettings = options.settings.hints
         world.isRussian = options.settings.language == .ru
         let model = IslandModel(services: world.services, settings: options.settings), builder = model.builder
         let panel = PanelHost(
@@ -68,12 +70,23 @@ enum SnapshotCommand {
         }
         let frame = LightComposer.frame(scene, light, bursts: &queue, nowMs: options.timeMs, hoverSeed: seed)
 
-        let canvas = CGSize(width: options.screenWidth, height: options.height ?? ((size.height + 90) * zoom).rounded(.up))
+        let cards = hintCards(model, screenWidth: options.screenWidth)
+        // The cards begin under the menu bar of the screen, whatever the size of the notch.
+        let top = options.barHeight + CardMetrics.underBar, bottom = cards.last.map { top + $0.frame.maxY + 40 } ?? 0
+        let canvas = CGSize(width: options.screenWidth, height: options.height ?? max(((size.height + 90) * zoom).rounded(.up), bottom))
         let context = try makeContext(canvas, scale: options.scale)
         guard Backdrop.draw(options.backdrop, in: context, size: canvas) else {
             throw LaunchOptions.Problem(message: "cannot read \(options.backdrop)")
         }
         guard let base = context.data else { return }
+        let left = options.screenWidth - CardMetrics.margin - (cards.first?.frame.width ?? 0)
+        shade(cards.map { $0.frame.offsetBy(dx: left, dy: top) }, in: context, scale: options.scale, canvas: canvas)
+        for card in cards {
+            context.saveGState()
+            context.translateBy(x: left, y: top + card.frame.minY)
+            draw(card, size: card.frame.size, in: context)
+            context.restoreGState()
+        }
         // From here on in points of the notch.
         context.scaleBy(x: zoom, y: zoom)
         let pixels = PixelCanvas(
@@ -93,6 +106,40 @@ enum SnapshotCommand {
         bar.arrange(viewWidth: size.width, barWidth: size.barWidth, scale: size.barScale)
         bar.render(in: context)
         try write(context, to: path)
+    }
+
+    /// The shadow the system draws around the window: never on a card.
+    private static func shade(_ cards: [CGRect], in context: CGContext, scale: Double, canvas: CGSize) {
+        if cards.isEmpty { return }
+        let shapes = CGMutablePath(), outside = CGMutablePath()
+        for card in cards { shapes.addRoundedRect(in: card, cornerWidth: CardMetrics.radius, cornerHeight: CardMetrics.radius) }
+        outside.addRect(CGRect(origin: .zero, size: canvas))
+        outside.addPath(shapes)
+        context.saveGState()
+        context.addPath(outside)
+        context.clip(using: .evenOdd)
+        context.setShadow(offset: CGSize(width: 0, height: -14 * scale), blur: 34 * scale, color: CGColor(gray: 0, alpha: 0.53))
+        context.addPath(shapes)
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fillPath()
+        context.restoreGState()
+    }
+
+    /// The stack as the real window has it, without the window.
+    private static func hintCards(_ model: IslandModel, screenWidth: Double) -> [HintCardView] {
+        let cards = model.services.hints.cards, width = CardMetrics.width(screenWidth: screenWidth)
+        let style = CardStyle(settings: model.settings, services: model.services)
+        let views = cards.map { HintCardView($0, style: style, width: width, isStill: true) }
+        // A screen of 16 by 10.
+        let layout = StackLayout.arrange(
+            heights: views.map(\.height), folded: views.map(\.foldedHeight), available: screenWidth * 0.625 - 60, pinned: Set(cards.indices.filter { cards[$0].isPinned })
+        )
+        return layout.places.map { place in
+            let view = views[place.index]
+            view.isFolded = place.isFolded
+            view.frame = CGRect(x: 0, y: place.y, width: width, height: place.height)
+            return view
+        }
     }
 
     /// Two seconds into the talk. Both speak when nothing else is said.
@@ -130,6 +177,7 @@ enum SnapshotCommand {
         var scenery = options.scene
         scenery.isFrozen = true
         let world = DemoWorld(scenery)
+        world.hintSettings = options.settings.hints
         world.isRussian = options.settings.language == .ru
         return IslandModel(services: options.hasNoServices ? NoServices.make() : world.services, settings: options.settings)
     }

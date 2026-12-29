@@ -73,12 +73,12 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
 /// Nothing looks different until something is chosen.
 @Test func theUsualLightIsThatOfTheState() {
     let settings = Settings()
-    for state in StateID.allCases {
+    for state in StateID.allCases where state.spec.part != .hint {
         let shine = settings.shine(of: state, content: StateContent()), spec = state.spec
         #expect(shine.motion == spec.motion && shine.work == .spark && shine.colors == [spec.color] && !shine.goesOnUnderBursts)
         #expect(settings.burstCount(of: state) == spec.bursts && settings.burst(of: state) == (spec.bursts > 0 ? .rays : nil), "\(state)")
     }
-    #expect(StateID.allCases.filter(\.lasts) == [.work, .ask, .err, .soon, .last, .begun, .offer, .rec, .call, .stop, .trans, .sync])
+    #expect(StateID.allCases.filter(\.lasts) == [.work, .ask, .err, .soon, .last, .begun, .offer, .rec, .call, .stop, .trans, .sync, .hint, .hear])
 }
 
 @Test func aChosenLightGivesWayToACalmOne() {
@@ -106,4 +106,17 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     #expect(machine.handle(.activity([.rec], byUser: false), settings: settings).isEmpty)
     settings.lightsUpWhenDone = false
     #expect(machine.handle(.activity([.done, .rec], byUser: false), settings: settings).isEmpty)
+}
+
+@Test func aMeetingHasTheLightOfTheHints() {
+    var settings = Settings(), content = StateContent()
+    content.shinesAs = .hint
+    let usual = settings.shine(of: .rec, content: content)
+    #expect(usual.motion == .run && usual.work == .breath && usual.colors == [Palette.hint] && usual.goesOnUnderBursts)
+    settings.effects[.hint] = .init(light: .work(.dash), lightColor: Palette.violet)
+    settings.effects[.rec].light = .work(.wave)
+    let chosen = settings.shine(of: .rec, content: content)
+    #expect(chosen == settings.shine(of: .hear, content: StateContent()) && chosen.work == .dash && chosen.colors == [Palette.violet])
+    // Claude at work beside them keeps his own.
+    #expect(settings.shine(of: .work, content: StateContent()).colors == [StateID.work.spec.color])
 }
