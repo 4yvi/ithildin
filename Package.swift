@@ -35,8 +35,10 @@ let package = Package(
         .target(name: "PixelCore", dependencies: ["IthildinKit"]),
         // Short sounds, counted from notes: no files. And what the owner has chosen of them.
         .target(name: "SoundCore"),
+        // Live hints: what was asked, where the answer is, and the cards. No UI, no processes.
+        .target(name: "HintCore", dependencies: ["IthildinKit"]),
         // What the notch shows and when: settings, states, their order, opening and closing, texts.
-        .target(name: "NotchCore", dependencies: ["IthildinKit", "LightCore", "PixelCore", "SoundCore"]),
+        .target(name: "NotchCore", dependencies: ["IthildinKit", "LightCore", "PixelCore", "SoundCore", "HintCore"]),
         // A day of meetings: who overlaps whom, links, and the numbers of every way to draw it.
         .target(name: "CalendarCore", dependencies: ["IthildinKit"]),
         .target(name: "ClaudeCore", dependencies: ["IthildinKit"]),
@@ -49,12 +51,13 @@ let package = Package(
         .executableTarget(name: "ithildin-hook", path: "Sources/IthildinHook"),
         .executableTarget(name: "Ithildin", dependencies: [
             "IthildinKit", "LightCore", "PixelCore", "SoundCore", "NotchCore",
-            "CalendarCore", "ClaudeCore", "RecorderCore", "SpeechCore", "SyncCore", "CountryCore"
+            "CalendarCore", "ClaudeCore", "RecorderCore", "SpeechCore", "SyncCore", "CountryCore", "HintCore"
         ] + speechDependencies),
         .testTarget(name: "IthildinKitTests", dependencies: ["IthildinKit"]),
         .testTarget(name: "LightCoreTests", dependencies: ["LightCore"]),
         .testTarget(name: "PixelCoreTests", dependencies: ["PixelCore"]),
         .testTarget(name: "SoundCoreTests", dependencies: ["SoundCore"]),
+        .testTarget(name: "HintCoreTests", dependencies: ["HintCore"]),
         .testTarget(name: "NotchCoreTests", dependencies: ["NotchCore"]),
         .testTarget(name: "CalendarCoreTests", dependencies: ["CalendarCore"]),
         .testTarget(name: "ClaudeCoreTests", dependencies: ["ClaudeCore"]),
