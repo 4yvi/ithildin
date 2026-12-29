@@ -12,7 +12,7 @@ MIC = ["...###...", "..#####..", "..#####..", "..#####..", "#.#####.#", "#.#####
 SHEET = ["#######..", "#.....##.", "#.....###", "#.......#", "#.#####.#", "#.......#", "#.#####.#", "#.......#", "#.#####.#",
          "#.......#", "#########"]
 # Name, percent that differs from the majority, seconds for 50 minutes of sound, colour of the model as a whole.
-MODELS = [("GigaAM v4", 6.1, 40, GREEN), ("TinyASR", 11.0, 34, YELLOW), ("Whisper", 13.2, 135, YELLOW), ("Apple", 24.4, 88, RED)]
+MODELS = [("GigaAM v4", 6.5, 40, GREEN), ("TinyASR", 10.8, 34, YELLOW), ("Whisper", 12.9, 135, YELLOW), ("Apple", 25.1, 107, RED)]
 CELLS, PERCENT_PER_CELL, SECONDS_PER_CELL = 20, 1.25, 7
 TEXTS = {
     "speech.svg": {

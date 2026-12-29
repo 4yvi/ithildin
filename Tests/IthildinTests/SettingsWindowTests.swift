@@ -142,7 +142,7 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
     #expect(try card("Whisper").label == "Whisper, default, 574 MB" && card("GigaAM").label == "GigaAM, for Russian, 254 MB")
     #expect(bench.controls.contains { $0.label == language })
     #expect(bench.controls.contains { control in
-        [control.label, control.value as? String].contains("TinyASR, fair. Disagrees with the majority: 11.0%. Time for 50 min of sound: 34 s. Only for comparison, cannot be chosen")
+        [control.label, control.value as? String].contains("TinyASR, fair. Disagrees with the majority: 10.8%. Time for 50 min of sound: 34 s. Only for comparison, cannot be chosen")
     })
     try bench.press("Apple, part of macOS")
     #expect(bench.island.settings.speechModel == .apple && bench.controls.contains { $0.label == language })

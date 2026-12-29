@@ -17,10 +17,10 @@ public enum SpeechComparison {
     }
 
     public static let results = [
-        Result(name: "GigaAM v4", model: .giga, percent: 6.1, seconds: 40, grade: .best),
-        Result(name: "TinyASR", model: nil, percent: 11.0, seconds: 34, grade: .fair),
-        Result(name: "Whisper", model: .whisper, percent: 13.2, seconds: 135, grade: .fair),
-        Result(name: "Apple", model: .apple, percent: 24.4, seconds: 88, grade: .poor)
+        Result(name: "GigaAM v4", model: .giga, percent: 6.5, seconds: 40, grade: .best),
+        Result(name: "TinyASR", model: nil, percent: 10.8, seconds: 34, grade: .fair),
+        Result(name: "Whisper", model: .whisper, percent: 12.9, seconds: 135, grade: .fair),
+        Result(name: "Apple", model: .apple, percent: 25.1, seconds: 107, grade: .poor)
     ]
 
     /// Of one bar.

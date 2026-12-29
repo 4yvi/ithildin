@@ -80,6 +80,6 @@ import Testing
     let models = SpeechComparison.results.map { "(\"\($0.name)\", \($0.percent), \($0.seconds), \(colors[$0.grade] ?? ""))" }
     #expect(script.contains("MODELS = [" + models.joined(separator: ", ") + "]"))
     #expect(script.contains("= \(SpeechComparison.cells), \(SpeechComparison.percentPerCell), \(Int(SpeechComparison.secondsPerCell))\n"))
-    #expect(SpeechComparison.results.map(SpeechComparison.percentCells) == [5, 9, 11, 20])
-    #expect(SpeechComparison.results.map(SpeechComparison.timeCells) == [6, 5, 19, 13])
+    #expect(SpeechComparison.results.map(SpeechComparison.percentCells) == [5, 9, 10, 20])
+    #expect(SpeechComparison.results.map(SpeechComparison.timeCells) == [6, 5, 19, 15])
 }

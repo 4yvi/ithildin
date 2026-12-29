@@ -111,7 +111,9 @@ Each recording is a folder with `me.m4a` (your microphone), `others.m4a` (everyo
 
 ![The summary of a recording](docs/screenshots/reader.png)
 
-The first transcript needs about 3 GB of models, which are downloaded once: Whisper large-v3-turbo, the Silero voice detector and Qwen3-4B-Instruct. Every model is compared with a known checksum. Models that Meeting Reporter has downloaded are used where they are. The summary is written by a small model: check names, numbers and dates against the transcript.
+The first transcript needs about 3 GB of models, which are downloaded once: Whisper large-v3-turbo, the Silero voice detector and Qwen3-4B-Instruct. GigaAM, 254 MB, is downloaded as soon as you choose it, a language for Apple's model by macOS. Every model is compared with a known checksum. Models that Meeting Reporter has downloaded are used where they are. The summary is written by a small model: check names, numbers and dates against the transcript.
+
+**Transcribe again** in the window with the texts writes another transcript with another model, as long as the sound is there. It stands beside the first one, which stays as it is, and so does the summary.
 
 > **Recording consent.** Many countries and companies require everyone on the call to agree to being recorded. Tell people you are recording. You are responsible for complying with the law.
 
@@ -125,11 +127,11 @@ Ithildin turns the sound of a meeting into text on your Mac, with a model you ch
 
 | | GigaAM v4 | TinyASR | Whisper large-v3-turbo | Apple dictation |
 | --- | --- | --- | --- | --- |
-| Disagrees with the majority, 5 calls | **6.1%** | 11.0% | 13.2% | 24.4% |
-| Disagrees with the majority, a whole call of 68 minutes | **5.4%** | 11.5% | 13.6% | 22.0% |
-| Time for 50 minutes of sound | 40 s | **34 s** | 2 min 15 s | 1 min 28 s |
-| Time for the whole call, both tracks | 1 min 52 s | **1 min 24 s** | 4 min 13 s | 3 min 52 s |
-| Size of the model | 253 MB | **38 MB** | 574 MB | part of macOS |
+| Disagrees with the majority, 5 calls | **6.5%** | 10.8% | 12.9% | 25.1% |
+| Disagrees with the majority, a whole call of 68 minutes | **5.6%** | 11.7% | 13.8% | 22.7% |
+| Time for 50 minutes of sound | 40 s | **34 s** | 2 min 15 s | 1 min 47 s |
+| Time for the whole call, both tracks | 1 min 57 s | **1 min 24 s** | 4 min 13 s | 4 min 33 s |
+| Size of the model | 254 MB | **38 MB** | 574 MB | part of macOS |
 | Languages | Russian, English | 75, in packs | about 100 | over 30, one at a time |
 | Licence | MIT | GPL-3.0 | MIT | part of macOS |
 | In Ithildin | yes, for Russian | no | default | yes |
@@ -145,8 +147,8 @@ Ithildin turns the sound of a meeting into text on your Mac, with a model you ch
 <summary>How we compared</summary>
 
 - **Recordings.** Five real work calls in Russian with English terms: five minutes of each, microphone and call audio as separate tracks, 50 minutes in all. Then one whole call of 68 minutes, 136 minutes of sound. The calls are confidential, so neither the sound nor the texts are published.
-- **Where.** A MacBook Pro with M1 Pro and 16 GB, one model at a time, nothing sent anywhere. Whisper ran on the GPU, GigaAM and TinyASR on six processor threads; Apple's model decides for itself.
-- **Versions.** GigaAM v4 e2e RNN-T int8 through onnx-asr 0.13; TinyASR, the `en-ru-uk` pack, beam 4; Whisper large-v3-turbo q5_0 through whisper.cpp with the Silero voice detector, set up as in Ithildin; Apple's `DictationTranscriber` for ru-RU on macOS 27.3. Apple's newer `SpeechTranscriber` does not know Russian.
+- **Where.** A MacBook Pro with M1 Pro and 16 GB, one model at a time. No sound and no text was sent to any service. Whisper ran on the GPU, GigaAM and TinyASR on six processor threads; Apple's model decides for itself.
+- **Versions.** GigaAM v4 e2e RNN-T int8 through ONNX Runtime 1.32, as in Ithildin; TinyASR, the `en-ru-uk` pack, beam 4; Whisper large-v3-turbo q5_0 through whisper.cpp with the Silero voice detector, set up as in Ithildin; Apple's `DictationTranscriber` for ru-RU on macOS 27.3, as in Ithildin, which plays it pauses so that the times of the words are right; that costs it some time. Apple's newer `SpeechTranscriber` does not know Russian.
 - **Score.** Nobody has typed these calls by hand, so there is no true error rate. We lined the four texts up word by word. Where at least two of the other three models heard the same word, we counted how often this one had another word or none. Case, punctuation, fillers such as "um" and a few tiny words such as "well" and "and" do not count.
 - **Limits.** The score shows agreement, not truth: one model can be right against three. Five calls are few. GigaAM's lead over the others is larger than chance would explain, the gap between TinyASR and Whisper is not. Other languages, voices and microphones may give another order.
 
@@ -157,7 +159,9 @@ Ithildin turns the sound of a meeting into text on your Mac, with a model you ch
 No accounts, no analytics, no server of ours. Ithildin goes online for two things only:
 
 - **Country**: [api.ipify.org](https://www.ipify.org) is asked for your IP address over HTTPS every second and when the network changes; not while the screen is asleep. It sees the address, as any site does. [ip-api.com](https://ip-api.com) is told the address only when it is a new one, to name its country, or is asked instead when ipify does not answer. Its free plan has no HTTPS, so the network you are on can see that request and forge the answer, and it is for non-commercial use. Switch off *Show country* and no requests are made.
-- **Models**: downloaded from huggingface.co before the first transcript.
+- **Models**: downloaded from huggingface.co before the first transcript, GigaAM when you choose it. A language for Apple's model comes from Apple.
+
+GigaAM runs on ONNX Runtime, a library by Microsoft whose official build reports how it is used. Ithildin switches that off and runs GigaAM in a program of its own that has no access to the network; without that protection it does not start.
 
 Recordings, transcripts, summaries, calendar events and what Claude Code does are handled on this Mac. Calendar sync writes through the macOS calendar, which passes the changes on to your calendar accounts as usual: the work calendar gets blocks without titles, places or people, the personal one gets full copies of work events. The recordings folder is yours to choose; a folder in a cloud drive goes to that cloud.
 
