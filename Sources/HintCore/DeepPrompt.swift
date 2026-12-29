@@ -3,6 +3,7 @@ import Foundation
 /// What the model that looks for itself is told. It has no tools: it asks for words, and the program answers with pieces of
 /// its own index. So it sees nothing that may not be read.
 public enum DeepPrompt {
+    public static let warmUp = "<warm/>"
     public static let mostTurns = 3
     static let mostWords = 4, longestListing = 6000
 
@@ -57,5 +58,6 @@ public enum DeepPrompt {
     If the pieces do not answer the question, finish with the single word NONE on the first line and, on the second, the
     closest thing you found, if any: "- …".
     Never invent a status, a date, a name or a number. Do not write the dates of the notes: the program adds them.
+    If the message is <warm/>, answer NONE.
     """
 }

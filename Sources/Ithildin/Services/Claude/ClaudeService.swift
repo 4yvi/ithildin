@@ -69,6 +69,8 @@ final class ClaudeService: ClaudeProviding {
     private func receive(_ message: HookServer.Message) {
         change {
             switch message {
+            case .event(let envelope, let request) where folder.isOurs(envelope.pid):
+                if let request { server?.drop(request) }
             case .event(let envelope, let request):
                 let outcome = tracker.apply(envelope, request: request, canShow: canShow(), now: Date())
                 if let request {

@@ -9,6 +9,8 @@ public struct CardDeck: Equatable, Sendable {
     public var life: Int
     private var count = 0
     private var asked: [(id: Int, stems: Set<String>, at: Date)] = []
+    /// They have a number, but are not on the screen yet.
+    private var expected: Set<Int> = []
     private var lastTurn = Date.distantPast
 
     public init(life: Int = HintSettings().lifeSeconds) { self.life = life }
@@ -21,11 +23,12 @@ public struct CardDeck: Equatable, Sendable {
 
     // MARK: - New ones
 
-    /// The card that has answered the same a moment ago. Its time begins anew, and no other one is needed.
+    /// The card on the screen that has answered the same a moment ago, or is about to. Its time begins anew, and no other one
+    /// is needed.
     public mutating func repeated(_ question: String, now: Date) -> Int? {
         let stems = Set(Stemmer.terms(question))
         if stems.isEmpty { return nil }
-        asked.removeAll { now.timeIntervalSince($0.at) > Self.repeatSeconds }
+        asked = asked.filter { now.timeIntervalSince($0.at) <= Self.repeatSeconds && isGood($0.id) }
         let same = asked.last { Double($0.stems.intersection(stems).count) >= Self.alike * Double($0.stems.union(stems).count) }
         guard let same else { return nil }
         if let at = index(same.id), Self.isFinished(cards[at].status) { startTimer(at, now: now) }
@@ -40,14 +43,37 @@ public struct CardDeck: Equatable, Sendable {
         return turn
     }
 
-    @discardableResult
-    public mutating func add(_ question: String, isOwn: Bool, status: CardStatus = .waiting(.thinking), now: Date) -> Int {
+    /// The number of a card that will be shown later.
+    public mutating func expect(_ question: String, now: Date) -> Int {
         count += 1
         asked.append((count, Set(Stemmer.terms(question)), now))
-        cards.append(HintCard(id: count, question: question, isOwn: isOwn, status: status))
+        expected.insert(count)
+        return count
+    }
+
+    public mutating func forget(_ id: Int) { expected.remove(id) }
+
+    @discardableResult
+    public mutating func add(_ question: String, isOwn: Bool, status: CardStatus = .waiting(.thinking), now: Date) -> Int {
+        let id = expect(question, now: now)
+        show(id, question, isOwn: isOwn, status: status)
+        return id
+    }
+
+    public mutating func show(_ id: Int, _ question: String, isOwn: Bool, status: CardStatus = .waiting(.thinking)) {
+        guard expected.remove(id) != nil else { return }
+        cards.append(HintCard(id: id, question: question, isOwn: isOwn, status: status))
         // What its owner has pinned stays, however many there are.
         if cards.count > Self.most, let old = cards.dropLast().firstIndex(where: { !$0.isPinned && !$0.isHovered }) { cards.remove(at: old) }
-        return count
+    }
+
+    /// Whether its answer is good for the same question.
+    private func isGood(_ id: Int) -> Bool {
+        if expected.contains(id) { return true }
+        return switch self[id]?.status {
+        case .waiting, .writing, .done: true
+        case .none?, .limit, .trouble, nil: false
+        }
     }
 
     // MARK: - Their way
@@ -62,19 +88,17 @@ public struct CardDeck: Equatable, Sendable {
 
     public mutating func close(_ id: Int) { cards.removeAll { $0.id == id } }
 
-    public mutating func pin(_ id: Int, _ isPinned: Bool, now: Date) {
-        guard let at = index(id), cards[at].isPinned != isPinned else { return }
-        cards[at].isPinned = isPinned
-        if Self.isFinished(cards[at].status) { startTimer(at, now: now) }
-    }
+    /// The time stands while the card is pinned or the pointer is over it, and goes on from there.
+    public mutating func pin(_ id: Int, _ isPinned: Bool, now: Date) { hold(id, now: now) { $0.isPinned = isPinned } }
+    public mutating func hover(_ id: Int, _ isOver: Bool, now: Date) { hold(id, now: now) { $0.isHovered = isOver } }
 
-    /// The time stands while the pointer is over the card.
-    public mutating func hover(_ id: Int, _ isOver: Bool, now: Date) {
-        guard let at = index(id), cards[at].isHovered != isOver else { return }
-        cards[at].isHovered = isOver
+    private mutating func hold(_ id: Int, now: Date, _ change: (inout HintCard) -> Void) {
+        guard let at = index(id) else { return }
+        change(&cards[at])
+        let isHeld = cards[at].isPinned || cards[at].isHovered
         switch cards[at].timer {
-        case .running(let end) where isOver: cards[at].timer = .paused(left: max(end.timeIntervalSince(now), 0))
-        case .paused(let left) where !isOver: cards[at].timer = .running(endsAt: now.addingTimeInterval(left))
+        case .running(let end) where isHeld: cards[at].timer = .paused(left: max(end.timeIntervalSince(now), 0))
+        case .paused(let left) where !isHeld: cards[at].timer = .running(endsAt: now.addingTimeInterval(left))
         default: break
         }
     }
@@ -97,16 +121,16 @@ public struct CardDeck: Equatable, Sendable {
     private func index(_ id: Int) -> Int? { cards.firstIndex { $0.id == id } }
 
     private mutating func startTimer(_ at: Int, now: Date) {
-        if cards[at].isPinned || life <= 0 {
+        if life <= 0 {
             cards[at].timer = .never
-        } else if cards[at].isHovered {
+        } else if cards[at].isPinned || cards[at].isHovered {
             cards[at].timer = .paused(left: Double(life))
         } else {
             cards[at].timer = .running(endsAt: now.addingTimeInterval(Double(life)))
         }
     }
 
-    private static func isFinished(_ status: CardStatus) -> Bool {
+    public static func isFinished(_ status: CardStatus) -> Bool {
         switch status {
         case .waiting, .writing: false
         case .done, .none, .limit, .trouble: true

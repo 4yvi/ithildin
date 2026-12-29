@@ -44,10 +44,10 @@ struct NoteIndexTests {
     }
 
     @Test func secretsAreNotRead() {
-        for name in [".env", "id_rsa", "id_rsa.txt", "API-Tokens.md", "server.key.txt", "hints.md", "transcript.giga.md", "photo.png"] {
+        for name in [".env", "id_rsa", "id_rsa.txt", "API-Tokens.md", "server.key.txt", "hints.md", "transcript.giga.md", "photo.png", "SSH.md", "api-key.md", "мои пароли.txt", "Доступы.md", "токены.md"] {
             #expect(!HintExclusions.isOpen(file: name), "\(name)")
         }
-        #expect(HintExclusions.isOpen(file: "TASKS.md") && HintExclusions.isOpen(file: "notes.TXT"))
+        #expect(["TASKS.md", "keyboard.md", "доступность.md"].allSatisfy(HintExclusions.isOpen(file:)) && HintExclusions.isOpen(file: "notes.TXT"))
         #expect(["private", "Secrets", ".git", "node_modules"].allSatisfy(HintExclusions.isClosed(folder:)))
     }
 

@@ -19,11 +19,13 @@ final class HintIndexer: @unchecked Sendable {
     }
 
     struct Limits: Sendable {
-        var files = 5000, bytes = 64 << 20, fileBytes = 512 << 10, depth = 12
+        var files = 5000, bytes = 64 << 20, fileBytes = 512 << 10, depth = 12, folders = 20_000
         /// Seconds between two looks for changes, and how old the last one may be when a question comes.
         var pause = 300.0, freshness = 30.0
         /// A question that comes while the notes are read for the first time waits this long.
         var patience = 3.0
+        /// And this long for a look at what has changed.
+        var glance = 0.15
     }
 
     struct Count: Equatable, Sendable {
@@ -32,6 +34,9 @@ final class HintIndexer: @unchecked Sendable {
         var found = 0
         var isComplete = false
     }
+
+    /// Of work in one go. A question gets in between.
+    private static let slice = Duration.milliseconds(50)
 
     private let queue = DispatchQueue(label: "ithildin.hints.index", qos: .utility)
     private let limits: Limits
@@ -44,7 +49,7 @@ final class HintIndexer: @unchecked Sendable {
     // Only on `queue`.
     private var index = NoteIndex(), plan: Plan?
     private var isReading = false, hasRead = false
-    private var lookedAt = ContinuousClock.now, lookTook = Duration.zero
+    private var lookedAt = ContinuousClock.now
     private var held: [Int: () -> Void] = [:], heldCount = 0
     private var clock: (any DispatchSourceTimer)?
 
@@ -97,12 +102,11 @@ final class HintIndexer: @unchecked Sendable {
             queue.async(qos: .userInitiated) {
                 let answer = { continuation.resume(returning: ask(&self.index)) }
                 if self.plan == nil { return answer() }
-                if !self.hasRead { return self.hold(answer) }
-                let isOld = ContinuousClock.now - self.lookedAt > .seconds(self.limits.freshness)
-                // Where a look takes long the answer comes first.
-                if isOld && self.lookTook < .milliseconds(300) { self.lookAgain() }
-                answer()
-                if isOld { self.lookAgain() }
+                if !self.hasRead { return self.hold(answer, for: self.limits.patience) }
+                // One that comes while it is being looked at gets what there is.
+                if self.isReading || ContinuousClock.now - self.lookedAt <= .seconds(self.limits.freshness) { return answer() }
+                self.hold(answer, for: self.limits.glance)
+                self.lookAgain()
             }
         }
     }
@@ -118,11 +122,11 @@ final class HintIndexer: @unchecked Sendable {
         self.clock = clock
     }
 
-    private func hold(_ answer: @escaping () -> Void) {
+    private func hold(_ answer: @escaping () -> Void, for seconds: Double) {
         heldCount += 1
         let number = heldCount
         held[number] = answer
-        queue.asyncAfter(deadline: .now() + limits.patience) { self.held.removeValue(forKey: number)?() }
+        queue.asyncAfter(deadline: .now() + seconds) { self.held.removeValue(forKey: number)?() }
     }
 
     private func release() {
@@ -132,34 +136,36 @@ final class HintIndexer: @unchecked Sendable {
     }
 
     private func lookAgain() {
-        if isReading || ContinuousClock.now - lookedAt < .seconds(1) { return }
+        if isReading { return }
         look(lock.withLock { newest })
     }
 
     private func look(_ run: Int) {
         guard isCurrent(run), let plan else { return }
         isReading = true
-        let began = ContinuousClock.now
-        guard let (files, found) = walk(plan, run) else { return }
-        let known = Set(files.map(\.path))
+        walk(NoteWalk(plan, limits), run)
+    }
+
+    private func walk(_ walk: NoteWalk, _ run: Int) {
+        guard isCurrent(run) else { return }
+        if !walk.goOn(until: .now + Self.slice) { return queue.async { self.walk(walk, run) } }
+        let files = walk.files, known = Set(files.map(\.path))
         for old in index.allFiles where !known.contains(old.path) { index.remove(path: old.path) }
         let changed = files.filter { file in
             guard let old = index.file(at: file.path) else { return true }
             return (old.root, old.isMain, old.size, old.modified) != (file.root, file.isMain, file.size, file.modified)
         }
-        lookTook = ContinuousClock.now - began
-        read(changed[...], of: files.count, found: found, run)
+        read(changed[...], of: files.count, found: walk.found, run)
     }
 
-    /// A little at a time, so that a question gets in between.
     private func read(_ files: ArraySlice<NoteFile>, of count: Int, found: Int, _ run: Int) {
         guard isCurrent(run) else { return }
-        let end = ContinuousClock.now + .milliseconds(50)
+        let end = ContinuousClock.now + Self.slice
         var rest = files
         while var file = rest.popFirst() {
             autoreleasepool {
                 // One that cannot be read is remembered too: otherwise it would be tried every time.
-                let data = (try? Data(contentsOf: URL(fileURLWithPath: file.path))) ?? Data()
+                let data = Self.content(of: file.path, atMost: limits.fileBytes) ?? Data()
                 let chunks = NoteChunker.chunks(String(data: data, encoding: .utf8) ?? "", isMarkdown: !file.path.lowercased().hasSuffix(".txt"))
                 file.title = chunks.first?.headings.first ?? ""
                 index.replace(file: file, chunks: chunks)
@@ -181,34 +187,85 @@ final class HintIndexer: @unchecked Sendable {
 
     private func isCurrent(_ run: Int) -> Bool { lock.withLock { newest == run } }
 
-    /// Nil when it is not wanted any more.
-    private func walk(_ plan: Plan, _ run: Int) -> (files: [NoteFile], found: Int)? {
-        var files: [NoteFile] = [], seen: Set<String> = [], bytes = 0, steps = 0
-        for place in plan.places {
-            guard let root = strdup(place.path) else { continue }
+    /// Only of a usual file. It may have become something else since it was found: a link, or a pipe with nobody at its end.
+    private static func content(of path: String, atMost most: Int) -> Data? {
+        let file = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        if file < 0 { return nil }
+        defer { close(file) }
+        var info = stat()
+        guard fstat(file, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= most else { return nil }
+        // It may be growing: the rest comes with the next look.
+        var bytes = [UInt8](repeating: 0, count: Int(info.st_size) + 1), count = 0
+        while count < bytes.count {
+            let more = bytes.withUnsafeMutableBytes { Darwin.read(file, $0.baseAddress.map { $0 + count }, $0.count - count) }
+            if more < 0 && errno == EINTR { continue }
+            if more < 0 { return nil }
+            if more == 0 { break }
+            count += more
+        }
+        return Data(bytes[..<count])
+    }
+}
+
+/// A walk through the folders that can be interrupted. Used on one queue only.
+private final class NoteWalk: @unchecked Sendable {
+    private(set) var files: [NoteFile] = []
+    var found: Int { seen.count }
+
+    private var places: ArraySlice<HintIndexer.Place>
+    private let closed: Set<String>, limits: HintIndexer.Limits
+    private var place: HintIndexer.Place?, tree: UnsafeMutablePointer<FTS>?
+    private var seen: Set<String> = [], bytes = 0, folders = 0
+
+    init(_ plan: HintIndexer.Plan, _ limits: HintIndexer.Limits) { (places, closed, self.limits) = (plan.places[...], Set(plan.closed), limits) }
+
+    deinit { if let tree { fts_close(tree) } }
+
+    /// True when it is over.
+    func goOn(until end: ContinuousClock.Instant) -> Bool {
+        var steps = 0
+        while true {
+            if tree == nil && !open() { return true }
+            guard let tree, let entry = fts_read(tree) else {
+                tree.map { _ = fts_close($0) }
+                tree = nil
+                continue
+            }
+            look(at: entry, in: tree)
+            steps += 1
+            if folders > limits.folders { return true }
+            if steps % 64 == 0 && ContinuousClock.now > end { return false }
+        }
+    }
+
+    /// The next folder. False when there is none.
+    private func open() -> Bool {
+        while let next = places.popFirst() {
+            guard let root = strdup(next.path) else { continue }
             defer { free(root) }
             var roots = [root, nil]
-            guard let tree = fts_open(&roots, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, nil) else { continue }
-            defer { fts_close(tree) }
-            while let entry = fts_read(tree) {
-                steps += 1
-                if steps % 256 == 0 && !isCurrent(run) { return nil }
-                let level = Int(entry.pointee.fts_level), kind = Int32(entry.pointee.fts_info)
-                guard kind == FTS_D || kind == FTS_F, let info = entry.pointee.fts_statp?.pointee else { continue }
-                let path = String(cString: entry.pointee.fts_path), name = String(path[(path.lastIndex(of: "/").map(path.index(after:)) ?? path.startIndex)...])
-                let isAway = info.st_flags & UInt32(SF_DATALESS) != 0
-                if kind == FTS_D {
-                    let isClosed = level > 0 && (HintExclusions.isClosed(folder: name) || plan.closed.contains(path))
-                    if isClosed || isAway || level >= limits.depth { fts_set(tree, entry, FTS_SKIP) }
-                    continue
-                }
-                guard !isAway, info.st_size <= limits.fileBytes, HintExclusions.isOpen(file: name), seen.insert(path).inserted else { continue }
-                if files.count >= limits.files || bytes + Int(info.st_size) > limits.bytes { continue }
-                bytes += Int(info.st_size)
-                let modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9)
-                files.append(NoteFile(path: path, root: place.path, isMain: place.isMain, size: Int(info.st_size), modified: modified))
-            }
+            tree = fts_open(&roots, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, nil)
+            place = next
+            if tree != nil { return true }
         }
-        return (files, seen.count)
+        return false
+    }
+
+    private func look(at entry: UnsafeMutablePointer<FTSENT>, in tree: UnsafeMutablePointer<FTS>) {
+        let level = Int(entry.pointee.fts_level), kind = Int32(entry.pointee.fts_info)
+        guard kind == FTS_D || kind == FTS_F, let info = entry.pointee.fts_statp?.pointee, let place else { return }
+        let path = String(cString: entry.pointee.fts_path), name = String(path[(path.lastIndex(of: "/").map(path.index(after:)) ?? path.startIndex)...])
+        let isAway = info.st_flags & UInt32(SF_DATALESS) != 0
+        if kind == FTS_D {
+            folders += 1
+            let isClosed = level > 0 && (HintExclusions.isClosed(folder: name) || closed.contains(path))
+            if isClosed || isAway || level >= limits.depth { fts_set(tree, entry, FTS_SKIP) }
+            return
+        }
+        guard !isAway, info.st_size <= limits.fileBytes, HintExclusions.isOpen(file: name), seen.insert(path).inserted else { return }
+        if files.count >= limits.files || bytes + Int(info.st_size) > limits.bytes { return }
+        bytes += Int(info.st_size)
+        let modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9)
+        files.append(NoteFile(path: path, root: place.path, isMain: place.isMain, size: Int(info.st_size), modified: modified))
     }
 }

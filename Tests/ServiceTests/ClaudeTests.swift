@@ -302,6 +302,11 @@ struct ClaudeTests {
         guard case .file(let file)? = found[11] else { throw TooLong() }
         #expect(file.name == "Star map" && file.host == "example.terminal")
         #expect(SessionFolder(url: home.appendingPathComponent("nowhere")).readAll().isEmpty)
+        // 11 works for the hints, and 15 was started by one that does.
+        var hidden = folder
+        hidden.ours = { [11, 40] }
+        hidden.processes.parent = { [15: 39, 39: 40, 16: 5][$0] }
+        #expect(Set(hidden.readAll().keys) == [16, 17, 18] && hidden.read(11) == .none && hidden.isOurs(15) && !hidden.isOurs(16))
     }
 
     /// Sessions that were there before us are listed, but they are no news. Their names come along with the events.

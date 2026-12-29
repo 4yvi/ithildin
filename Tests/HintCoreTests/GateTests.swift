@@ -32,12 +32,16 @@ struct UtteranceJoinerTests {
         // The next one begins before the words of this one are known.
         joiner.speechBegan(.them, at: 5)
         joiner.add(phrase(2.4, 4.6, "How would you cool it?"))
-        #expect(joiner.closed(now: 5.4).isEmpty)
+        #expect(joiner.closed(now: 5.4).map(\.text) == ["We have a dome. How would you cool it?"])
         joiner.add(phrase(5, 8, "Because we tried."))
-        #expect(joiner.closed(now: 8.1).map(\.text) == ["We have a dome. How would you cool it?"])
         joiner.speechBegan(.them, at: 8.3)
         joiner.quiet(.them)
         #expect(joiner.closed(now: 8.8).map(\.text) == ["Because we tried."] && joiner.nextDeadline == nil)
+        // Its words come when the next one speaks already.
+        joiner.speechBegan(.them, at: 9.3)
+        joiner.speechBegan(.them, at: 12)
+        joiner.add(phrase(9.3, 11.5, "And who pays?"))
+        #expect(joiner.closed(now: 12.1).map(\.text) == ["And who pays?"])
     }
 }
 

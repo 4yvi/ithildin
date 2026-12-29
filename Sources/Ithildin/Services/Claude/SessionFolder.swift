@@ -7,6 +7,8 @@ struct Processes: Sendable {
     var begun: @Sendable (Int32) -> Date?
     /// The program with windows it runs in.
     var program: @Sendable (Int32) -> RunningProgram?
+    /// The one that has started it.
+    var parent: @Sendable (Int32) -> Int32? = { _ in nil }
 
     static let live = Processes(
         begun: { pid in
@@ -25,6 +27,11 @@ struct Processes: Sendable {
                 if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular { return RunningProgram(app) }
             }
             return nil
+        },
+        parent: { pid in
+            var info = proc_bsdshortinfo()
+            let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+            return proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size ? Int32(info.pbsi_ppid) : nil
         }
     )
 }
@@ -34,8 +41,23 @@ struct Processes: Sendable {
 struct SessionFolder: Sendable {
     var url: URL
     var processes = Processes.live
+    /// Those that work for the hints. They are no sessions of the owner.
+    var ours: @Sendable () -> Set<Int32> = { ClaudeProcess.running }
 
     static let largest = 64 << 10, mostFiles = 200
+
+    /// Whether it is one of ours, or was started by one of them.
+    func isOurs(_ pid: Int32) -> Bool {
+        let ours = ours()
+        if ours.isEmpty { return false }
+        var next: Int32? = pid
+        for _ in 0...5 {
+            guard let pid = next, pid > 1 else { return false }
+            if ours.contains(pid) { return true }
+            next = processes.parent(pid)
+        }
+        return false
+    }
 
     /// Every process that still runs, with the program around it.
     func readAll() -> [Int32: SessionReading] {
@@ -43,7 +65,7 @@ struct SessionFolder: Sendable {
         defer { close(folder) }
         var readings: [Int32: SessionReading] = [:]
         for pid in Self.pids(in: folder) where readings.count < Self.mostFiles {
-            guard let begun = processes.begun(pid) else { continue }
+            guard let begun = processes.begun(pid), !isOurs(pid) else { continue }
             var reading = Self.read(pid, begun: begun, in: folder)
             if case .file(var file) = reading {
                 file.host = processes.program(pid)?.id
@@ -55,7 +77,7 @@ struct SessionFolder: Sendable {
     }
 
     func read(_ pid: Int32) -> SessionReading {
-        guard let begun = processes.begun(pid), let folder = open() else { return .none }
+        guard !isOurs(pid), let begun = processes.begun(pid), let folder = open() else { return .none }
         defer { close(folder) }
         return Self.read(pid, begun: begun, in: folder)
     }

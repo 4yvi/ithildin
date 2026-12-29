@@ -27,6 +27,9 @@ struct DeepSearch {
         _ request: AnswerRequest, _ first: String, _ onFind: ([String]) -> Void, _ onBody: @escaping (CardBody) -> Void
     ) async -> ClaudeAnswer {
         let end = ContinuousClock.now + patience
+        // Whether it really has no tools is only known after a first message. That one says nothing.
+        let awake = await process.ask(DeepPrompt.warmUp, patience: .init(words: nil, whole: patience))
+        guard case .done = awake else { return Task.isCancelled ? .dropped : ClaudeAnswer(awake) }
         var message = first, notes: [Int: NoteHit] = [:], seen: Set<String> = []
         for turn in 0...DeepPrompt.mostTurns {
             var parser = AnswerParser(length: request.length), text = ""

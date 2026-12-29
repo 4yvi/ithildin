@@ -15,12 +15,12 @@ struct HintMachineTests {
             #expect(machine.phase == .meeting(isRecorded: false))
             #expect(machine.take(.meeting(isOn: true, isRecorded: true), now: now) == [.listen(.init(others: .recording, me: .recording))])
             // The connection is lost for a moment.
-            #expect(machine.take(.meeting(isOn: false, isRecorded: false), now: now) == [.listen(.nothing)])
+            #expect(machine.take(.meeting(isOn: false, isRecorded: false), now: now).isEmpty && machine.phase == .meeting(isRecorded: true))
             _ = machine.take(.meeting(isOn: true, isRecorded: false), now: now + 5)
             #expect(machine.take(.tick, now: now + 11).isEmpty && machine.nextDeadline == nil)
             _ = machine.take(.meeting(isOn: false, isRecorded: false), now: now + 20)
-            #expect(machine.nextDeadline == (isEarly ? nil : now + 30))
-            #expect(machine.take(.tick, now: now + 30) == (isEarly ? [] : [.stop]) && machine.isOn == isEarly)
+            #expect(machine.take(.tick, now: now + 29).isEmpty && machine.nextDeadline == now + 30)
+            #expect(machine.take(.tick, now: now + 30) == [.listen(.nothing)] + (isEarly ? [] : [.stop]) && machine.isOn == isEarly)
         }
     }
 
@@ -38,7 +38,8 @@ struct HintMachineTests {
         _ = machine.take(.microphone, now: now + 10)
         _ = machine.take(.speech, now: now + 11)
         #expect(machine.take(.microphone, now: now + 12) == [.flush])
-        #expect(machine.take(.phrase("Who?"), now: now + 12.5) == [.ask("Who?"), .listen(.nothing)])
+        #expect(machine.take(.phrase("Who?"), now: now + 12.5).isEmpty)
+        #expect(machine.take(.quiet, now: now + 12.6) == [.ask("Who?"), .listen(.nothing)])
         #expect(machine.take(.typed("  "), now: now).isEmpty && machine.take(.setOn(false), now: now) == [.stop])
         #expect(machine.take(.typed("Why?"), now: now) == [.start, .ask("Why?")] && machine.isOn)
     }
@@ -64,6 +65,11 @@ struct CardDeckTests {
         deck.update(first, status: .done, now: now)
         #expect(deck.repeated("А когда приедет стекло купола", now: now + 20) == first && deck.nextEnd == now + 80)
         #expect(deck.repeated("Когда приедет краска?", now: now + 20) == nil && deck.repeated("Когда приедет стекло купола?", now: now + 130) == nil)
+        deck.close(first)
+        let second = deck.add("Когда приедет стекло купола?", isOwn: false, now: now + 20)
+        #expect(deck.repeated("Когда приедет стекло купола?", now: now + 30) == second)
+        deck.update(second, status: .none, now: now + 40)
+        #expect(deck.repeated("Когда приедет стекло купола?", now: now + 50) == nil)
         for number in 0..<9 { deck.add("Question \(number)", isOwn: false, now: now) }
         #expect(deck.cards.count == 8 && deck.turn(now: now) == now && deck.turn(now: now + 1) == now + 4)
     }

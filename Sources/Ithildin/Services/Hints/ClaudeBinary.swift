@@ -4,10 +4,10 @@ import IthildinKit
 
 /// Where Claude Code is and how it is started for the hints: without tools, hooks, connections and a kept session.
 struct ClaudeBinary: Sendable {
-    enum Role: Sendable {
+    enum Role: String, Sendable {
         case gate, answer, deep
 
-        /// What wakes it up. A process for one question needs none.
+        /// What wakes it up.
         var warmUp: String { self == .gate ? GatePrompt.warmUp : AnswerPrompt.warmUp }
     }
 
@@ -28,7 +28,7 @@ struct ClaudeBinary: Sendable {
         folder = home.url.appendingPathComponent("hints/cwd", isDirectory: true)
         // Nothing else of CLAUDE* and ANTHROPIC*, so a key of the API is never used by accident.
         self.environment = environment.filter {
-            ["USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"].contains($0.key) && !$0.value.isEmpty
+            ["USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"].contains($0.key.uppercased()) && !$0.value.isEmpty
         }
         self.environment["HOME"] = userHome.path
         self.environment["LANG"] = "en_US.UTF-8"

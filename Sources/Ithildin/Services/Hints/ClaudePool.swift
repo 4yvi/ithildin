@@ -6,7 +6,8 @@ import HintCore
 @MainActor
 final class ClaudePool {
     struct Limits {
-        var gate = Duration.seconds(2.5), firstWords = Duration.seconds(6), answer = Duration.seconds(20), warmUp = Duration.seconds(20)
+        /// `gate` is for the wait and the answer together.
+        var gate = Duration.seconds(3), firstWords = Duration.seconds(6), answer = Duration.seconds(20), warmUp = Duration.seconds(20)
         /// For everything a deep search does.
         var deep = Duration.seconds(25)
         /// A question waits this long for a process that is ready.
@@ -57,6 +58,8 @@ final class ClaudePool {
     private let now: () -> Date
     /// After every change of `isWarm` and `trouble`.
     private let onChange: () -> Void
+    /// What every answer has cost, those that only wake a process up too.
+    var onUsage: (ClaudeBinary.Role, ClaudeResult) -> Void = { _, _ in }
 
     private var binary: ClaudeBinary?
     private var slots: [Slot] = []
@@ -64,7 +67,14 @@ final class ClaudePool {
     private var limitEnds: Date?
     private var deepProcess: ClaudeProcess?, deepRunning = false, deepWaiting: CheckedContinuation<Bool, Never>?
 
-    private(set) var trouble: HintTrouble? { didSet { if trouble != oldValue { onChange() } } }
+    /// What only time or the owner can mend.
+    private var block: HintTrouble? { didSet { tell(oldValue ?? (deadRoles.isEmpty ? nil : .silent)) } }
+    /// Those of whom no process works. An answer of the others does not mend that.
+    private var deadRoles: Set<ClaudeBinary.Role> = [] { didSet { tell(block ?? (oldValue.isEmpty ? nil : .silent)) } }
+    var trouble: HintTrouble? { block ?? (deadRoles.isEmpty ? nil : .silent) }
+    private func tell(_ old: HintTrouble?) { if trouble != old { onChange() } }
+    /// One start. What was asked in an earlier one is not for this one.
+    private var run = 0
     /// Questions are answered without a wait from now on.
     private(set) var isWarm = false { didSet { if isWarm != oldValue { onChange() } } }
 
@@ -80,11 +90,13 @@ final class ClaudePool {
     func start(_ binary: ClaudeBinary?) {
         if isOn { return }
         guard let binary else {
-            trouble = .noClaude
+            block = .noClaude
             return
         }
-        (self.binary, trouble, limitEnds) = (binary, nil, nil)
-        slots = [Slot(.gate), Slot(.answer), Slot(.answer)]
+        (self.binary, block, limitEnds, deadRoles) = (binary, nil, nil, [])
+        run += 1
+        // Of each a second one stands by.
+        slots = [Slot(.gate), Slot(.gate), Slot(.answer), Slot(.answer)]
         let begun = slots
         begun.forEach(fill)
         if !begun.contains(where: { $0.worker != nil }) { return giveUp(.noClaude) }
@@ -98,13 +110,14 @@ final class ClaudePool {
     /// Everybody who waits is told at once. `atOnce`: the app quits.
     func stop(atOnce: Bool = false) {
         empty(atOnce: atOnce)
-        trouble = nil
+        block = nil
     }
 
     /// Whether this is a question. Nil when there is no answer in time: then an obvious question has to go on without.
     func judge(_ message: String) async -> GateVerdict? {
-        guard mayAsk(), case .ready(let slot, let worker) = await take(.gate, isOwn: false) else { return nil }
-        let ending = await worker.process.ask(message, patience: .init(words: nil, whole: limits.gate))
+        let end = ContinuousClock.now + limits.gate
+        guard mayAsk(), case .ready(let slot, let worker) = await take(.gate, isOwn: false, wait: limits.gate) else { return nil }
+        let ending = await worker.process.ask(message, patience: .init(words: nil, whole: end - .now))
         let isFine = settle(ending, slot, worker)
         guard isFine, case .done(let result) = ending else { return nil }
         return GateVerdict(result.text)
@@ -112,12 +125,13 @@ final class ClaudePool {
 
     /// Writes a card. `onBody` gets it while it is written. The task may be cancelled: whoever has not begun does not begin.
     func answer(_ request: AnswerRequest, isOwn: Bool, onBody: @escaping (CardBody) -> Void) async -> ClaudeAnswer {
+        let run = run
         var last = ClaudeAnswer.trouble(.silent)
         for _ in 0..<2 {
             guard mayAsk() else { return .trouble(trouble ?? .silent) }
-            switch await take(.answer, isOwn: isOwn) {
+            switch await take(.answer, isOwn: isOwn, wait: limits.wait) {
             case .dropped: return .dropped
-            case .nobody: return isOn || trouble != nil ? .trouble(trouble ?? .silent) : .dropped
+            case .nobody: return isOver(run) ? .dropped : .trouble(trouble ?? .silent)
             case .ready(let slot, let worker):
                 if Task.isCancelled {
                     release(slot, worker)
@@ -137,7 +151,7 @@ final class ClaudePool {
                     parser.finish()
                     return .answer(parser, notes: worker.notes)
                 }
-                if !isOn && trouble == nil { return .dropped }
+                if isOver(run) { return .dropped }
                 last = ClaudeAnswer(ending)
                 if last != .trouble(.silent) { return last }
                 // The other process begins from the first word.
@@ -153,6 +167,7 @@ final class ClaudePool {
         onFind: ([String]) -> Void, onBody: @escaping (CardBody) -> Void
     ) async -> ClaudeAnswer {
         guard mayAsk(), let binary else { return .trouble(trouble ?? .silent) }
+        let run = run
         if deepRunning {
             if deepWaiting != nil { return .dropped }
             guard await withCheckedContinuation({ deepWaiting = $0 }) else { return .dropped }
@@ -163,13 +178,14 @@ final class ClaudePool {
             deepWaiting?.resume(returning: true)
             deepWaiting = nil
         }
-        if Task.isCancelled || !isOn { return .dropped }
+        if Task.isCancelled || run != self.run || !isOn { return .dropped }
         guard let launch = try? binary.launch(.deep), let process = try? ClaudeProcess(launch) else { return .trouble(.silent) }
         deepProcess = process
+        process.onResult = { [weak self] in self?.onUsage(.deep, $0) }
         let deep = DeepSearch(process: process, patience: limits.deep, search: search)
         let answer = await deep.run(request, searched: searched, listing: listing, onFind: onFind, onBody: onBody)
-        deepProcess = nil
-        if !isOn { return trouble.map { .trouble($0) } ?? .dropped }
+        if deepProcess === process { deepProcess = nil }
+        if isOver(run) { return .dropped }
         if case .trouble(let trouble) = answer, trouble != .silent { note(trouble) }
         return answer
     }
@@ -179,14 +195,17 @@ final class ClaudePool {
     /// The limit is tried again when it should be over, and only because somebody asks.
     private func mayAsk() -> Bool {
         guard isOn else { return false }
-        if case .limit = trouble, let limitEnds, now() >= limitEnds { (trouble, self.limitEnds) = (nil, nil) }
-        return trouble == nil || trouble == .silent
+        if case .limit = block, let limitEnds, now() >= limitEnds { (block, self.limitEnds) = (nil, nil) }
+        return block == nil
     }
+
+    /// Switched off since then, not given up because of a trouble.
+    private func isOver(_ run: Int) -> Bool { run != self.run || !isOn && block == nil }
 
     private func note(_ trouble: HintTrouble) {
         if case .limit(let until) = trouble {
             limitEnds = until.map { max($0, now()) } ?? now().addingTimeInterval(limits.limitPause)
-            self.trouble = trouble
+            block = trouble
         } else {
             giveUp(trouble)
         }
@@ -195,12 +214,13 @@ final class ClaudePool {
     /// Nothing will get better by itself.
     private func giveUp(_ trouble: HintTrouble) {
         empty(atOnce: false)
-        self.trouble = trouble
+        block = trouble
     }
 
     private func empty(atOnce: Bool) {
         let workers = slots.flatMap { [$0.worker, $0.next] }.compactMap(\.self)
         slots = []
+        deadRoles = []
         workers.forEach { atOnce ? $0.process.stopNow() : $0.process.stop() }
         let left = waiting
         waiting = []
@@ -228,6 +248,7 @@ final class ClaudePool {
         }
         let worker = Worker(process)
         if slot.worker == nil { slot.worker = worker } else { slot.next = worker }
+        process.onResult = { [weak self, role = slot.role] in self?.onUsage(role, $0) }
         process.onGone = { [weak self, weak worker] in
             if let self, let worker, isMine(slot, worker) { replace(slot, worker, hasFailed: true) }
         }
@@ -235,7 +256,7 @@ final class ClaudePool {
             let ending = await process.ask(slot.role.warmUp, patience: .init(words: nil, whole: limits.warmUp))
             if case .done = ending, isMine(slot, worker) {
                 worker.isWarm = true
-                if trouble == .silent { trouble = nil }
+                deadRoles.remove(slot.role)
                 moveOn(slot)
             } else {
                 settle(ending, slot, worker)
@@ -255,13 +276,14 @@ final class ClaudePool {
         case .done(let result):
             worker.turns += 1
             worker.tokens = result.inputTokens ?? 0
-            if trouble == .silent { trouble = nil }
             release(slot, worker)
             return true
         case .refused(.login), .refused(.limit):
             if case .trouble(let trouble) = ClaudeAnswer(ending) { note(trouble) }
             // Asleep, but well: the limit ends some day.
             if isMine(slot, worker) && worker.process.isUsable && worker.isWarm { release(slot, worker) } else { replace(slot, worker, hasFailed: false) }
+        // A gate that is slow once is no reason to do without one.
+        case .silent where slot.role == .gate && worker.isWarm: replace(slot, worker, hasFailed: false)
         case .refused(.busy), .silent, .gone: replace(slot, worker, hasFailed: true)
         }
         return false
@@ -273,10 +295,10 @@ final class ClaudePool {
         slot.forget(worker)
         if hasFailed { slot.failures.append(.now) }
         // With a limit there is nothing to wake it up with. The next question starts it.
-        if slot.worker == nil && (trouble == nil || trouble == .silent) { fill(slot) }
+        if slot.worker == nil && block == nil { fill(slot) }
         moveOn(slot)
         if !slots.contains(where: { $0.role == slot.role && $0.worker != nil }) {
-            if trouble == nil { trouble = .silent }
+            deadRoles.insert(slot.role)
             let left = waiting.filter { $0.role == slot.role }
             waiting.removeAll { $0.role == slot.role }
             left.forEach { $0.continuation.resume(returning: .nobody) }
@@ -312,7 +334,7 @@ final class ClaudePool {
         return nil
     }
 
-    private func take(_ role: ClaudeBinary.Role, isOwn: Bool) async -> Turn {
+    private func take(_ role: ClaudeBinary.Role, isOwn: Bool, wait: Duration) async -> Turn {
         // After a limit, or when there have been too many failures for a while.
         for slot in slots where slot.role == role && slot.worker == nil { fill(slot) }
         if let (slot, worker) = free(role) {
@@ -327,7 +349,7 @@ final class ClaudePool {
             last.continuation.resume(returning: .dropped)
         }
         count += 1
-        let number = count, wait = limits.wait
+        let number = count
         let timer = Task {
             try? await Task.sleep(for: wait)
             if Task.isCancelled { return }

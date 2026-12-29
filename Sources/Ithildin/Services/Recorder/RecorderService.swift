@@ -27,6 +27,8 @@ final class RecorderService: RecorderProviding {
 
     /// `isTranscribing` is different now: the hints may take more or less of the Mac, see `LiveSpeech.refresh`.
     var onTranscribing: () -> Void = {}
+    /// The owner has been asked for the sound and has answered.
+    var onAccess: () -> Void = {}
     var isTranscribing: Bool { transcriber.isBusy }
     private var wasTranscribing = false
 
@@ -120,7 +122,9 @@ final class RecorderService: RecorderProviding {
     private var plan: (settings: Settings, old: MeetingReporterImport, shown: RecorderTakeoverPlan)?
     private var planNumber = 0
     private var watch = CallWatch()
-    private var isStarted = false, isAllowed = false, isListening = false
+    private var isStarted = false, isAllowed = false
+    /// Whether it would notice a call.
+    private(set) var isListening = false
 
     private var recording: Recording?
     /// The microphone is being opened.
@@ -1103,6 +1107,7 @@ final class RecorderService: RecorderProviding {
         world.access.ask { [weak self] in
             guard let self else { return }
             if self.soundAccess == .granted { self.problem = nil }
+            self.onAccess()
             self.onChange()
         }
     }

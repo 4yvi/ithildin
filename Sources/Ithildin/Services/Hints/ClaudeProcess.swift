@@ -1,5 +1,6 @@
 import Foundation
 import HintCore
+import Synchronization
 
 /// One Claude Code that takes a message at a time and keeps running. It remembers what it was asked before.
 @MainActor
@@ -20,7 +21,8 @@ final class ClaudeProcess {
     }
 
     /// All that run now, those on their way out too. The list of sessions leaves them out.
-    private(set) static var running: Set<Int32> = []
+    nonisolated static var running: Set<Int32> { known.withLock { $0 } }
+    private nonisolated static let known = Mutex<Set<Int32>>([])
 
     private struct Turn {
         var number: Int
@@ -37,6 +39,8 @@ final class ClaudeProcess {
     private var end: Ending?
     /// It has left by itself while nobody asked it anything.
     var onGone: () -> Void = {}
+    /// Every answer, to count what it has cost.
+    var onResult: (ClaudeResult) -> Void = { _ in }
     private var limit: (isReached: Bool, resetsAt: Date?)?
 
     init(_ launch: ChildProcess.Launch) throws {
@@ -47,13 +51,13 @@ final class ClaudeProcess {
             DispatchQueue.main.async { self?.take(event) }
         } onEnd: { [weak self] end in
             DispatchQueue.main.async {
-                Self.running.remove(name.number)
+                _ = Self.known.withLock { $0.remove(name.number) }
                 self?.hasLeft(end.lastLine)
             }
         }
         self.child = child
         name.number = child.identifier
-        Self.running.insert(child.identifier)
+        _ = Self.known.withLock { $0.insert(child.identifier) }
     }
 
     var identifier: Int32 { child?.identifier ?? 0 }
@@ -107,7 +111,9 @@ final class ClaudeProcess {
         case .limit(let isReached, let resetsAt): limit = (isReached, resetsAt)
         case .retry(let error, let status, let resetsAt):
             if let refusal = ClaudeRefusal(retry: error, status: status, resetsAt: resetsAt ?? limit?.resetsAt) { finish(.refused(refusal), isLast: true) }
-        case .result(let result): finish(result.isError ? .refused(ClaudeRefusal(result, limit: limit)) : .done(result))
+        case .result(let result):
+            onResult(result)
+            finish(result.isError ? .refused(ClaudeRefusal(result, limit: limit)) : .done(result))
         case .other: break
         }
     }

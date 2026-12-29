@@ -14,7 +14,7 @@ struct AnswerTests {
         let retry = event(#"{"type":"system","subtype":"api_retry","error":"rate_limit","error_status":429,"usage_limit":{"resets_at":1790000100}}"#)
         #expect(retry == .retry(error: "rate_limit", status: 429, resetsAt: now + 100))
         #expect(event(#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1790000100}}"#) == .limit(isReached: false, resetsAt: now + 100))
-        let refused = ClaudeResult(text: "Limit", isError: true, status: 429, inputTokens: 12)
+        let refused = ClaudeResult(text: "Limit", isError: true, status: 429, inputTokens: 12, cachedTokens: 10)
         #expect(event(#"{"type":"result","is_error":true,"api_error_status":429,"result":"Limit","usage":{"input_tokens":2,"cache_read_input_tokens":10}}"#) == .result(refused))
         #expect(ClaudeRefusal(refused, limit: (false, now + 100)) == .limit(until: now + 100))
         #expect(event("Warning: something") == nil && event("[1]") == nil)

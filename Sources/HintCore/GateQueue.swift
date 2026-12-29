@@ -6,6 +6,8 @@ public struct GateRequest: Equatable, Sendable {
     public var context: [Utterance]
     /// The last question the owner has got a card for.
     public var previous: String
+    /// When its last word was said.
+    public var end: Double
 }
 
 /// Remembers what is said and hands over what may be a question, one at a time. Times as in `UtteranceJoiner`.
@@ -63,7 +65,7 @@ public struct GateQueue: Sendable {
         asked = (count, next)
         let words = next.said.text.split(separator: " ")
         let before = previous.flatMap { now - $0.at <= Self.previousSeconds ? $0.text : nil } ?? ""
-        return GateRequest(id: count, utterance: words.suffix(Self.mostWords).joined(separator: " "), context: context(of: next, words), previous: before)
+        return GateRequest(id: count, utterance: words.suffix(Self.mostWords).joined(separator: " "), context: context(of: next, words), previous: before, end: next.said.end)
     }
 
     /// The question for a card, if it was one. `verdict` is nil when the model has not answered: then an obvious question
@@ -80,7 +82,7 @@ public struct GateQueue: Sendable {
             remember(question.text, now: now)
             return question
         case nil:
-            guard asked.what.said.endsAsQuestion else { return nil }
+            guard QuestionCue.isObvious(asked.what.said.text) else { return nil }
             let words = asked.what.said.text.split(separator: " ").suffix(Self.mostWords).joined(separator: " ")
             let question = GateQuestion(asked: words, mode: mode)
             remember(question.text, now: now)
@@ -128,7 +130,11 @@ public struct GateQueue: Sendable {
     private func context(of what: Waiting, _ words: [Substring]) -> [Utterance] {
         var context: [Utterance] = [], length = 0
         func add(_ said: Utterance) -> Bool {
-            if context.count >= Self.mostContext || length + said.text.count > Self.contextLength { return false }
+            let room = Self.contextLength - length
+            if context.count >= Self.mostContext || room < 40 { return false }
+            var said = said
+            // The end of a long one is what the question goes on from.
+            if said.text.count > room { said.text = "…" + said.text.suffix(room - 1) }
             context.append(said)
             length += said.text.count
             return true

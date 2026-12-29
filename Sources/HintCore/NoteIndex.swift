@@ -95,6 +95,8 @@ public struct NoteIndex: Sendable {
     /// Nil where a file has gone or was read anew.
     private var chunks: [Kept?] = []
     private var files: [NoteFile?] = []
+    /// Places in `files` that nobody needs any more.
+    private var spare: [Int32] = []
     private var places: [String: (file: Int32, chunks: Range<Int>)] = [:]
     private var living = 0, length = 0
     /// In the order of the alphabet, for looking by a beginning. Out of date when words have been added.
@@ -113,8 +115,8 @@ public struct NoteIndex: Sendable {
 
     public mutating func replace(file: NoteFile, chunks new: [NoteChunk]) {
         remove(path: file.path)
-        let number = Int32(files.count), first = chunks.count
-        files.append(file)
+        let number = spare.popLast() ?? Int32(files.count), first = chunks.count
+        if Int(number) == files.count { files.append(file) } else { files[Int(number)] = file }
         let name = Stemmer.words(file.name)
         for chunk in new {
             var counts: [Int32: UInt16] = [:], length = 0
@@ -140,6 +142,7 @@ public struct NoteIndex: Sendable {
     public mutating func remove(path: String) {
         guard let place = places.removeValue(forKey: path) else { return }
         files[Int(place.file)] = nil
+        spare.append(place.file)
         for index in place.chunks {
             length -= Int(chunks[index]?.length ?? 0)
             chunks[index] = nil

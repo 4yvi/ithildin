@@ -292,7 +292,7 @@ struct LaunchOptions: Equatable {
     }
 }
 
-private struct ArgumentReader {
+struct ArgumentReader {
     var rest: ArraySlice<String>
 
     mutating func next() -> String? { rest.popFirst() }

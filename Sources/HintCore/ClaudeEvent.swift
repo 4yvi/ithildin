@@ -34,7 +34,8 @@ public enum ClaudeEvent: Equatable, Sendable {
             let tokens = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].compactMap { usage?[$0] as? Int }
             self = .result(ClaudeResult(
                 text: json["result"] as? String ?? "", isError: json["is_error"] as? Bool ?? false, status: json["api_error_status"] as? Int,
-                inputTokens: tokens.isEmpty ? nil : tokens.reduce(0, +)
+                inputTokens: tokens.isEmpty ? nil : tokens.reduce(0, +), cachedTokens: usage?["cache_read_input_tokens"] as? Int ?? 0,
+                outputTokens: usage?["output_tokens"] as? Int ?? 0
             ))
         default: break
         }
@@ -48,12 +49,16 @@ public struct ClaudeResult: Equatable, Sendable {
     public var status: Int?
     /// All it has read for this answer, from its cache too.
     public var inputTokens: Int?
+    /// Of these, what came from its cache.
+    public var cachedTokens: Int
+    public var outputTokens: Int
 
-    public init(text: String, isError: Bool = false, status: Int? = nil, inputTokens: Int? = nil) {
+    public init(text: String, isError: Bool = false, status: Int? = nil, inputTokens: Int? = nil, cachedTokens: Int = 0, outputTokens: Int = 0) {
         self.text = text
         self.isError = isError
         self.status = status
         self.inputTokens = inputTokens
+        (self.cachedTokens, self.outputTokens) = (cachedTokens, outputTokens)
     }
 }
 

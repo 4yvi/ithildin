@@ -40,6 +40,8 @@ public struct UtteranceJoiner: Sendable {
         open.text += (open.text.isEmpty ? "" : " ") + text
         open.end = max(open.end, phrase.end)
         sides[phrase.voice]?.open = open
+        // The next speech may have begun before the words of this one were known.
+        if let next = sides[phrase.voice]?.speaking.first, next > open.end, open.endsAsQuestion || next >= open.end + Self.pause { return close(phrase.voice) }
         if open.end - open.start >= Self.longest || open.text.split(separator: " ").count >= Self.mostWords { close(phrase.voice) }
     }
 

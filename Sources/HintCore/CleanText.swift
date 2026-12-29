@@ -9,8 +9,9 @@ enum CleanText {
             let isHidden = scalar.properties.isDefaultIgnorableCodePoint || (scalar.properties.generalCategory == .control && scalar != "\n" && scalar != "\t")
             if !isHidden { clean.append(scalar) }
         }
-        // After the hidden ones have gone: they could stand between the two.
-        return String(clean).replacing("</", with: "<\u{2215}")
+        // After the hidden ones have gone: they could stand in between. No tag begins here, and no piece of a note but ours has a number.
+        return String(clean).replacing(/<(?=[\/A-Za-z!?])/, with: "\u{2039}")
+            .replacing(/^([ \t]*)\[(\d+)\]/.anchorsMatchLineEndings()) { "\($0.1)(\($0.2))" }
     }
 
     /// Not longer than this, cut between words.

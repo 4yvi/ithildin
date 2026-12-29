@@ -38,8 +38,11 @@ public struct AnswerParser: Equatable, Sendable {
         var lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
         // The beginning of a line does not tell yet what will become of it.
         if !isFinished, let last = lines.last, Self.isUnclear(last) { lines.removeLast() }
+        // Whatever it says before the answer is not for the card. Without any mark all of it is the answer, once that is certain.
+        let first = lines.firstIndex { $0.hasPrefix("L:") || Self.isNo($0) }
+        if first == nil && !isFinished { return }
         var part = Part.lead, source = "", points: [String] = []
-        for line in lines where !line.isEmpty {
+        for line in lines[(first ?? 0)...] where !line.isEmpty {
             var rest = line[...]
             if let marked = Self.marked(line) {
                 (part, rest) = marked
@@ -61,21 +64,29 @@ public struct AnswerParser: Equatable, Sendable {
         body.lead = CleanText.cut(body.lead, to: Self.longestLead)
         body.points = points.filter { !$0.isEmpty }.prefix(length == .short ? 1 : 4).map { CleanText.cut($0, to: Self.longestPoint) }
         body.example = length == .detailed ? CleanText.cut(body.example, to: Self.longestLead) : ""
+        readSource(source)
+    }
+
+    /// Numbers or one word. Anything else names nothing.
+    private mutating func readSource(_ source: String) {
+        let source = source.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        isGeneral = source.lowercased() == "general"
+        guard source.wholeMatch(of: /\[?\d+\]?(\s*,\s*\[?\d+\]?)*/) != nil else { return }
         for number in source.split(whereSeparator: { !$0.isNumber }).compactMap({ Int($0) }) where !sources.contains(number) { sources.append(number) }
-        isGeneral = sources.isEmpty && source.lowercased().hasPrefix("general")
     }
 
     private static func marked(_ line: String) -> (Part, Substring)? {
         for (mark, part) in [("L:", Part.lead), ("X:", .example), ("S:", .source), ("- ", .point), ("• ", .point)] where line.hasPrefix(mark) {
             return (part, line.dropFirst(mark.count))
         }
-        return nil
+        return line.prefixMatch(of: /\d+[.)]\s/).map { (.point, line[$0.range.upperBound...]) }
     }
 
-    private static func isNo(_ line: String) -> Bool { line.trimmingCharacters(in: .punctuationCharacters) == "NONE" }
+    private static func isNo(_ line: String) -> Bool { line.trimmingCharacters(in: .punctuationCharacters.union(.whitespaces)).uppercased() == "NONE" }
 
     private static func isUnclear(_ line: String) -> Bool {
-        ["L", "X", "S", "-", "•"].contains(line) || (!line.isEmpty && "NONE".hasPrefix(line)) || (line.hasPrefix("L:") && "NONE".hasPrefix(line.dropFirst(2).trimmingCharacters(in: .whitespaces)))
+        ["L", "X", "S", "-", "•"].contains(line) || line.wholeMatch(of: /\d+[.)]?/) != nil || (!line.isEmpty && "NONE".hasPrefix(line.uppercased()))
+            || (line.hasPrefix("L:") && "NONE".hasPrefix(line.dropFirst(2).trimmingCharacters(in: .whitespaces).uppercased()))
     }
 
     private static func joined(_ first: String, _ second: String) -> String {
