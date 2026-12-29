@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Fixed
+
+- A call or a recording that begins up to 3 minutes before a meeting takes its name from that meeting, not from the program of the call.
+
 ## [0.2.4]
 
 ### Added

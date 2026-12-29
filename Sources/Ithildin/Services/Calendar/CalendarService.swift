@@ -246,7 +246,8 @@ final class CalendarService: CalendarProviding {
         onChange()
     }
 
-    /// The meeting a recording that begins at this moment belongs to. Its `id` is the one of the events in the panel.
+    /// The meeting a call or a recording that begins at this moment belongs to, also one that is about to begin.
+    /// Its `id` is the one of the events in the panel.
     func meeting(at date: Date) -> Meeting? { agenda.meeting(at: date) }
 
     func hasMeeting(of call: OngoingCall, at date: Date) -> Bool { agenda.hasMeeting(of: call, at: date) }
