@@ -11,13 +11,11 @@ public struct SoundParts: Sendable {
     /// words are lost.
     static let longest: TimeInterval = 8
     static let pause: TimeInterval = 2
-    /// A cut is at the quietest moment, but not so soon after the one before.
+    /// A cut is at the quietest moment, but no part is shorter than this, unless the whole track is.
     static let shortest: TimeInterval = 3
     /// The loudness is counted in steps, a moment is a few of them.
     static let step: TimeInterval = 0.02
     static let moment = 15
-    /// A word may begin so much too early and still belong to the part after the pause.
-    static let tolerance: TimeInterval = 0.05
 
     /// The first sample of each part.
     let starts: [Int]
@@ -34,10 +32,12 @@ public struct SoundParts: Sendable {
             sums.append(sums[sums.count - 1] + samples[start..<min(samples.count, start + step)].reduce(0) { $0 + Double($1 * $1) })
         }
         var starts = [0], last = 0
-        while sums.count - 1 - last > longest {
-            var quietest = Double.infinity, cut = last + longest
-            for middle in (last + shortest)...(last + longest) {
-                let from = middle - Self.moment / 2, loudness = sums[min(sums.count - 1, from + Self.moment)] - sums[from]
+        let whole = samples.count / step
+        while whole - last > longest {
+            let latest = min(last + longest, whole - shortest)
+            var quietest = Double.infinity, cut = latest
+            for middle in (last + shortest)...latest {
+                let from = middle - Self.moment / 2, loudness = sums[from + Self.moment] - sums[from]
                 // In complete silence the last one: fewer parts.
                 if loudness <= quietest { (quietest, cut) = (loudness, middle) }
             }
@@ -58,7 +58,7 @@ public struct SoundParts: Sendable {
     /// When it was in the track. `played`: the time in what has been played.
     public func time(_ played: TimeInterval) -> TimeInterval {
         guard played.isFinite else { return played }
-        let index = starts.indices.last { Double(starts[$0]) / rate + Double($0) * Self.pause <= played + Self.tolerance } ?? 0
+        let index = starts.indices.last { Double(starts[$0]) / rate + Double($0) * Self.pause <= played } ?? 0
         return min(Double(end(index)) / rate, max(Double(starts[index]) / rate, played - Double(index) * Self.pause))
     }
 

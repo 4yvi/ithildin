@@ -62,6 +62,16 @@ import Testing
     #expect(zip(loud, loud.dropFirst()).allSatisfy { $1 - $0 <= 8_000 })
 }
 
+/// What is left at the end is a part like the others, not a splinter: the quietest moment is looked for well before it.
+@Test func aTrackDoesNotEndInASplinter() {
+    for (count, parts) in [(8_020, 2), (8_080, 2), (10_000, 2), (16_100, 3)] {
+        for level in [Float(0), 0.5] {
+            let starts = SoundParts([Float](repeating: level, count: count), rate: 1000).starts + [count]
+            #expect(starts.count - 1 >= parts && zip(starts, starts.dropFirst()).allSatisfy { (3_000...8_000).contains($1 - $0) }, "\(count)")
+        }
+    }
+}
+
 /// Read back from what `markdown` has written, and from nothing else.
 @Test func aTranscriptNamesItsModel() {
     func text(_ model: String, _ language: String?) -> String {

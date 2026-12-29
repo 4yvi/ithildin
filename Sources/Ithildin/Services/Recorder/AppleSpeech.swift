@@ -18,13 +18,13 @@ struct AppleSpeech: SpeechEngine {
         let locale = try await locale(language)
         // The system may not listen when it is told to stop, and the next recording must not wait for it.
         try await Background.whileWanted { try await install(locale, progress) }
-        let hasSpaces = SpokenPieces.hasSpaces(locale.language.languageCode?.identifier)
+        let hasSpaces = SpokenPieces.hasSpaces(locale.language.languageCode?.identifier), format = try await format(locale)
         progress(.transcribing, 0)
         var speech = Speech(model: Self.id)
         for (index, track) in tracks.enumerated() {
             try Task.checkCancellation()
             speech.segments += SpokenPieces.phrases(
-                try await read(track.url, locale) { progress(.transcribing, (index * 100 + $0) / tracks.count) }, speaker: track.speaker,
+                try await read(track.url, locale, format) { progress(.transcribing, (index * 100 + $0) / tracks.count) }, speaker: track.speaker,
                 hasSpaces: hasSpaces
             )
         }
@@ -71,12 +71,28 @@ struct AppleSpeech: SpeechEngine {
         }
     }
 
-    private func read(_ url: URL, _ locale: Locale, progress: @escaping @Sendable (Int) -> Void) async throws -> [SpokenPiece] {
-        let samples = try await Background.run { _ in try AudioLoader.samples(url) }
+    /// The sound the dictation takes for this language, as near to that of `AudioLoader` as there is. Known only once the
+    /// language is on this Mac.
+    private func format(_ locale: Locale) async throws -> AVAudioFormat {
+        let natural = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: PlayedSound.natural, channels: 1, interleaved: false)
+        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module(locale)], considering: natural),
+              format.channelCount == 1, [.pcmFormatInt16, .pcmFormatFloat32].contains(format.commonFormat)
+        else { throw UnknownFormat() }
+        return format
+    }
+
+    private struct UnknownFormat: LocalizedError {
+        var errorDescription: String? { "The dictation of macOS takes no sound that this app can give" }
+    }
+
+    private func read(
+        _ url: URL, _ locale: Locale, _ format: AVAudioFormat, progress: @escaping @Sendable (Int) -> Void
+    ) async throws -> [SpokenPiece] {
+        let rate = format.sampleRate, samples = try await Background.run { _ in try PlayedSound.samples(url, rate: rate) }
         try Task.checkCancellation()
         // The results of an analysis that gets nothing never end.
         if samples.isEmpty { return [] }
-        let parts = SoundParts(samples, rate: PlayedSound.rate), seconds = Double(samples.count) / PlayedSound.rate
+        let parts = SoundParts(samples, rate: rate), seconds = Double(samples.count) / rate
         let module = module(locale), hasSpaces = SpokenPieces.hasSpaces(locale.language.languageCode?.identifier)
         let analyzer = SpeechAnalyzer(modules: [module])
         let reader = Task {
@@ -90,7 +106,8 @@ struct AppleSpeech: SpeechEngine {
         }
         return try await withTaskCancellationHandler {
             do {
-                if let last = try await analyzer.analyzeSequence(PlayedSound(samples: samples, blocks: parts.blocks(of: PlayedSound.size))) {
+                let sound = PlayedSound(samples: samples, blocks: parts.blocks(of: PlayedSound.size), format: format)
+                if let last = try await analyzer.analyzeSequence(sound) {
                     try await analyzer.finalizeAndFinish(through: last)
                 } else {
                     await analyzer.cancelAndFinishNow()
@@ -121,34 +138,59 @@ struct AppleSpeech: SpeechEngine {
 
 /// The blocks of `SoundParts` as sound, each made only when it is asked for.
 private struct PlayedSound: AsyncSequence, Sendable {
-    /// What `AudioLoader` gives, and the dictation takes.
-    static let rate = 16_000.0
+    /// What `AudioLoader` gives.
+    static let natural = 16_000.0
     /// The dictation loses most of the words when it gets the whole track in one buffer.
     static let size = 4096
 
     var samples: [Float]
     var blocks: [SoundParts.Block]
+    var format: AVAudioFormat
 
-    func makeAsyncIterator() -> Iterator { Iterator(samples: samples, blocks: blocks[...]) }
+    /// The track with so many samples per second.
+    static func samples(_ url: URL, rate: Double) throws -> [Float] {
+        let samples = try AudioLoader.samples(url)
+        if rate == PlayedSound.natural || samples.isEmpty { return samples }
+        guard let from = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: PlayedSound.natural, channels: 1, interleaved: false),
+              let to = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false),
+              let converter = AVAudioConverter(from: from, to: to),
+              let input = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: AVAudioFrameCount(samples.count)), let data = input.floatChannelData?[0],
+              let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: AVAudioFrameCount(Double(samples.count) / PlayedSound.natural * rate) + 1)
+        else { throw AudioLoader.Problem.unsupported }
+        input.frameLength = AVAudioFrameCount(samples.count)
+        data.update(from: samples, count: samples.count)
+        var isGiven = false, problem: NSError?
+        let status = converter.convert(to: out, error: &problem) { _, state in
+            state.pointee = isGiven ? .endOfStream : .haveData
+            defer { isGiven = true }
+            return isGiven ? nil : input
+        }
+        guard status != .error, let made = out.floatChannelData?[0] else { throw problem ?? AudioLoader.Problem.unsupported }
+        return Array(UnsafeBufferPointer(start: made, count: Int(out.frameLength)))
+    }
+
+    func makeAsyncIterator() -> Iterator { Iterator(samples: samples, blocks: blocks[...], format: format) }
 
     struct Iterator: AsyncIteratorProtocol {
         let samples: [Float]
         var blocks: ArraySlice<SoundParts.Block>
+        let format: AVAudioFormat
 
         mutating func next() async throws -> AnalyzerInput? {
+            try Task.checkCancellation()
             guard let block = blocks.popFirst() else { return nil }
-            let count = switch block {
-            case .sound(let range): range.count
-            case .silence(let count): count
+            let sound: ArraySlice<Float> = switch block {
+            case .sound(let range): samples[range]
+            case .silence(let count): [Float](repeating: 0, count: count)[...]
             }
-            guard let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: PlayedSound.rate, channels: 1, interleaved: false),
-                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)), let data = buffer.int16ChannelData?[0]
-            else { throw AudioLoader.Problem.unsupported }
-            buffer.frameLength = AVAudioFrameCount(count)
-            switch block {
-            case .sound(let range):
-                for (index, sample) in samples[range].enumerated() { data[index] = Int16(Swift.max(-1, Swift.min(1, sample)) * 32_767) }
-            case .silence: data.update(repeating: 0, count: count)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sound.count)) else {
+                throw AudioLoader.Problem.unsupported
+            }
+            buffer.frameLength = AVAudioFrameCount(sound.count)
+            if let data = buffer.int16ChannelData?[0] {
+                for (index, sample) in sound.enumerated() { data[index] = Int16(Swift.max(-1, Swift.min(1, sample)) * 32_767) }
+            } else if let data = buffer.floatChannelData?[0] {
+                for (index, sample) in sound.enumerated() { data[index] = sample }
             }
             return AnalyzerInput(buffer: buffer)
         }
