@@ -115,11 +115,11 @@ The first transcript needs about 3 GB of models, which are downloaded once: Whis
 
 > **Recording consent.** Many countries and companies require everyone on the call to agree to being recorded. Tell people you are recording. You are responsible for complying with the law.
 
-## Why GigaAM
+## Which speech model to choose
 
-Ithildin turns the sound of a meeting into text on your Mac, with a model you choose in Settings > Meeting Recorder: **GigaAM** (the default), **Whisper** or **Apple**. Before choosing the default, we ran four models on the same recordings **in Russian**.
+Ithildin turns the sound of a meeting into text on your Mac, with a model you choose in Settings > Meeting Recorder: **Whisper** (the default), **GigaAM** or **Apple**. **If your calls are in Russian, switch to GigaAM**: of the four models we ran on the same Russian recordings it did best.
 
-> **Calls in English?** We have not tested them. GigaAM knows English too, but its lead here is measured on Russian only. For calls mostly in English or another language we suggest Whisper.
+> **Calls in English?** We have not tested them. GigaAM knows English too, but its lead here is measured on Russian only. For calls mostly in English or another language we suggest Whisper, which is why it is the default.
 
 ![Russian speech: GigaAM disagrees with the majority least, TinyASR is the fastest, Whisper the slowest, Apple disagrees most](docs/speech.svg)
 
@@ -132,7 +132,7 @@ Ithildin turns the sound of a meeting into text on your Mac, with a model you ch
 | Size of the model | 253 MB | **38 MB** | 574 MB | part of macOS |
 | Languages | Russian, English | 75, in packs | about 100 | over 30, one at a time |
 | Licence | MIT | GPL-3.0 | MIT | part of macOS |
-| In Ithildin | default | no | yes | yes |
+| In Ithildin | yes, for Russian | no | default | yes |
 
 **What we saw**
 
