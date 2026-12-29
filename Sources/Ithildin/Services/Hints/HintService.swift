@@ -312,8 +312,9 @@ final class HintService: HintProviding {
     private func hear(others isOn: Bool) {
         inOrder(&callSteps) { service in
             if !isOn { return await service.callEar.stop() }
-            // A recording that has just ended may still hold the sound of the Mac.
-            await service.recorder.soundClosed()
+            // A recording that has just ended may still hold the sound of the Mac. Its files may take much longer than that.
+            let closed = Task { await service.recorder.soundClosed() }
+            _ = await SystemTrack.wait(atMost: 5) { await closed.value }
             if service.listening.others == .own { service.callEar.start() }
         }
     }
@@ -384,7 +385,7 @@ final class HintService: HintProviding {
             NSLog("Ithildin cannot listen for the hints: %@", why)
             journal?("error", ["what": "speech", "text": why])
             // Without the model there was nothing that could break.
-            if speechTrouble != .noSpeechModel(percent: nil) { speechTrouble = .speechIsBroken }
+            if case .noSpeechModel = speechTrouble { speechTrouble = .noSpeechModel(percent: nil) } else { speechTrouble = .speechIsBroken }
         case .speech(.me, _) where isAsking: return take(.speech)
         case .quiet(.me) where isAsking: return take(.quiet)
         case .phrase(let phrase) where phrase.voice == .me && isAsking:

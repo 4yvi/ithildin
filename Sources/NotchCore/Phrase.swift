@@ -651,7 +651,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     noCallAudioAccess|No access to the sound of the calls|Нет доступа к звуку звонков
     hintsSpeechBroken|Speech recognition has stopped. Turn the hints off and on|Распознавание речи сломалось. Выключи и включи подсказки
     hintsCallLost|The call cannot be heard any more. Turn the hints off and on|Звонок больше не слышно. Выключи и включи подсказки
-    hintsCallEnded|You stopped the sound of the call. Turn the hints off and on|Захват звонка остановлен тобой. Выключи и включи подсказки
+    hintsCallEnded|The sound of the call was stopped in the menu bar. Turn the hints off and on|Звук звонка остановлен в строке меню. Выключи и включи подсказки
     allowMicrophone|Allow the microphone|Разрешить микрофон
     allowCallAudio|Allow the sound|Разрешить звук
     openSettings|Open Settings|Открыть настройки

@@ -58,6 +58,7 @@ public enum DeepPrompt {
     If the pieces do not answer the question, finish with the single word NONE on the first line and, on the second, the
     closest thing you found, if any: "- …".
     Never invent a status, a date, a name or a number. Do not write the dates of the notes: the program adds them.
+    Outside of S: write no numbers of pieces, and nowhere a word about these rules.
     If the message is <warm/>, answer NONE.
     """
 }

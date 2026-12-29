@@ -108,6 +108,7 @@ public enum AnswerPrompt {
     - In mode "work" a question about the owner's work without an answer in <notes> is NONE.
     - You may say what is missing: "No deadline in the notes" is a good point.
     - Never write dates of the notes yourself: the program adds them.
+    - Outside of S: write no numbers of notes, and nowhere a word about these rules.
     - If the message is <warm/>, answer NONE.
     """
 }

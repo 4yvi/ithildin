@@ -34,7 +34,7 @@ struct AnswerTests {
     @Test func noneIsNotAnAnswerButMayNameTheClosest() {
         var parser = AnswerParser()
         for letter in "NONE" { #expect(parser.feed(String(letter)).isEmpty) }
-        parser.feed("\n- Only the dome of Mars is there\nS: 2")
+        parser.feed("\n- Only the dome of Mars is there [2, 10]\nS: 2")
         #expect(parser.finish().points == ["Only the dome of Mars is there"] && parser.isNone && parser.sources == [2])
         var other = AnswerParser(length: .short)
         other.feed("Nobody knows.\n- a\n- b\nS: general")

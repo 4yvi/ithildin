@@ -48,7 +48,9 @@ public struct AnswerParser: Equatable, Sendable {
                 (part, rest) = marked
                 if part == .point { points.append("") }
             }
-            let clean = rest.replacing("**", with: "").replacing("`", with: "").trimmingCharacters(in: .whitespaces)
+            let bare = rest.replacing("**", with: "").replacing("`", with: "").trimmingCharacters(in: .whitespaces)
+            // The numbers of the pieces mean nothing to the reader.
+            let clean = part == .source ? bare : bare.replacing(/\s\[\d+(\s*,\s*\d+)*\]/, with: "")
             if body.isEmpty && points.isEmpty && part == .lead && Self.isNo(clean) {
                 isNone = true
                 part = .point
