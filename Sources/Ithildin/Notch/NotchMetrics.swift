@@ -29,6 +29,18 @@ struct NotchMetrics: Equatable {
         scale = screen.backingScaleFactor
     }
 
+    /// The screen with the menu bar, for those that only need to know where that ends: there is no notch in it.
+    @MainActor static var menuBar: NotchMetrics? {
+        guard let screen = NSScreen.screens.first else { return nil }
+        let height = screen.frame.maxY - screen.visibleFrame.maxY
+        var metrics = NotchMetrics(
+            // A menu bar that hides comes back over the cards.
+            screenWidth: screen.frame.width, cameraWidth: 0, barHeight: height > 0 ? height : NSStatusBar.system.thickness, scale: screen.backingScaleFactor
+        )
+        metrics.screenFrame = screen.frame
+        return metrics
+    }
+
     func zoomed(_ zoom: Double) -> NotchMetrics {
         var metrics = self
         metrics.zoom = zoom

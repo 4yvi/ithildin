@@ -129,6 +129,7 @@ final class PanelHost: IslandPanel {
             selected = nil
             strip.forget()
             scroll.offset = 0
+            draft.panelClosed()
             state.mode = .shut
             layout = Layout()
             return

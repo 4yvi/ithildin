@@ -225,6 +225,8 @@ public struct NotchMachine: Sendable {
     }
 
     private mutating func close() {
+        // What is typed waits in the field, but nobody is typing any more.
+        isTyping = false
         presentation.mode = .shut
         presentation.isHovering = false
         presentation.isPinned = false

@@ -10,6 +10,8 @@ struct HotKeyField: View {
     var lang: Lang
     /// The old shortcut must not work meanwhile.
     var isRecording: (Bool) -> Void
+    /// These keys belong to the programs.
+    var refuse: () -> Void
     var set: (HotKey) -> Void
     @State private var records = false
 
@@ -34,7 +36,10 @@ struct HotKeyField: View {
     private func take(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
         if event.keyCode == 53 && flags.isEmpty { return record(false) }
-        guard let new = HotKey(keyCode: Int(event.keyCode), flags: flags) else { return NSSound.beep() }
+        guard let new = HotKey(keyCode: Int(event.keyCode), flags: flags) else {
+            NSSound.beep()
+            return refuse()
+        }
         record(false)
         set(new)
     }

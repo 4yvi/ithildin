@@ -150,7 +150,7 @@ final class DemoWorld {
         var settings = Settings()
         (settings.personalCalendarID, settings.workCalendarID) = ("personal", "work")
         settings.enabledParts.insert(.mirror)
-        settings.hints.mainFolder = NSHomeDirectory() + "/Work/work-hub"
+        settings.hints.mainFolder = NSHomeDirectory() + "/Projects/moon-base"
         return settings
     }
 

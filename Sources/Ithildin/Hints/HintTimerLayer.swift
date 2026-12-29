@@ -58,6 +58,9 @@ final class HintTimerLayer {
         run(new, isStill: isStill, now: now)
     }
 
+    /// The clock of the layers stands while the Mac sleeps, that of the card does not.
+    func forget() { look = nil }
+
     private func layOut(width: Double) {
         let box = CGRect(x: 0, y: 0, width: width, height: CardMetrics.timerHeight), path = CGMutablePath()
         for x in stride(from: 0, to: width, by: CardMetrics.dash + CardMetrics.dashGap) {

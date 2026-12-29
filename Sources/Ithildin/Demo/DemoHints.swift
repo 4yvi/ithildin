@@ -201,7 +201,7 @@ final class DemoHints: HintProviding {
 
     var projects: [HintProject] {
         let home = NSHomeDirectory()
-        return [("/Projects/moon-base", false), ("/Projects/star-map", false), ("/Work/work-hub", false), ("/Desktop", true)].map { path, isTooWide in
+        return [("/Projects/star-map", false), ("/Projects/tea-garden", false), ("/Projects/moon-base", false), ("/Desktop", true)].map { path, isTooWide in
             let path = home + path
             let isOn = isTooWide ? settings.includedProjects.contains(path) : !settings.excludedProjects.contains(path)
             return HintProject(path: path, isTooWide: isTooWide, isOn: isOn)

@@ -106,7 +106,7 @@ final class SettingsModel {
         var hasNotch = true
         var login = LoginState.off, loginProblem: String?
         var calendarAccess = AccessState.unknown, soundAccess = AccessState.unknown, lacksOnlyCallAudio = false
-        var hasCalendar = false, hasRecorder = false, hasSync = false, hasClaude = false, hasLogin = false, hasCountry = false
+        var hasCalendar = false, hasRecorder = false, hasSync = false, hasClaude = false, hasLogin = false, hasCountry = false, hasHints = false
         var personal: [CalendarChoice] = [], work: [CalendarChoice] = []
         var recent: [RecordingRow] = []
         var now = Date.distantPast, calendar = Calendar.current
@@ -155,7 +155,8 @@ final class SettingsModel {
     /// Takes a shortcut for the hints. False when it is not free. And whether another one is being recorded.
     @ObservationIgnored var register: (HotKey?) -> Bool = { _ in true }
     @ObservationIgnored var recordsHotKey: (Bool) -> Void = { _ in }
-    private(set) var isHotKeyTaken = false
+    /// Why the last one was not taken.
+    private(set) var hotKeyProblem: Phrase?
 
     @ObservationIgnored var openPage: (URL) -> Void = { _ in }
 
@@ -216,6 +217,7 @@ final class SettingsModel {
         // How far it has come is only for the notch.
         if case .running = new.syncState { new.syncState = .running(done: 0, total: 0) }
         new.otherCountryProgram = services.country.otherProgram
+        new.hasHints = services.hints.isReady
         (new.hintProjects, new.indexedFiles) = (services.hints.projects, services.hints.indexedFiles)
         if new != facts { facts = new }
         if notice == .removing && facts.removal != nil { notice = .removed }
@@ -225,8 +227,11 @@ final class SettingsModel {
 
     // MARK: - Moving around
 
+    /// The hints have no page until there is something behind them.
+    var sections: [SettingsSection] { SettingsSection.allCases.filter { $0 != .hints || facts.hasHints } }
+
     func open(_ section: SettingsSection) {
-        if section == self.section { return }
+        if section == self.section || !sections.contains(section) { return }
         self.section = section
         endTrial()
     }
@@ -241,6 +246,7 @@ final class SettingsModel {
 
     /// The window has been closed or put away.
     func endTrial() {
+        hotKeyProblem = nil
         notice = nil
         triedCountry = nil
         board.stop()
@@ -447,10 +453,12 @@ final class SettingsModel {
 
     /// Nil: none.
     func setHotKey(_ hotKey: HotKey?) {
-        isHotKeyTaken = !register(hotKey)
+        hotKeyProblem = register(hotKey) ? nil : .hotKeyTaken
         // The old one works on.
-        if isHotKeyTaken { _ = register(settings.hints.hotKey) } else { change { $0.hints.hotKey = hotKey } }
+        if hotKeyProblem != nil { _ = register(settings.hints.hotKey) } else { change { $0.hints.hotKey = hotKey } }
     }
+
+    func refuseHotKey() { hotKeyProblem = .hotKeyTooCommon }
 
     /// Its light is chosen among the others.
     func openHintEffects() {

@@ -11,8 +11,10 @@ struct StackLayoutTests {
         let layout = arrange(470)
         #expect(layout.places.map(\.isFolded) == [true, false, false] && layout.dropped.isEmpty)
         #expect(layout.places.map(\.y) == [0, 60, 270] && layout.height == 470)
-        // Under the pointer it opens, and what is below gives way.
-        #expect(arrange(470, hovered: 0).places.map(\.isFolded) == [false, false, true])
+        // Under the pointer it opens, and what is below gives way, but never the latest.
+        #expect(arrange(470, hovered: 0).places.map(\.isFolded) == [false, true, false])
+        let narrow = arrange(400, hovered: 0)
+        #expect(narrow.places.map(\.isFolded) == [true, true, false] && narrow.dropped.isEmpty)
     }
 
     @Test func theOldestLeavesWhenNothingElseHelps() {

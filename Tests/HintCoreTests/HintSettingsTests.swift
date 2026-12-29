@@ -10,4 +10,12 @@ struct HintSettingsTests {
         #expect(read.excludedProjects == ["/a/b"] && !read.knowsProjects)
         #expect(try JSONDecoder().decode(HintSettings.self, from: JSONEncoder().encode(read)) == read)
     }
+
+    @Test func aKeyThatDoesNotExistIsForgotten() throws {
+        func key(_ text: String) throws -> HotKey? { try JSONDecoder().decode(HintSettings.self, from: Data("{\"key\":\(text)}".utf8)).hotKey }
+        #expect(try key(#"{"code":4,"mods":2048}"#) == HotKey(code: 4, mods: 2048))
+        for wrong in [#"{"code":70000,"mods":2048}"#, #"{"code":-1,"mods":2048}"#, #"{"code":4,"mods":-1}"#, #"{"code":4,"mods":1}"#] {
+            #expect(try key(wrong) == nil, "\(wrong)")
+        }
+    }
 }

@@ -508,7 +508,7 @@ func titlesFit(lang: Lang) {
     // A shortcut that is taken is not kept.
     bench.model.register = { $0?.code != 4 }
     bench.model.setHotKey(HotKey(code: 4, mods: 2048))
-    #expect(bench.model.isHotKeyTaken && hints.hotKey == nil)
+    #expect(bench.model.hotKeyProblem == .hotKeyTaken && hints.hotKey == nil)
     // Their light is chosen among the others, and putting it back leaves the colour alone.
     bench.model.setLightColor(Palette.violet, of: .hint)
     try bench.press(Phrase.openEffects(.en))

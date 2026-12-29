@@ -10,6 +10,7 @@ One process, `Ithildin.app`, without a Dock icon until a window is open, and one
 | `LightCore` | the light around the notch: geometry, 18 bursts, 9 work effects, 12 hover effects |
 | `SoundCore` | 24 tunes and eight instruments, turned into samples without any files; the settings of the sounds |
 | `PixelCore` | pixel icons, marks and flags |
+| `HintCore` | live hints without windows and processes: what is a question, the index of the notes, the prompts and answers, the cards |
 | `NotchCore` | states and their order, opening and closing, sizes, settings, texts in two languages |
 | `CalendarCore` | a day of meetings, overlaps, links, the numbers behind the eight views |
 | `ClaudeCore` | hook events, sessions, permission replies, changes to `settings.json` |
@@ -19,9 +20,9 @@ One process, `Ithildin.app`, without a Dock icon until a window is open, and one
 | `CountryCore` | reading the answers about the IP address, what to ask next, noticing a new country |
 | `Ithildin` | windows, panel, settings, services, demo, pictures and measurements |
 | `ithildin-hook` | hands one hook event to the app; no Foundation, so that it starts quickly |
-| `ithildin-speech` | GigaAM on ONNX Runtime, one process for each recording |
+| `ithildin-speech` | GigaAM on ONNX Runtime, one process for each recording, and one that listens while hints need it |
 
-Each core module depends only on `IthildinKit`, except `NotchCore`, which also uses `LightCore`, `PixelCore` and `SoundCore`.
+Each core module depends only on `IthildinKit`, except `NotchCore`, which also uses `LightCore`, `PixelCore`, `SoundCore` and `HintCore`.
 
 ## From an event to the screen
 
@@ -31,7 +32,7 @@ Each core module depends only on `IthildinKit`, except `NotchCore`, which also u
 4. `NotchMachine` decides what is open. It is a pure state machine: an input goes in, effects come out.
 5. `NotchController` carries the effects out: it moves the windows, starts the light and the clock.
 
-`StateSpec` in `StateID.swift` lists for each of the 18 states its importance, colour, icon, motion and whether it opens the card by itself. The place of a part in the bar never changes.
+`StateSpec` in `StateID.swift` lists for each of the 20 states its importance, colour, icon, motion and whether it opens the card by itself. The place of a part in the bar never changes.
 
 ## Windows
 
@@ -43,7 +44,7 @@ Each core module depends only on `IthildinKit`, except `NotchCore`, which also u
 
 The panel begins with three recordings, `PanelHost` counts how many are asked for and forgets it when the panel closes. While the notch grows or shrinks because of the list, `IslandView` tells the panel where the edge is on every tick, and `RecordingsScroll` moves the arrow and the bottom line along with it: one clock for both. A panel that would be higher than the screen shortens the list (`SizeRules.listHeight`), which then scrolls by itself; under three rows it does not go, from there on the whole panel is scrolled. The recorder reads all recordings away from the main thread, at the start, after another folder is chosen and once a day.
 
-`ScreenTracker` finds the screen with a notch. Without one there are no windows.
+`ScreenTracker` finds the screen with a notch. Without one there is only `HintWindow` with the cards of the hints, on the screen with the menu bar.
 
 ## Light
 
@@ -149,6 +150,22 @@ The threads of the sound leave the loudness of each buffer (root of the mean squ
 `IslandModel.read` opens the one `ReaderWindow`, only after a click. `ReaderModel` asks `RecorderProviding` for facts and texts and knows no files. The recorder reads away from the main thread, only `summary.md`, `transcript.md` and `transcript.<model>.md` in a folder named by a date, and opens neither the folder nor the file through a link. It reads anew when the list of recordings says that there is another file, when the window comes to the front, and never on a clock. The model of the first transcript is read from the list below its title; what is not known there is just the first one. For pictures and the demo there are `--giga downloading|failed`, `--versions <model,model>` and `--another waiting|downloading|transcribing|failed|unfinished|done`, which shows in the notch too.
 
 These are the words of other people. `ReadableText` takes out what cannot be seen or turns the direction of the text. `Markdown` knows only what the app writes itself and leaves everything else, links and HTML too, as plain text. The text view detects no links and puts only plain text on the pasteboard. Up to 8 MB are shown; the copy button reads the whole file again and copies the Markdown, not what is on the screen. Sound opens in QuickTime Player and not in the usual program, which is often Music and would add it to its library.
+
+## Hints
+
+`HintService` ties the parts together, `HintMachine` decides what listens and when, both on the main thread.
+
+1. **Sound.** `SoundTap` hands on a copy of each buffer after `TrackWriter` has it, so nothing that goes wrong here reaches a recording. In a call without a recording `CallListener` takes the sound of the others; the microphone (`AskMicrophone`) is open only for a question of the owner. `LiveFeed` turns the sound into 16 kHz on a queue of its own and drops what is too late. The thread of the sound never waits.
+2. **Speech.** `ithildin-speech --live` reads frames from its standard input (`LiveFrame`: kind, stream, count, time, samples) and says `ready`, `speech`, `quiet`, `phrase` and `lag`, one line of JSON each. It has the same sandbox without a network. The end of its input is the end of it.
+3. **Question or not.** `UtteranceJoiner` puts phrases together, `QuestionCue` drops what cannot be a question, and a small model decides about the rest with the last lines of both sides.
+4. **Notes.** `HintIndexer` keeps an index in memory only (BM25 over stems, newer notes first). `HintExclusions` says what is never read.
+5. **Answer.** A second model writes the card from the question and the pieces found. The program itself adds the source and the date, by the numbers of the pieces. If there is no answer, `DeepSearch` lets the model name other words to look for, up to three times; it gets pieces of the index and never opens a file.
+
+`ClaudePool` keeps Claude Code running while hints are on (`claude -p` with `stream-json` both ways) and renews it before its context grows. It is started with `--restricted`, no tools, no connections, no hooks, no kept session and none of the `ANTHROPIC*` variables; if it reports a tool all the same, it is ended. These processes are left out of the list of sessions.
+
+`ChildProcess` starts them all. A child gets a process group and a lifeline, a pipe that closes however the app ends; then a small shell beside it ends the group.
+
+`--hints-replay <others.m4a>` plays a file as if it were a call, in real time, and writes down when each step happened. It works only with `ITHILDIN_HOME`.
 
 ## Country
 
