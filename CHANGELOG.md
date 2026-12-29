@@ -4,6 +4,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.2.5]
+
+### Changed
+
+- **Open** leads to the very tab of the session in Narsil 0.7.0 and later. When copies of a terminal run from different folders, the one with the session comes to the front, not just any.
+
 ## [0.2.4]
 
 ### Added

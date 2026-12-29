@@ -63,6 +63,8 @@ public struct ClaudeSession: Equatable, Sendable, Identifiable {
     public var isUnseen = false
     /// Its hooks have said nothing yet, so it is known only from the notes of Claude Code. It is no news.
     public var isSilent = false
+    /// The process of Claude Code.
+    public var pid: Int32?
 
     public init(
         id: String, project: String, name: String? = nil, host: String? = nil, status: SessionStatus, steps: Steps? = nil, note: String? = nil,

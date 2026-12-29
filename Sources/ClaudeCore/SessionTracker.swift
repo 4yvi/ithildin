@@ -47,6 +47,7 @@ public struct SessionTracker: Sendable {
             )
             session.isBackground = file?.isBackground == true
             session.isUnseen = isUnseen
+            session.pid = pid
             return session
         }
     }
@@ -81,6 +82,7 @@ public struct SessionTracker: Sendable {
                 updatedAt: file.workedAt ?? .distantPast, workedAt: file.workedAt
             )
             (session.isBackground, session.isSilent) = (file.isBackground, true)
+            session.pid = file.pid
             sessions.append(session)
         }
         return sessions

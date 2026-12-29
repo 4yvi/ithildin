@@ -11,7 +11,7 @@
 
 A macOS app that lives in the notch and lights up when something needs you: Claude Code, the next meeting, a recording, calendar sync and the country of your IP address. Written in Swift; the interface uses no third-party packages. English | [Русский](README.ru.md)
 
-> Early development. Version 0.2.4 works only on a MacBook with a notch, on its built-in screen.
+> Early development. Version 0.2.5 works only on a MacBook with a notch, on its built-in screen.
 
 ![Claude Code asks for permission in the notch](docs/screenshots/claude.png)
 
@@ -87,7 +87,7 @@ For `PermissionRequest` the timeout is 86400 seconds, so that you can take your 
 
 The helper passes each event to the app through a socket on your Mac. If Ithildin is closed or does not answer, the helper leaves without a word and Claude Code asks in the terminal as usual. **Always** appears only when Claude Code itself suggests a rule, and keeps that rule. Questions with several choices and plans are answered in the terminal, the notch only opens it.
 
-Once connected, Ithildin also reads the small files Claude Code keeps about its running sessions, `~/.claude/sessions/<pid>.json`: the name of a session, its folder, whether it is busy and since when. That is how the list knows names and sessions opened before Ithildin. Nothing is written there, no other file of that folder is opened, and nothing of it leaves the Mac. The names are hidden during a call and a recording, when others may see your screen. The form of these files is not documented: if it changes, you see the name of the folder instead. **Open** brings the program with the session to the front, not yet its tab.
+Once connected, Ithildin also reads the small files Claude Code keeps about its running sessions, `~/.claude/sessions/<pid>.json`: the name of a session, its folder, whether it is busy and since when. That is how the list knows names and sessions opened before Ithildin. Nothing is written there, no other file of that folder is opened, and nothing of it leaves the Mac. The names are hidden during a call and a recording, when others may see your screen. The form of these files is not documented: if it changes, you see the name of the folder instead. **Open** brings the program with the session to the front; in Narsil 0.7.0 and later it opens the tab of the session.
 
 To undo it, press **Disconnect**: only Ithildin's hooks are taken out. The copies of the settings file stay, delete them when you no longer need them.
 
@@ -143,7 +143,7 @@ Ithildin replaces [Meeting Reporter](https://github.com/4yvi/MeetingReporter), C
 3. Quit Ithildin and delete it from Applications.
 4. Delete `~/Library/Application Support/Ithildin` and run `defaults delete io.github.4yvi.Ithildin`. Recordings stay.
 
-## Limits of 0.2.4
+## Limits of 0.2.5
 
 - Only a Mac with a notch. On an external screen, or with the lid closed, nothing is shown.
 - Another app that draws in the notch lies over Ithildin or under it. Use one at a time.

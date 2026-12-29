@@ -285,7 +285,7 @@ struct ClaudeTests {
 
     /// Only small plain files of the sessions, whatever else lies in the folder.
     @Test func onlyTheFilesOfSessionsAreRead() throws {
-        let home = try temporaryHome(), folder = SessionFolder(url: home, processes: Processes(begun: { $0 == 19 ? nil : Date() }, host: { _ in "example.terminal" }))
+        let home = try temporaryHome(), folder = SessionFolder(url: home, processes: Processes(begun: { $0 == 19 ? nil : Date() }, program: { _ in RunningProgram(id: "example.terminal", url: nil) }))
         defer { try? FileManager.default.removeItem(at: home) }
         func note(_ pid: Int) -> String { #"{"pid":\#(pid),"sessionId":"s\#(pid)","name":"Star map","startedAt":\#(Int(Date().timeIntervalSince1970 * 1000))}"# }
         func put(_ name: String, _ text: String) throws { try Data(text.utf8).write(to: home.appendingPathComponent(name)) }
@@ -322,7 +322,7 @@ struct ClaudeTests {
         }
         try write("Star map", "busy")
         let begun = Date().addingTimeInterval(-901)
-        let claude = ClaudeService(places: places, processes: Processes(begun: { _ in begun }, host: { _ in "example.terminal" }))
+        let claude = ClaudeService(places: places, processes: Processes(begun: { _ in begun }, program: { _ in RunningProgram(id: "example.terminal", url: nil) }))
         defer { claude.stop() }
         claude.start()
         try await Task.sleep(for: .milliseconds(100))
@@ -339,6 +339,27 @@ struct ClaudeTests {
         _ = try await Hook(event("Stop"), home: home).end()
         try await wait { claude.sessions.first?.name == "Star map in colour" }
         #expect(claude.sessions.count == 1 && Array(claude.states.keys) == [.done])
+    }
+
+    /// Only the choice: nothing is opened here.
+    @Test func openLeadsToTheCopyAndTheTabOfTheSession() {
+        let mine = URL(fileURLWithPath: "/copies/Mine.app"), first = URL(fileURLWithPath: "/copies/First.app")
+        func target(_ id: String, pid: Int32? = 4242, parent: URL? = nil) -> HostTarget? {
+            var session = ClaudeSession(id: "a", project: "moon-base", host: id, status: .done, updatedAt: Date())
+            session.pid = pid
+            return HostTarget(
+                session, around: { $0 == 4242 && parent != nil ? RunningProgram(id: id, url: parent) : nil },
+                named: { $0 == id ? RunningProgram(id: id, url: first) : nil }
+            )
+        }
+        let narsil = target(HostTarget.narsil, parent: mine)
+        #expect(narsil?.app == mine && narsil?.link?.absoluteString == "narsil://tab?pid=4242")
+        let other = target("example.terminal", parent: mine)
+        #expect(other?.app == mine && other?.link == nil)
+        // Not among the parents, as under tmux.
+        #expect(target("example.terminal")?.app == first)
+        let unknown = target(HostTarget.narsil, pid: nil)
+        #expect(unknown?.app == first && unknown?.link == nil)
     }
 
     // MARK: - Connecting
