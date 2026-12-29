@@ -2,8 +2,8 @@ import Foundation
 import HintCore
 import SpeechCore
 
-/// `ithildin-speech --live`: hears what comes into `feed` and tells what was said. A helper that breaks is started once
-/// more; if that one breaks soon too, it is over until the next `start`.
+/// `ithildin-speech --live`: hears what comes into `feed` and tells what was said. A helper that breaks is started
+/// again. When that one breaks soon too, whoever listens is told, and the next tries come later and later until `stop`.
 @MainActor
 final class LiveSpeech {
     enum Event: Equatable, Sendable {
@@ -14,7 +14,8 @@ final class LiveSpeech {
         case phrase(HeardPhrase)
         /// Nobody speaks, and it was no phrase. Also the last answer to a flush, and what is told when the helper breaks.
         case quiet(Voice)
-        /// Nothing more comes. Why, for the owner to read.
+        /// Nothing comes until the next `ready`, if there is one: `isOn` tells whether it goes on trying. Why, for the owner to
+        /// read.
         case failed(String)
     }
 
@@ -42,18 +43,22 @@ final class LiveSpeech {
     /// Of the helper that runs.
     var processIdentifier: pid_t? { child?.identifier }
 
-    /// How long until the next try, and how soon a second failure is one too many.
-    private static let pause = 2.0, calm = 60.0
+    /// How long until the next try after each failure in a row, and how long a helper has to work for a new row.
+    private static let pauses = [2.0, 30, 300], calm = 60.0
+    /// Times from the helper may be so far ahead of the clock.
+    private static let ahead = 1.0
     /// So long nobody has to speak before a helper is exchanged.
     private static let rest = 1.0
 
     private let launch: @MainActor () async throws -> Launch
-    private let pause: Double
+    private let pauses: [Double]
     private var child: ChildProcess?
     /// What comes from an earlier helper is not for us any more.
     private var number = 0
     private var work: Task<Void, Never>?
-    private var brokenAt: Double?
+    private var failures = 0, readyAt: Double?
+    /// Between two tries.
+    private var isResting = false
     private var speaking: Set<Voice> = []
     /// They have been told to finish or to forget, and the answer is not here yet.
     private var awaited: Set<Voice> = []
@@ -62,13 +67,14 @@ final class LiveSpeech {
     private var exchange: Task<Void, Never>?
 
     /// `launch` is asked before every start. It may take its time and bring the files first.
-    init(pause: Double = LiveSpeech.pause, launch: @escaping @MainActor () async throws -> Launch) { (self.pause, self.launch) = (pause, launch) }
+    init(pauses: [Double] = LiveSpeech.pauses, launch: @escaping @MainActor () async throws -> Launch) { (self.pauses, self.launch) = (pauses, launch) }
 
     deinit { child?.stop() }
 
+    /// Somebody wants to listen now. That is also a reason not to wait for the next try any longer.
     func start() {
-        if isOn { return }
-        (isOn, brokenAt) = (true, nil)
+        if isOn && !(isResting && failures > 1) { return }
+        if !isOn { (isOn, failures) = (true, 0) }
         run(after: 0)
     }
 
@@ -141,7 +147,7 @@ final class LiveSpeech {
 
     private func forget() -> ChildProcess? {
         defer { child = nil }
-        (isOn, isReady, speaking, awaited) = (false, false, [], [])
+        (isOn, isReady, isResting, readyAt, speaking, awaited) = (false, false, false, nil, [], [])
         dropExchange()
         number += 1
         work?.cancel()
@@ -159,9 +165,12 @@ final class LiveSpeech {
     private func run(after seconds: Double) {
         number += 1
         let number = number
+        work?.cancel()
+        isResting = seconds > 0
         work = Task { [weak self, launch] in
             do {
                 if seconds > 0 { try await Task.sleep(for: .seconds(seconds)) }
+                if let self, self.number == number { self.isResting = false }
                 let launch = try await launch()
                 guard let self, self.number == number else { return }
                 try self.begin(launch, number)
@@ -195,19 +204,21 @@ final class LiveSpeech {
         guard number == self.number else { return }
         switch report {
         case .ready:
-            isReady = true
+            (isReady, readyAt) = (true, feed.now)
             exchangeSoon()
             onEvent(.ready)
         case .speech(let track, let start):
             guard let voice = Voice(rawValue: track) else { return }
             speaking.insert(voice)
             exchangeSoon()
-            onEvent(.speech(voice, start: start))
+            if isPossible(start) { onEvent(.speech(voice, start: start)) }
         case .phrase(let track, let start, let end, let text):
             guard let voice = Voice(rawValue: track) else { return }
             speaking.remove(voice)
             exchangeSoon()
-            onEvent(.phrase(HeardPhrase(voice: voice, start: start, end: end, text: text)))
+            // Whoever waits for the phrase still hears that it is over.
+            let isGood = isPossible(start) && isPossible(end) && start <= end
+            onEvent(isGood ? .phrase(HeardPhrase(voice: voice, start: start, end: end, text: text)) : .quiet(voice))
         case .quiet(let track):
             guard let voice = Voice(rawValue: track) else { return }
             fellSilent(voice)
@@ -218,6 +229,9 @@ final class LiveSpeech {
         }
     }
 
+    /// Not a number, before the clock began or later than now: nobody can have heard that.
+    private func isPossible(_ time: Double) -> Bool { time.isFinite && time >= 0 && time <= feed.now + Self.ahead }
+
     private func ended(_ end: ChildProcess.End, _ number: Int) {
         guard number == self.number else { return }
         (child, isReady) = (nil, false)
@@ -225,14 +239,17 @@ final class LiveSpeech {
         dropExchange()
         feed.close()
         NSLog("Ithildin has lost its live speech helper: %@", end.lastLine)
-        let now = feed.now, isAgain = brokenAt.map { now - $0 < Self.calm } ?? false
-        brokenAt = now
-        if isAgain { return fail(end.lastLine) }
+        if let readyAt, feed.now - readyAt >= Self.calm { failures = 0 }
+        readyAt = nil
+        failures += 1
         hush()
         // Whoever has heard that may have stopped it.
-        if number == self.number { run(after: pause) }
+        if number != self.number { return }
+        run(after: pauses[min(failures, pauses.count) - 1])
+        if failures > 1 { onEvent(.failed(end.lastLine)) }
     }
 
+    /// For good.
     private func fail(_ why: String) {
         let number = number
         hush()

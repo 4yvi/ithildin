@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import HintCore
 import SpeechCore
+import Synchronization
 import Testing
 @testable import Ithildin
 
@@ -94,6 +95,25 @@ struct LiveSpeechTests {
         for _ in 0..<200 { gate.signal() }
     }
 
+    /// A listener that is kept the wrong way gets a layer deeper with every buffer, and after minutes the stack is full.
+    @Test func aLongRecordingDoesNotFillTheStack() throws {
+        let tap = SoundTap(), count = Atomic(0), done = DispatchSemaphore(value: 0)
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+        nonisolated(unsafe) let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16))
+        tap.connect { _, _ in count.add(1, ordering: .relaxed) }
+        // An hour of both sides, on a thread with the stack of a queue.
+        let thread = Thread {
+            for _ in 0..<180_000 {
+                tap.offer(.them, buffer)
+                tap.offer(.me, buffer)
+            }
+            done.signal()
+        }
+        thread.stackSize = 512 << 10
+        thread.start()
+        #expect(done.wait(timeout: .now() + 30) == .success && count.load(ordering: .relaxed) == 360_000)
+    }
+
     @Test func anySoundBecomesFramesAndThenSilence() async throws {
         let feed = LiveFeed(), frames = Shared<[LiveFrame]>([])
         feed.open { data, _ in
@@ -117,26 +137,62 @@ struct LiveSpeechTests {
     }
 
     /// A program that says these reports and then does something else. Every start leaves a line in `starts`.
-    private func speech(_ reports: [SpeechReport], then end: String, in folder: URL) throws -> LiveSpeech {
+    private func speech(_ reports: [SpeechReport], then end: String, in folder: URL, pauses: [Double] = [0.05]) throws -> LiveSpeech {
         let program = folder.appendingPathComponent("helper")
         try reports.reduce(Data()) { try $0 + $1.line }.write(to: folder.appendingPathComponent("said"))
         try Data("#!/bin/sh\necho x >> '\(folder.path)/starts'\ncat '\(folder.path)/said'\n\(end)\n".utf8).write(to: program)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
-        return LiveSpeech(pause: 0.05) { LiveSpeech.Launch(program: program, files: [:], isBeside: false) }
+        return LiveSpeech(pauses: pauses) { LiveSpeech.Launch(program: program, files: [:], isBeside: false) }
     }
 
-    @Test func aBrokenHelperIsStartedOnceMore() async throws {
+    @Test func aBrokenHelperIsTriedAgainUntilItWorks() async throws {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let live = try speech([.ready, .speech(track: 1, start: 2)], then: "echo 'no memory' >&2; exit 1", in: folder)
+        // The fourth one stays.
+        let end = "[ $(wc -l < '\(folder.path)/starts') -gt 3 ] && exec cat >/dev/null; echo 'no memory' >&2; exit 1"
+        let live = try speech([.ready, .speech(track: 1, start: 0)], then: end, in: folder)
         var events: [LiveSpeech.Event] = []
         live.onEvent = { events.append($0) }
         live.start()
-        try await until { !live.isOn }
-        // Whoever waits for the end of the phrase hears that there is none.
-        let one: [LiveSpeech.Event] = [.ready, .speech(.me, start: 2), .quiet(.me)]
-        #expect(events == one + one + [.failed("no memory")])
-        #expect(try String(contentsOf: folder.appendingPathComponent("starts"), encoding: .utf8) == "x\nx\n")
+        // Whoever waits for the end of the phrase hears that there is none. One failure is not worth a word.
+        let one: [LiveSpeech.Event] = [.ready, .speech(.me, start: 0), .quiet(.me)], broken = one + [.failed("no memory")]
+        try await until { events.count == one.count + 2 * broken.count + 2 }
+        #expect(events == one + broken + broken + one.dropLast() && live.isOn && live.isReady)
+        live.stop()
+    }
+
+    @Test func theWaitForTheNextTryEndsWithAStopOrAStart() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func starts() -> Int { ((try? String(contentsOf: folder.appendingPathComponent("starts"), encoding: .utf8)) ?? "").count / 2 }
+        let live = try speech([], then: "exit 1", in: folder, pauses: [0.02, 0.5])
+        var failures = 0
+        live.onEvent = { if case .failed = $0 { failures += 1 } }
+        live.start()
+        try await until { failures == 1 }
+        let began = ContinuousClock.now
+        live.start()
+        try await until { failures == 2 }
+        #expect(starts() == 3 && .now - began < .milliseconds(500))
+        live.stop()
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(starts() == 3 && !live.isOn)
+    }
+
+    @Test func aTimeThatCannotBeIsNoPhrase() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func phrase(_ start: Double, _ end: Double) -> SpeechReport { .phrase(track: 0, start: start, end: end, text: "The moon base is ready") }
+        let wrong = [phrase(0, 1e300), phrase(-1e300, 0), phrase(-1, 0), phrase(0, 3600), phrase(0.1, 0)]
+        let live = try speech([.speech(track: 0, start: 1e300)] + wrong + [phrase(0, 0.1)], then: "cat >/dev/null", in: folder)
+        var events: [LiveSpeech.Event] = []
+        live.onEvent = { events.append($0) }
+        live.start()
+        try await until { events.count == wrong.count + 1 }
+        #expect(events.dropLast().allSatisfy { $0 == .quiet(.them) })
+        #expect(events.last == .phrase(HeardPhrase(voice: .them, start: 0, end: 0.1, text: "The moon base is ready")))
+        live.stop()
+        #expect([.nan, .infinity, -.infinity, 1e300, -1e300].allSatisfy { HintService.milliseconds($0) == 0 } && HintService.milliseconds(1.5) == 1500)
     }
 
     @Test func aFlushIsAlwaysAnswered() async throws {
@@ -159,12 +215,12 @@ struct LiveSpeechTests {
     @Test func aStoppedHelperIsGoneAndSaysNothing() async throws {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let live = try speech([.ready, .phrase(track: 0, start: 1, end: 2, text: "The moon base is ready")], then: "cat >/dev/null", in: folder)
+        let live = try speech([.ready, .phrase(track: 0, start: 0, end: 0.5, text: "The moon base is ready")], then: "cat >/dev/null", in: folder)
         var events: [LiveSpeech.Event] = []
         live.onEvent = { events.append($0) }
         live.start()
         try await until { events.count == 2 }
-        #expect(events.last == .phrase(HeardPhrase(voice: .them, start: 1, end: 2, text: "The moon base is ready")))
+        #expect(events.last == .phrase(HeardPhrase(voice: .them, start: 0, end: 0.5, text: "The moon base is ready")))
         let pid = try #require(live.processIdentifier)
         live.stop()
         try await until { kill(pid, 0) != 0 }

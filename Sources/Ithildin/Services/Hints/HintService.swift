@@ -64,6 +64,8 @@ final class HintService: HintProviding {
     private var callSteps: Task<Void, Never>?, microphoneSteps: Task<Void, Never>?
     /// When the speech helper goes, if nobody asks anything.
     private var speechEnds: Date?
+    /// Until the helper is ready again, whatever is told about its model meanwhile.
+    private var isSpeechBroken = false
     private var speechTrouble: HintTrouble?, callTrouble: HintTrouble?, microphoneTrouble: HintTrouble?
     /// What was begun before the mode was switched off is not for the next time.
     private var run = 0
@@ -255,7 +257,7 @@ final class HintService: HintProviding {
         Array(jobs.keys).forEach(drop)
         deck.dropUnfinished()
         (joiner, gate, earlier, lastQuestion, speechEnds) = (UtteranceJoiner(), GateQueue(), [], nil, nil)
-        (speechTrouble, callTrouble, microphoneTrouble) = (nil, nil, nil)
+        (speechTrouble, callTrouble, microphoneTrouble, isSpeechBroken) = (nil, nil, nil, false)
         recorder.watchesForHints = false
     }
 
@@ -375,7 +377,7 @@ final class HintService: HintProviding {
 
     private func speechFailed(_ trouble: HintTrouble?) {
         guard machine.isOn else { return }
-        speechTrouble = trouble
+        speechTrouble = trouble ?? (isSpeechBroken ? .speechIsBroken : nil)
         update()
     }
 
@@ -383,12 +385,12 @@ final class HintService: HintProviding {
         guard machine.isOn else { return }
         let isAsking = machine.hearingSince != nil
         switch event {
-        case .ready: speechTrouble = nil
+        case .ready: (speechTrouble, isSpeechBroken) = (nil, false)
         case .failed(let why):
             NSLog("Ithildin cannot listen for the hints: %@", why)
             journal?("error", ["what": "speech", "text": why])
             // Without the model there was nothing that could break.
-            if case .noSpeechModel = speechTrouble { speechTrouble = .noSpeechModel(percent: nil) } else { speechTrouble = .speechIsBroken }
+            if case .noSpeechModel = speechTrouble { speechTrouble = .noSpeechModel(percent: nil) } else { (speechTrouble, isSpeechBroken) = (.speechIsBroken, true) }
         case .speech(.me, _) where isAsking: return take(.speech)
         case .quiet(.me) where isAsking: return take(.quiet)
         case .phrase(let phrase) where phrase.voice == .me && isAsking:
@@ -414,7 +416,9 @@ final class HintService: HintProviding {
     }
 
     private func name(_ voice: Voice) -> String { voice == .me ? "me" : "others" }
-    private func milliseconds(since end: Double) -> Int { Int((speech.feed.now - end) * 1000) }
+    private func milliseconds(since end: Double) -> Int { Self.milliseconds(speech.feed.now - end) }
+    /// 0 for what is no time at all.
+    static func milliseconds(_ seconds: Double) -> Int { Int(exactly: (seconds * 1000).rounded(.towardZero)) ?? 0 }
 
     /// Whatever this side was saying is over: its sound comes from somewhere else now.
     private func endUtterance(_ voice: Voice) { if let said = joiner.flush(voice) { add(said) } }

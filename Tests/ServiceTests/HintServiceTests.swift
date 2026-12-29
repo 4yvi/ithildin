@@ -16,12 +16,15 @@ private final class FakeRecorder: HintRecording {
     var mayBeOnCall = false, isClosing = false
     var isOnCall: Bool { mayBeOnCall || call != nil || running != nil }
     func soundClosed() async { while isClosing { try? await Task.sleep(for: .milliseconds(2)) } }
-    func liveSpeech(progress: (Int) -> Void) async throws -> LiveSpeech.Launch { throw SpeechProblem.notHere }
+    func liveSpeech(progress: (Int) -> Void) async throws -> LiveSpeech.Launch {
+        LiveSpeech.Launch(program: URL(fileURLWithPath: "/moon/speech"), files: [:], isBeside: false)
+    }
 }
 
 @MainActor
 private final class FakeSpeech: HintSpeech {
     var onEvent: (LiveSpeech.Event) -> Void = { _ in }
+    var launch: @MainActor () async throws -> LiveSpeech.Launch = { throw SpeechProblem.notHere }
     let feed = LiveFeed()
     private(set) var isOn = false
     func start() { isOn = true }
@@ -61,7 +64,10 @@ private final class Stage {
         let world = HintWorld(
             now: { time.value }, claude: { binary },
             projects: { ProjectList(home: homeFolder(folder.appendingPathComponent("home")), environment: [:], userHome: folder, recordings: $0) },
-            speech: { _ in speech }, call: { _, _ in call }, microphone: { _, _ in microphone }
+            speech: { launch in
+                speech.launch = launch
+                return speech
+            }, call: { _, _ in call }, microphone: { _, _ in microphone }
         )
         var settings = Settings()
         (settings.hints.mode, settings.hints.mainFolder, settings.hints.knowsProjects) = (.work, notes.path, false)
@@ -101,6 +107,11 @@ struct HintServiceTests {
         // Without its ears nothing happens to the recording, and the owner can still type.
         stage.speech.onEvent(.failed("broken"))
         #expect(service.hints.trouble == .speechIsBroken && service.hints.phase == .meeting(isRecorded: true) && stage.recorder.running != nil)
+        // The next try has begun, but it may fail like the last one.
+        _ = try await stage.speech.launch()
+        #expect(service.hints.trouble == .speechIsBroken)
+        stage.speech.onEvent(.ready)
+        #expect(service.hints.trouble == nil)
         try await stage.end()
     }
 

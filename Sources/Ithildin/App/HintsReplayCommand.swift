@@ -89,9 +89,10 @@ enum HintsReplayCommand {
         func liveSpeech(progress: (Int) -> Void) async throws -> LiveSpeech.Launch { try await engines.liveSpeech(isBeside: false) }
     }
 
-    /// One file, a tenth of a second at a time.
+    /// One file, in pieces as short as those of a real recording.
     private struct Track {
         let voice: Voice, file: AVAudioFile, end: AVAudioFramePosition
+        static let milliseconds = 20
 
         init(_ voice: Voice, _ path: String, from: Double, to: Double?) throws {
             (self.voice, file) = (voice, try AVAudioFile(forReading: URL(fileURLWithPath: path)))
@@ -101,7 +102,7 @@ enum HintsReplayCommand {
         }
 
         func next() throws -> AVAudioPCMBuffer? {
-            let format = file.processingFormat, count = min(AVAudioFrameCount(format.sampleRate / 10), AVAudioFrameCount(max(end - file.framePosition, 0)))
+            let format = file.processingFormat, count = min(AVAudioFrameCount(format.sampleRate * Double(Self.milliseconds) / 1000), AVAudioFrameCount(max(end - file.framePosition, 0)))
             guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count) else { return nil }
             try file.read(into: buffer, frameCount: count)
             return buffer.frameLength > 0 ? buffer : nil
@@ -200,7 +201,7 @@ enum HintsReplayCommand {
             let pieces = try tracks.compactMap { track in try track.next().map { (track.voice, $0) } }
             if pieces.isEmpty { break }
             // A piece is there when its last sample has been heard.
-            try await Task.sleep(until: began + .milliseconds(100 * step), tolerance: .milliseconds(5))
+            try await Task.sleep(until: began + .milliseconds(Track.milliseconds * step), tolerance: .milliseconds(2))
             for (voice, buffer) in pieces { recorder.tap.offer(voice, buffer) }
         }
         // The last question may come with the last word.

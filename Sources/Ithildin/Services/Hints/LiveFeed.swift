@@ -120,7 +120,9 @@ final class LiveFeed: Sendable {
         for voice in [Voice.them, .me] {
             let side = work.sides[voice.rawValue]
             guard side.hasSound, now - side.lastSound > Self.shortestSilence, side.sentUntil - side.lastSound < Self.longestSilence else { continue }
+            // The clock of the sound may be ahead of ours.
             let length = min(now - side.sentUntil, Self.longestSilence)
+            guard length > 0 else { continue }
             send(voice, [Float](repeating: 0, count: Int(length * Double(LiveFrame.sampleRate))), start: side.sentUntil)
             work.sides[voice.rawValue].sentUntil += length
         }
