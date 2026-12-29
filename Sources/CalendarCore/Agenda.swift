@@ -33,6 +33,9 @@ public struct Agenda: Equatable, Sendable {
         case lastMinute(since: Date)
     }
 
+    /// A call entered this long before a meeting begins is taken to be that meeting.
+    public static let earlyEntry: TimeInterval = 180
+
     /// In the order they begin.
     public let meetings: [Meeting]
 
@@ -54,8 +57,12 @@ public struct Agenda: Equatable, Sendable {
         }
     }
 
-    /// The one that is on. When there are several, the last to begin.
-    public func meeting(at now: Date) -> Meeting? { meetings.last { $0.start <= now && now < $0.end } }
+    /// The meeting of a call entered now. One that begins within `earlyEntry` comes before what is still on: whoever
+    /// joins then joins the next one. Otherwise the one that is on, when there are several the last to begin.
+    public func meeting(at now: Date) -> Meeting? {
+        if let next = next(after: now), next.start.timeIntervalSince(now) <= Self.earlyEntry { return next }
+        return meetings.last { $0.start <= now && now < $0.end }
+    }
 
     /// When several begin together, the one that can be joined.
     public func next(after now: Date) -> Meeting? {
