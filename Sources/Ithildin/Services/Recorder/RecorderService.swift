@@ -63,6 +63,14 @@ final class RecorderService: RecorderProviding {
         var letGoAt: Date?
     }
 
+    /// Something is ready to be read. `model`: another transcript by it, nil for a recording that is done.
+    private struct News {
+        var name: String
+        var model: SpeechModel?
+        /// Since when the notch tells about it, once it is the first.
+        var at: Date
+    }
+
     private static let appName = OtherPrograms.Program.meetingReporter.name
     /// The first look at the recordings must not make the start of the app slower.
     static let firstLook: TimeInterval = 20
@@ -127,7 +135,8 @@ final class RecorderService: RecorderProviding {
     /// Held while there is work.
     private var awake: (any NSObjectProtocol)?
     var isAwake: Bool { awake != nil }
-    private var ready: (name: String, at: Date)?
+    /// The notch tells about the first one. The others wait until it is opened, put off or has had its time.
+    private var news: [News] = []
     private var problem: Phrase?
     /// The recording has ended by itself, and the owner has not closed the news. `isLoud`: the card is still open.
     private var cutOff: (at: Date, why: Phrase, isLoud: Bool)?
@@ -166,7 +175,13 @@ final class RecorderService: RecorderProviding {
         }
         transcriber.onFinished = { [weak self] name in
             guard let self, self.isAllowed else { return }
-            self.change { self.ready = (name, self.world.now()) }
+            // Before any other transcript, and instead of an earlier recording.
+            self.change { self.news = [News(name: name, at: self.world.now())] + self.news.filter { $0.model != nil } }
+        }
+        transcriber.onAnother = { [weak self] name, model in
+            guard let self, self.isAllowed else { return }
+            let rest = self.news.filter { $0.name != name || $0.model != model }
+            self.change { self.news = rest + [News(name: name, model: model, at: self.world.now())] }
         }
         world.signals.onSnapshot = { [weak self] in self?.received($0) }
     }
@@ -273,7 +288,7 @@ final class RecorderService: RecorderProviding {
                 upkeepTimer?.invalidate()
                 upkeepTimer = nil
                 transcriber.cancelAll()
-                (ready, offeredAt) = (nil, nil)
+                (news, offeredAt) = ([], nil)
             }
         }
         if !isOn { stop() }
@@ -822,7 +837,7 @@ final class RecorderService: RecorderProviding {
     private func transcriberChanged() {
         stayAwake()
         change {
-            transcribingSince = transcriber.isWorking ? transcribingSince ?? world.now() : nil
+            transcribingSince = transcriber.isBusy ? transcribingSince ?? world.now() : nil
             // It is there now, or there is another try.
             if problem == .gigaNotDownloaded, speechFiles(of: .giga)?.hasFailed != true { problem = nil }
         }
@@ -864,6 +879,9 @@ final class RecorderService: RecorderProviding {
 
     func another(of id: String) -> AnotherStatus? { transcriber.another[id] }
 
+    var transcribedAgain: String? { transcriber.anotherName }
+    var newTranscript: NewTranscript? { news.first.flatMap { one in one.model.map { NewTranscript(id: one.name, model: $0) } } }
+
     /// A recording that has its transcript needs no speech model, only the summary is missing.
     private func canWriteDown(_ session: URL) -> Bool {
         canTranscribe(with: settings.speechModel) || SessionStore.hasText(SessionStore.transcriptFile, in: session)
@@ -886,7 +904,7 @@ final class RecorderService: RecorderProviding {
         }
     }
 
-    func wasOpened(_ id: String) { if id == ready?.name { putSummaryOff() } }
+    func wasOpened(_ id: String) { news.firstIndex { $0.name == id }.map(forget) }
 
     /// Nil when the name is none of ours, or a link stands in its place.
     private nonisolated static func session(_ id: String, in root: URL) -> URL? {
@@ -939,11 +957,19 @@ final class RecorderService: RecorderProviding {
         }
     }
 
-    func putSummaryOff() { change { ready = nil } }
+    func putSummaryOff() { if !news.isEmpty { forget(0) } }
+
+    private func forget(_ index: Int) {
+        change {
+            news.remove(at: index)
+            // The time of the next one begins only now.
+            if index == 0 && !news.isEmpty { news[0].at = world.now() }
+        }
+    }
 
     /// The one the notch tells about stands first, then the newest.
     var recent: [RecordingRow] {
-        let shown = ready?.name ?? transcriber.currentName
+        let shown = news.first?.name ?? transcriber.currentName
         return rows.filter { $0.name == shown }.map(row) + rows.filter { $0.name != shown }.map(row)
     }
 
@@ -993,7 +1019,7 @@ final class RecorderService: RecorderProviding {
             if cutOff.isLoud { states[.stop] = cutOff.at } else { states[.call] = states[.call] ?? cutOff.at }
         }
         states[.trans] = transcribingSince
-        states[.ready] = ready?.at
+        states[.ready] = news.first?.at
         return states
     }
 
@@ -1019,6 +1045,8 @@ final class RecorderService: RecorderProviding {
     }
     /// What could not be written down since the start of the app.
     var failedTexts: [String] { transcriber.live.filter { $0.value.state == .failed }.map(\.key) }
+    /// The recordings another transcript has failed of, until the owner has read why or tries again.
+    var failedAgain: [String] { transcriber.another.filter { !$0.value.isActive }.map(\.key) }
 
     var recorderNote: Phrase? {
         problem ?? (hasUnreadSettings && settings.keepAudioDays == 0 ? .oldSettingsUnreadable : nil)
@@ -1054,14 +1082,14 @@ final class RecorderService: RecorderProviding {
         var phase: RecorderPhase, states: [StateID: Date], recent: [RecordingRow]
         var eventID, callName: String?
         var reason: StopReason, note, trouble: Phrase?, takeover: Takeover?, plan: RecorderTakeoverPlan?
-        var another: [String: AnotherStatus], files: [SpeechFilesState?]
+        var another: [String: AnotherStatus], transcribedAgain: String?, newTranscript: NewTranscript?, files: [SpeechFilesState?]
     }
 
     private var shown: Shown {
         Shown(
             phase: phase, states: states, recent: recent, eventID: eventID, callName: callName, reason: stopReason, note: recorderNote,
             trouble: recordingTrouble, takeover: recorderTakeover, plan: takeoverPlan, another: transcriber.another,
-            files: SpeechModel.allCases.map(speechFiles)
+            transcribedAgain: transcribedAgain, newTranscript: newTranscript, files: SpeechModel.allCases.map(speechFiles)
         )
     }
 

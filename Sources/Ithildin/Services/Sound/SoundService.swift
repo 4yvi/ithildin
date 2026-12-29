@@ -102,7 +102,7 @@ extension LiveServices {
             }
         }
         if recorder.hasFailed { found.insert(Occasion(.error, .meet)) }
-        for name in recorder.failedTexts { found.insert(Occasion(.error, .meet, of: name)) }
+        for name in recorder.failedTexts + recorder.failedAgain { found.insert(Occasion(.error, .meet, of: name)) }
         if sync.hasFailed { found.insert(Occasion(.error, .mirror)) }
         return found
     }

@@ -58,6 +58,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case recordingIsGone, onlyTheBeginning
     case firstTranscript, transcribeAgain, alreadyUsed, summaryOfTheFirst, againSoundDeleted, againSoundPartial, againNoSound
     case againNotNow, modelNotHere, tryAgain, transcripts
+    case transcribingAgain, newTranscriptReady, newTranscriptFailed, downloadingNeeded
     // What turns speech into text.
     case speechHeading, byDefault, forRussian, partOfMacOS, notInThisBuild, notDownloaded, speechLanguage, speechLanguageNote
     case systemLanguage, shorterIsBetter, disagreesWithMajority, timeForFiftyMinutes, gradeBest, gradeFair, gradePoor
@@ -462,6 +463,10 @@ public enum Phrase: String, CaseIterable, Sendable {
     modelNotHere|This model does not work here.|Эта модель здесь не работает.
     tryAgain|Try again|Повторить
     transcripts|Transcripts|Расшифровки
+    transcribingAgain|Transcribing again|Расшифровываю заново
+    newTranscriptReady|New transcript ready|Новая расшифровка готова
+    newTranscriptFailed|failed|не вышло
+    downloadingNeeded|Downloading what it needs|Скачиваю нужное
     effectsNote|How the notch lights up. Choose what happens, and below it the light for it.|Как светится вырез. Выбери, что происходит, а ниже эффект для этого.
     whenItComes|When it comes up|Когда появляется
     whileItLasts|While it lasts|Пока длится

@@ -28,7 +28,7 @@ enum SnapshotCommand {
         )
         // The same rules as on the screen, only without the clock.
         var machine = NotchMachine()
-        _ = machine.handle(.activity(scenery.states, byUser: false), settings: options.settings)
+        _ = machine.handle(.activity(world.active, byUser: false), settings: options.settings)
         _ = machine.handle(.present(options.mode ?? .shut), settings: options.settings)
         let visible = machine.visible, main = machine.main, mode = machine.presentation.mode, isOpen = mode != .shut
         let bar = BarView(barHeight: metrics.barHeight, scale: metrics.pictureScale)

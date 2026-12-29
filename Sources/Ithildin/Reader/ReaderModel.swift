@@ -81,13 +81,15 @@ final class ReaderModel {
 
     // MARK: - What is shown
 
-    func open(_ text: RecordingText, of id: String) {
+    /// `model`: the transcript by it. Without one the window stays with the transcript it has shown.
+    func open(_ text: RecordingText, of id: String, by model: SpeechModel? = nil) {
         if id != self.id {
             copying?.cancel()
             (self.id, row, facts, isGone, readings, copied) = (id, nil, nil, false, [:], nil)
             (version, another) = (nil, nil)
         }
         show(text)
+        if let model { choose(model) }
         refresh()
         reload()
     }

@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.model.search = options.search
         (self.model, self.controller, self.settings, self.reader, self.live) = (model, controller, settings, reader, live)
         Self.connect(model, panel, controller)
-        model.onRead = { [weak reader] in reader?.show($0, of: $1) }
+        model.onRead = { [weak reader] in reader?.show($0, of: $1, by: $2) }
         controller.onSettings = { [weak settings] in settings?.show() }
 
         let store = options.keepsSettings(home: home) ? SettingsStore(home: home) : nil

@@ -1,4 +1,5 @@
 import AppKit
+import IthildinKit
 import NotchCore
 import RecorderCore
 import SwiftUI
@@ -62,10 +63,10 @@ final class ReaderWindowController: NSObject, NSWindowDelegate {
         place = defaults?.string(forKey: Self.key).map(NSRectFromString).flatMap { $0.width >= 480 && $0.height >= 360 ? $0 : nil }
     }
 
-    func show(_ text: RecordingText, of id: String) {
-        model.open(text, of: id)
+    func show(_ text: RecordingText, of id: String, by model: SpeechModel? = nil) {
+        self.model.open(text, of: id, by: model)
         let window = window ?? makeWindow()
-        window.title = model.title
+        window.title = self.model.title
         window.comeForward()
     }
 

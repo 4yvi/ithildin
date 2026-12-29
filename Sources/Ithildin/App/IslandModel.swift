@@ -2,6 +2,7 @@ import AppKit
 import CalendarCore
 import ClaudeCore
 import Foundation
+import IthildinKit
 import NotchCore
 import RecorderCore
 
@@ -35,6 +36,8 @@ final class IslandModel {
     private var active: [StateID] = []
     /// Why the owner is asked whether to stop the recording.
     private var question: StopReason?
+    /// Another transcript the notch says is ready.
+    private var newTranscript: NewTranscript?
     /// The states of the real services when the guest came.
     private var activeBefore: [StateID] = []
     private var newsBefore: Set<News> = []
@@ -50,7 +53,8 @@ final class IslandModel {
     /// The owner has gone to another program, there is no need for the panel.
     var onLeave: () -> Void = {}
     /// The owner wants to read a recording.
-    var onRead: (RecordingText, String) -> Void = { _, _ in }
+    /// With a model: the transcript by it.
+    var onRead: (RecordingText, String, SpeechModel?) -> Void = { _, _, _ in }
     var clock: () -> Date = { Date() }
     /// Nobody reads a request faster. A press that comes sooner was meant for what had been there before.
     static let shortestLook = 0.5
@@ -81,6 +85,8 @@ final class IslandModel {
         lookAtFront()
         let questionBefore = question
         question = shown.states.active.contains(.stop) ? shown.recorder.stopReason : nil
+        let transcriptBefore = newTranscript
+        newTranscript = shown.recorder.newTranscript
         if shown.states.active == active {
             onContent()
             let added = news.subtracting(before)
@@ -91,6 +97,8 @@ final class IslandModel {
             }
             // Now it stops without an answer: the card has to be seen, for as long as it says.
             if question != questionBefore && question != .silence && question != nil { onRepeated(.stop) }
+            // The same state is about something else now, and that has not been on the card yet.
+            if newTranscript != transcriptBefore && active.contains(.ready) { onRepeated(.ready) }
             return
         }
         active = shown.states.active
@@ -115,6 +123,7 @@ final class IslandModel {
         for provider in guest?.all ?? [] { provider.onChange = { [weak self] in self?.servicesChanged() } }
         active = shown.states.active
         news = Self.news(shown)
+        newTranscript = shown.recorder.newTranscript
         lookAtFront()
         onStates(active, true)
         onChange()
@@ -184,6 +193,7 @@ final class IslandModel {
         case .keepRecording: recorder.keepRecording()
         case .openSummary(let id): read(.summary, of: id, from: recorder)
         case .openTranscript(let id): read(.transcript, of: id, from: recorder)
+        case .openVersion(let id, let model): read(.transcript, of: id, by: model, from: recorder)
         case .transcribe(let id): recorder.transcribe(id)
         case .later: recorder.putSummaryOff()
         default: break
@@ -191,12 +201,12 @@ final class IslandModel {
     }
 
     /// Opens the window with the texts, on this one. The panel must not cover it.
-    func read(_ text: RecordingText, of id: String, from recorder: any RecorderProviding) {
+    func read(_ text: RecordingText, of id: String, by model: SpeechModel? = nil, from recorder: any RecorderProviding) {
         recorder.wasOpened(id)
         pressedAt = .distantPast
         onLeave()
         // There is nothing to read about a trial.
-        if recorder === services.recorder { onRead(text, id) }
+        if recorder === services.recorder { onRead(text, id, model) }
     }
 
     /// The card has not been answered in time.

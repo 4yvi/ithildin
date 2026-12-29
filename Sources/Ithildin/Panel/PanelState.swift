@@ -222,6 +222,10 @@ extension ContentBuilder {
         case .ready:
             // Without any file the window says so and leads to the folder.
             shown.buttons = (row.hasSummary ? [StateButton(Phrase.summary(lang), .openSummary(row.id))] : []) + [transcript]
+            // The recording is as good as before. The window with the transcripts says why.
+            if let other = services.recorder.another(of: row.id), !other.isActive {
+                (shown.note, shown.hasFailed) = (other.model.title + ": " + Phrase.newTranscriptFailed(lang), true)
+            }
         case .transcribing(let progress):
             shown.note = row.hasTranscript ? Phrase.summarizingNow(lang) : Phrase.transcribingNow(lang) + " \(Int((progress * 100).rounded()))%"
         case .waiting:

@@ -12,6 +12,8 @@ public enum StateAction: Hashable, Sendable {
     case dismissCutOff
     /// By recording.
     case openSummary(String), openTranscript(String), transcribe(String), later
+    /// Another transcript of a recording, by this model.
+    case openVersion(String, SpeechModel)
     /// An address from an event.
     case openLink(String)
     /// The owner is in this meeting, however he has got there.

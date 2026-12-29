@@ -413,7 +413,7 @@ struct RecorderTests {
         let content = stage.model.builder.content(of: .ready)
         #expect(content.detail == "Moon base")
         var read: [String] = []
-        stage.model.onRead = { read = [$0.rawValue, $1] }
+        stage.model.onRead = { read = [$0.rawValue, $1]; #expect($2 == nil) }
         stage.model.perform(try #require(content.buttons.first).action)
         #expect(read == ["summary", folder.lastPathComponent] && !stage.states.active.contains(.ready))
         // The call is still on, but it is not offered again.
@@ -1215,8 +1215,11 @@ struct RecorderTests {
         stage.engines.waits = true
         reader.transcribeAgain(with: .apple)
         try await wait { reader.wishText == "Apple: transcribing 50%" }
-        // Nobody else sees anything of it, and the text is not there before it is whole.
-        #expect(stage.recorder.recent == row && stage.states.active == [.ready] && files() == before && reader.versions.count == 1)
+        // For the list the recording is as good as before, and the text is not there before it is whole.
+        #expect(stage.recorder.recent == row && files() == before && reader.versions.count == 1)
+        let content = stage.model.builder.content(of: .trans)
+        #expect(stage.states.active == [.trans, .ready] && content.text == "50%" && content.progress == 0.5)
+        #expect(content.title == "Transcribing again: Apple" && content.detail == Phrase.callWithoutAnEvent(.en))
         #expect(stage.recorder.isAwake)
         stage.engines.waits = false
         try await wait { reader.versions.map(\.title) == ["First transcript: Whisper", "Apple"] && !reader.isLoading }
@@ -1225,6 +1228,38 @@ struct RecorderTests {
         #expect(page().contains("moon bass") && stage.recorder.recent == row && files() == before)
         reader.openFolder()
         #expect(stage.revealed.map(\.lastPathComponent) == ["transcript.apple.md"])
+    }
+
+    /// One after another: the recording itself first, then its other transcript, and a click leads to that one.
+    @Test func theNotchTellsAboutBoth() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        let (_, id, _) = try await done(stage)
+        var repeated = 0, read: [String?] = []
+        stage.model.onRepeated = { if $0 == .ready { repeated += 1 } }
+        stage.model.onRead = { read = [$0.rawValue, $1, $2?.rawValue] }
+        func title() -> String { stage.model.builder.content(of: .ready).title }
+        #expect(stage.recorder.transcribeAgain(id, with: .apple))
+        #expect(stage.states.active.contains(.trans))
+        try await wait { !stage.states.active.contains(.trans) }
+        #expect(stage.states.active == [.ready] && title() == "Summary ready" && repeated == 0)
+        stage.model.perform(.later)
+        #expect(stage.states.active == [.ready] && title() == "New transcript ready: Apple" && repeated == 1)
+
+        // A new meeting comes in front of it.
+        stage.now += 60
+        try await stage.record()
+        stage.recorder.stop()
+        try await wait { stage.states.active == [.ready] && title() == "Summary ready" }
+        #expect(repeated == 2)
+        stage.recorder.putSummaryOff()
+        stage.model.perform(try #require(stage.model.builder.content(of: .ready).buttons.first).action)
+        #expect(read == ["transcript", id, "apple"] && stage.states.active == [.idle])
+
+        let reader = ReaderModel(island: stage.model)
+        reader.open(.transcript, of: id, by: .apple)
+        try await wait { !reader.isLoading }
+        if case .page(let page) = reader.content { #expect(page.text.string.contains("moon bass")) } else { Issue.record("no text") }
     }
 
     /// Broken, silent, stopped by the owner or cut off by the end of the app: the texts are the same as before.
@@ -1237,6 +1272,8 @@ struct RecorderTests {
         if how == "silent" { stage.engines.speech.segments = [] }
         #expect(stage.recorder.transcribeAgain(id, with: .apple))
         try await wait { stage.recorder.another(of: id)?.stage == .transcribing(50) }
+        stage.recorder.putSummaryOff()
+        #expect(stage.states.active == [.trans])
         #expect(SessionStore.request(in: folder) == AnotherRequest(model: .apple))
         switch how {
         case "stopped": stage.recorder.forgetAnother(id)
@@ -1247,6 +1284,11 @@ struct RecorderTests {
         if ["stopped", "quit"].contains(how) { try await wait { stage.engines.wasStopped } }
         #expect(files() == before && (try? String(contentsOf: own, encoding: .utf8)) == "an earlier one")
         #expect(stage.recorder.recent.first?.stage == .ready && stage.recorder.failedTexts.isEmpty)
+        // The notch is quiet again. Only what has failed by itself is heard and stands beside the recording.
+        let hasFailed = ["fails", "silent"].contains(how), line = stage.model.builder.latest.first
+        #expect(stage.states.active == [.idle] && stage.recorder.failedAgain == (hasFailed ? [id] : []))
+        #expect(line?.hasFailed == hasFailed && line?.note == (hasFailed ? "Apple: failed" : nil))
+        #expect(line?.buttons.map(\.action) == [.openSummary(id), .openTranscript(id)])
 
         // The window says what has not been done, also after another start, until the owner has read it.
         let reader = ReaderModel(island: stage.model)

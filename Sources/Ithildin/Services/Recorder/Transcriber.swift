@@ -13,6 +13,8 @@ final class Transcriber {
     var onChange: () -> Void = {}
     /// The recording is written down.
     var onFinished: (String) -> Void = { _ in }
+    /// Another transcript of a recording is there, by this model.
+    var onAnother: (String, SpeechModel) -> Void = { _, _ in }
     var language: () -> Lang = { .en }
     var writesSummary: () -> Bool = { true }
     /// Asked once for each recording, when its turn has come: a change in the middle is for the next one.
@@ -43,7 +45,7 @@ final class Transcriber {
     init(engines: any TextEngines) { (self.engines, files) = (engines, SpeechFiles(engines: engines)) }
 
     var isWorking: Bool { live.values.contains { $0.isActive } }
-    /// Another transcript is work too, though the notch does not tell about it.
+    /// Another transcript is work too.
     var isBusy: Bool { isWorking || asked.values.contains { $0.status.isActive } }
     /// The one that is being written down right now. Another transcript is no news about a recording.
     var currentName: String? { current.flatMap { $0.another == nil ? $0.folder.lastPathComponent : nil } }
@@ -66,6 +68,14 @@ final class Transcriber {
     }
 
     // MARK: - Another transcript
+
+    /// The recording whose other transcript is on its way: the one that is worked on, then the next. Nil while a recording is
+    /// written down for the first time: that one comes first.
+    var anotherName: String? {
+        if isWorking { return nil }
+        let names = [current?.another?.name].compactMap(\.self) + others.map(\.name)
+        return names.first { asked[$0]?.status.isActive == true }
+    }
 
     /// How far another transcript is that was asked for since the start of the app.
     var another: [String: AnotherStatus] { asked.mapValues(\.status) }
@@ -124,6 +134,7 @@ final class Transcriber {
             try written.text.write(to: file, atomically: true, encoding: .utf8)
             SessionStore.removeRequest(in: folder)
             asked[job.name] = nil
+            onAnother(job.name, job.choice.model)
         } catch {
             // Whoever has cancelled it has seen to the rest.
             if Task.isCancelled { return }

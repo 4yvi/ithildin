@@ -112,6 +112,13 @@ struct RecordingFacts: Equatable, Sendable {
     var request: AnotherRequest?
 }
 
+/// Another transcript that has just been finished.
+struct NewTranscript: Equatable {
+    /// Of which recording.
+    var id: String
+    var model: SpeechModel
+}
+
 /// The answer to the wish to read one.
 enum RecordingContent: Equatable, Sendable {
     /// `isWhole`: false when only the beginning has been read.
@@ -149,6 +156,10 @@ protocol RecorderProviding: Provider {
     func forgetAnother(_ id: String)
     /// Nil when nothing of that kind was asked for since the start of the app, or it is done.
     func another(of id: String) -> AnotherStatus?
+    /// The recording whose other transcript `trans` tells about. Nil when it tells about a first one.
+    var transcribedAgain: String? { get }
+    /// What `ready` tells about. Nil when that is a recording with its first transcript.
+    var newTranscript: NewTranscript? { get }
     /// Whether this model can work here.
     func canTranscribe(with model: SpeechModel) -> Bool
     /// What has to be downloaded for it. Nil when nothing is on its way and nothing has failed.
@@ -158,7 +169,7 @@ protocol RecorderProviding: Provider {
     /// What Apple's model knows, as identifiers of locales. Empty until `loadSpeechLanguages` has found out.
     var speechLanguages: [String] { get }
     func loadSpeechLanguages()
-    /// The summary is not wanted now.
+    /// What `ready` tells about is not wanted now.
     func putSummaryOff()
     /// The microphone and the sound of the calls.
     var soundAccess: AccessState { get }
@@ -195,6 +206,8 @@ protocol RecorderProviding: Provider {
 extension RecorderProviding {
     func read(_ text: RecordingText, of id: String, limit: Int) async -> RecordingContent { await read(text, by: nil, of: id, limit: limit) }
     func showInFinder(_ id: String, _ text: RecordingText) { showInFinder(id, text, by: nil) }
+    var transcribedAgain: String? { nil }
+    var newTranscript: NewTranscript? { nil }
     var callName: String? { nil }
     var recorderNote: Phrase? { nil }
     var recordingTrouble: Phrase? { nil }

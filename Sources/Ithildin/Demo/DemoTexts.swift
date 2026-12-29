@@ -11,7 +11,7 @@ extension DemoWorld {
             title: row.title, startedAt: row.startedAt, minutes: row.minutes, tracks: scene.hasNoSound ? [] : [.me, .others],
             isSoundDeleted: scene.hasNoSound,
             versions: row.hasTranscript
-                ? [TranscriptVersion(model: .whisper, isFirst: true)] + scene.versions.map { TranscriptVersion(model: $0, isFirst: false) } : [],
+                ? [TranscriptVersion(model: .whisper, isFirst: true)] + (scene.versions + (scene.another == .done ? [.apple] : [])).map { TranscriptVersion(model: $0, isFirst: false) } : [],
             soundGap: scene.hasNoSound ? .deleted : nil
         )
     }

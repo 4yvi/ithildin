@@ -257,7 +257,10 @@ struct ContentBuilder {
                 StateButton(Phrase.stop(lang), .stopRecording), StateButton(Phrase.keepRecording(lang), .keepRecording)
             ]
         case .trans:
-            let row = services.recorder.recent.first { if case .transcribing = $0.stage { true } else { false } }
+            if let id = services.recorder.transcribedAgain { return transcribingAgain(id) }
+            let rows = services.recorder.recent
+            // One that has just been handed over has no progress yet.
+            let row = rows.first { if case .transcribing = $0.stage { true } else { false } } ?? rows.first { $0.stage == .waiting }
             if case .transcribing(let progress) = row?.stage {
                 content.text = "\(Int((progress * 100).rounded()))%"
                 content.progress = progress
@@ -265,6 +268,7 @@ struct ContentBuilder {
             content.title = Phrase.transcribing(lang)
             content.detail = row?.title ?? Phrase.callWithoutAnEvent(lang)
         default:
+            if let new = services.recorder.newTranscript { return ready(new) }
             let row = services.recorder.recent.first { $0.stage == .ready }
             content.mark = .tick
             content.title = (row?.summaryProblem == nil ? Phrase.summaryReady : .transcriptReady)(lang)
@@ -274,6 +278,33 @@ struct ContentBuilder {
                 StateButton(Phrase.open(lang), hasOnlyTranscript ? .openTranscript(id) : .openSummary(id)), StateButton(Phrase.later(lang), .later)
             ]
         }
+        return content
+    }
+
+    private func title(ofRecording id: String) -> String {
+        services.recorder.recent.first { $0.id == id }?.title ?? Phrase.callWithoutAnEvent(lang)
+    }
+
+    /// Another transcript is on its way. A download is told in words: the percentage beside the camera is that of the transcript.
+    private func transcribingAgain(_ id: String) -> StateContent {
+        let status = services.recorder.another(of: id)
+        var content = StateContent(mark: .dots)
+        content.title = [Phrase.transcribingAgain(lang), status?.model.title].compactMap(\.self).joined(separator: ": ")
+        content.detail = title(ofRecording: id)
+        switch status?.stage {
+        case .transcribing(let percent):
+            (content.text, content.mark, content.progress) = ("\(percent)%", nil, Double(percent) / 100)
+        case .downloading(let percent): content.detail += ". " + Phrase.downloadingNeeded(lang) + ", \(percent)%"
+        case .waiting, .stopped, nil: break
+        }
+        return content
+    }
+
+    private func ready(_ new: NewTranscript) -> StateContent {
+        var content = StateContent(mark: .tick)
+        content.title = Phrase.newTranscriptReady(lang) + ": " + new.model.title
+        content.detail = title(ofRecording: new.id)
+        content.buttons = [StateButton(Phrase.open(lang), .openVersion(new.id, new.model)), StateButton(Phrase.later(lang), .later)]
         return content
     }
 

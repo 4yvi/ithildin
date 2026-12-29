@@ -20,7 +20,16 @@ final class DemoWorld {
 
     /// Another transcript of a recording.
     enum Another: String, CaseIterable {
-        case waiting, downloading, transcribing, failed, unfinished
+        case waiting, downloading, transcribing, failed, unfinished, done
+
+        /// How the notch tells about it.
+        var state: StateID? {
+            switch self {
+            case .waiting, .downloading, .transcribing: .trans
+            case .done: .ready
+            case .failed, .unfinished: nil
+            }
+        }
     }
 
     struct Scene: Equatable {
@@ -83,6 +92,8 @@ final class DemoWorld {
     private var pass: Task<Void, Never>?
     private var isRetrying = false
     private var wish: (id: String, status: AnotherStatus?)?
+    /// The notch tells about another transcript, not about a first one.
+    private var isAgain = false
 
     init(_ scene: Scene) {
         self.scene = scene
@@ -101,17 +112,22 @@ final class DemoWorld {
         recordingSince = .distantPast
         recordingSince = now.addingTimeInterval(-Double(recordedSeconds))
         transcribed = "\(scene.states.contains(.rec) ? max(0, meeting - 1) : meeting)"
+        if let state = scene.another?.state {
+            isAgain = true
+            active = [state] + active.filter { $0 != state && $0 != .idle }
+        }
     }
 
-    private static func status(_ wish: Another, _ lang: Lang) -> AnotherStatus {
-        let stage: AnotherStatus.Stage = switch wish {
+    private static func status(_ wish: Another, _ lang: Lang) -> AnotherStatus? {
+        let stage: AnotherStatus.Stage? = switch wish {
         case .waiting: .waiting
         case .downloading: .downloading(12)
         case .transcribing: .transcribing(40)
         case .failed: .stopped(Phrase.noSpeechFound(lang))
         case .unfinished: .stopped(nil)
+        case .done: nil
         }
-        return AnotherStatus(model: .apple, stage: stage)
+        return stage.map { AnotherStatus(model: .apple, stage: $0) }
     }
 
     lazy var services = Services(
@@ -194,7 +210,7 @@ final class DemoWorld {
     /// One state gives way to another, the rest stays.
     private func step(from old: StateID, to new: StateID?) {
         if new == .rec && old != .stop { recordingSince = now.addingTimeInterval(-max(4, Double((minute - Self.today[meeting].start) * 60 + 4))) }
-        if new == .trans && !isRetrying { transcribed = "\(meeting)" }
+        if new == .trans && !isRetrying && !isAgain { transcribed = "\(meeting)" }
         let rest = active.filter { $0 != old && $0 != new && !(new == .rec && $0 == .call) && $0 != .idle }
         active = (new.map { [$0] } ?? []) + rest
         if active.isEmpty { active = [.idle] }
@@ -333,9 +349,9 @@ extension DemoWorld: RecorderProviding {
         let events = events(dayOffset: 0)
         let today = events.indices.reversed().compactMap { index -> RecordingRow? in
             let event = events[index], isNewest = event.id == transcribed
-            let stage: RecordingRow.Stage = isNewest && active.contains(.trans) && !isRetrying ? .transcribing(0.64) : .ready
+            let stage: RecordingRow.Stage = isNewest && active.contains(.trans) && !isRetrying && !isAgain ? .transcribing(0.64) : .ready
             let isDone = event.end <= minute && event.link != nil
-            guard isDone || isNewest && first(of: .trans, .ready) != nil else { return nil }
+            guard isDone || isNewest && !isAgain && first(of: .trans, .ready) != nil else { return nil }
             return RecordingRow(
                 id: event.id, title: event.title, eventID: event.id, startedAt: midnight.addingTimeInterval(Double(event.start * 60)),
                 minutes: event.end - event.start, stage: stage, hasTranscript: stage == .ready, hasSummary: stage == .ready
@@ -404,7 +420,11 @@ extension DemoWorld: RecorderProviding {
     }
 
     func start() { step(from: first(of: .offer, .call) ?? .idle, to: .rec) }
-    func stop() { step(from: first(of: .stop, .rec) ?? .rec, to: .trans) }
+    func stop() {
+        isAgain = false
+        step(from: first(of: .stop, .rec) ?? .rec, to: .trans)
+    }
+
     func declineOffer() { step(from: .offer, to: .call) }
     func keepRecording() { step(from: .stop, to: .rec) }
     func wasOpened(_ id: String) { if active.contains(.ready) { step(from: .ready, to: nil) } }
@@ -412,22 +432,29 @@ extension DemoWorld: RecorderProviding {
 
     func another(of id: String) -> AnotherStatus? {
         if let wish { return wish.id == id ? wish.status : nil }
-        return id == recent.first?.id ? scene.another.map { Self.status($0, isRussian ? .ru : .en) } : nil
+        return id == recent.first?.id ? scene.another.flatMap { Self.status($0, isRussian ? .ru : .en) } : nil
     }
 
     func transcribeAgain(_ id: String, with model: SpeechModel) -> Bool {
         wish = (id, AnotherStatus(model: model, stage: .transcribing(40)))
-        onChange()
+        isAgain = true
+        step(from: .idle, to: .trans)
         return true
+    }
+
+    var transcribedAgain: String? { isAgain && active.contains(.trans) ? wish?.id ?? recent.first?.id : nil }
+
+    var newTranscript: NewTranscript? {
+        isAgain && active.contains(.ready) ? recent.first.map { NewTranscript(id: $0.id, model: .apple) } : nil
     }
 
     func forgetAnother(_ id: String) {
         wish = (id, nil)
-        onChange()
+        if transcribedAgain != nil { step(from: .trans, to: nil) } else { onChange() }
     }
 
     func transcribe(_ id: String) {
-        isRetrying = true
+        (isRetrying, isAgain) = (true, false)
         step(from: .idle, to: .trans)
     }
 
