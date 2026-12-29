@@ -26,6 +26,9 @@ final class HintDraft {
     var isTyping: Bool { isFocused && !question.isEmpty }
     var question: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// The panel has closed, and the notch knows what that means.
+    func panelClosed() { (wasTyping, isFocused) = (false, false) }
+
     private func tell() {
         if isTyping == wasTyping { return }
         wasTyping = isTyping

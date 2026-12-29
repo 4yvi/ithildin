@@ -22,14 +22,15 @@ public struct StackLayout: Equatable, Sendable {
 
     public var height: Double { places.last.map { $0.y + $0.height } ?? 0 }
 
-    /// Folds the old ones until everything fits, and then lets the oldest go. A pinned card, the one under the pointer and
-    /// the latest always stay as they are. While the pointer is on a card, those below it fold first: it must not move away.
+    /// Folds the old ones until everything fits, and then lets the oldest go. A pinned card and the latest always
+    /// stay as they are. While the pointer is on a card, that one opens if there is room for it beside them, and those below
+    /// it fold first: it must not move away.
     public static func arrange(heights: [Double], folded: [Double], available: Double, hovered: Int? = nil, pinned: Set<Int> = []) -> StackLayout {
         var isFolded = [Bool](repeating: false, count: heights.count), left = Array(heights.indices)
         func height(_ index: Int) -> Double { isFolded[index] ? folded[index] : heights[index] }
         func isTooHigh() -> Bool { left.reduce(-gap) { $0 + height($1) + gap } > available }
 
-        let order = hovered.map { Array(heights.indices.dropFirst($0 + 1).reversed()) + Array(heights.indices.prefix($0)) }
+        let order = hovered.map { Array(heights.indices.dropLast().dropFirst($0 + 1).reversed()) + Array(heights.indices.prefix($0)) + ($0 < heights.count - 1 ? [$0] : []) }
             ?? Array(heights.indices.dropLast())
         for index in order where !pinned.contains(index) {
             if !isTooHigh() { break }

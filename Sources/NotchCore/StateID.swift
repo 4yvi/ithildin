@@ -131,7 +131,7 @@ public struct StateSpec: Equatable, Sendable {
         .synced: StateSpec(.mirror, 20, .syn, "", .calm, Palette.teal, bursts: 1),
         .flag: StateSpec(.flag, 43, .flag, "", .calm, Palette.white, bursts: 2),
         .hint: StateSpec(.hint, 1, .hmic, "still", .run, Palette.hint),
-        // Under everything that waits for an answer.
+        // Under everything that opens a card, see `Ordering.visible`.
         .hear: StateSpec(.hint, 89, .hmic, "rec", .run, Palette.hint)
     ]
 }

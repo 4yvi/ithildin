@@ -56,22 +56,38 @@ final class HintCardView: NSView {
     func show(_ new: HintCard, style: CardStyle, width: Double) -> Bool {
         let before = (text.height, text.foldedHeight)
         let isSameText = new.question == card.question && new.body == card.body && new.status == card.status && style == self.style && width == frame.width
+        let isSamePin = new.isPinned == card.isPinned
         (card, self.style) = (new, style)
         if !isSameText {
             text = CardText(new, style, width: width)
             needsDisplay = true
         }
-        describe()
+        if !isSameText || !isSamePin { describe() }
         needsLayout = true
         return before != (text.height, text.foldedHeight)
+    }
+
+    /// Nil until the answer is whole.
+    var finishedText: String? {
+        switch card.status {
+        case .waiting, .writing: nil
+        case .done, .none, .limit, .trouble: text.spoken
+        }
+    }
+
+    /// The Mac has slept.
+    func restartTimer() {
+        timer.forget()
+        needsLayout = true
     }
 
     private func describe() {
         pin.isOn = card.isPinned
         (pin.color, cross.color) = (style.color, style.color)
-        pin.setAccessibilityLabel(Phrase.pinCard(style.lang))
+        let pinTitle = (card.isPinned ? Phrase.unpinCard : .pinCard)(style.lang)
+        pin.setAccessibilityLabel(pinTitle)
         cross.setAccessibilityLabel(Phrase.closeCard(style.lang))
-        (pin.toolTip, cross.toolTip) = (Phrase.pinCard(style.lang), Phrase.closeCard(style.lang))
+        (pin.toolTip, cross.toolTip) = (pinTitle, Phrase.closeCard(style.lang))
         setAccessibilityLabel(text.spoken)
     }
 

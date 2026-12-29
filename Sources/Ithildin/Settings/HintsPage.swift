@@ -28,10 +28,10 @@ struct HintsPage: View {
                 if hints.hotKey != nil {
                     TextButton(Phrase.remove(lang), name: Phrase.remove(lang) + ", " + Phrase.hotKey(lang)) { model.setHotKey(nil) }
                 }
-                HotKeyField(hotKey: hints.hotKey, lang: lang, isRecording: model.recordsHotKey) { model.setHotKey($0) }
+                HotKeyField(hotKey: hints.hotKey, lang: lang, isRecording: model.recordsHotKey, refuse: model.refuseHotKey) { model.setHotKey($0) }
             }
         }
-        NoticeLine(text: model.isHotKeyTaken ? Phrase.hotKeyTaken(lang) : nil)
+        NoticeLine(text: model.hotKeyProblem?(lang))
         words(.hintsInRussian)
     }
 
@@ -152,7 +152,14 @@ private struct HintSample: NSViewRepresentable {
     final class Holder: NSView {
         var card: HintCardView?
         var again: Task<Void, Never>?
+        /// It has come into a window. Without one its time does not begin again.
+        var onWindow: () -> Void = {}
         override var isFlipped: Bool { true }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { again?.cancel() } else { onWindow() }
+        }
     }
 
     private func styled() -> CardStyle {
@@ -178,7 +185,7 @@ private struct HintSample: NSViewRepresentable {
             holder.card = card
         }
         holder.card?.frame = CGRect(x: 0, y: 0, width: width, height: holder.card?.height ?? 0)
-        if life == 0 || isStill { return }
+        if life == 0 || isStill || holder.window == nil { return }
         holder.again = Task { [weak holder] in
             try? await Task.sleep(for: .seconds(life))
             if let holder, !Task.isCancelled { start(holder, width: width) }
@@ -187,7 +194,10 @@ private struct HintSample: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Holder { Holder() }
 
-    func updateNSView(_ holder: Holder, context: Context) { start(holder, width: Self.width(holder.frame.width)) }
+    func updateNSView(_ holder: Holder, context: Context) {
+        holder.onWindow = { [weak holder] in if let holder { start(holder, width: Self.width(holder.frame.width)) } }
+        start(holder, width: Self.width(holder.frame.width))
+    }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: Holder, context: Context) -> CGSize? {
         let width = Self.width(proposal.width ?? 0), shown = nsView.card.map { Double($0.frame.width) }
@@ -195,7 +205,10 @@ private struct HintSample: NSViewRepresentable {
         return CGSize(width: width, height: nsView.card?.height ?? 0)
     }
 
-    static func dismantleNSView(_ holder: Holder, coordinator: ()) { holder.again?.cancel() }
+    static func dismantleNSView(_ holder: Holder, coordinator: ()) {
+        holder.onWindow = {}
+        holder.again?.cancel()
+    }
 
     private static func width(_ room: Double) -> Double { room > 0 ? min(420, room) : 420 }
 }

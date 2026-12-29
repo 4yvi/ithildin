@@ -40,9 +40,14 @@ public enum Ordering {
         }
         let shown = active.filter { id in id.spec.part.map(settings.enabledParts.contains) ?? false }
         // Equal ones keep their places.
-        return shown.enumerated()
+        let sorted = shown.enumerated()
             .sorted { order($0.element) != order($1.element) ? order($0.element) > order($1.element) : $0.offset < $1.offset }
             .map(\.element)
+        // The owner asks by voice: that must not close a card that waits for him, nor keep one from opening.
+        guard sorted.contains(.hear), let card = sorted.last(where: \.spec.opensCard) else { return sorted }
+        var others = sorted.filter { $0 != .hear }
+        others.insert(.hear, at: (others.firstIndex(of: card) ?? -1) + 1)
+        return others
     }
 
     /// Icons on the left and their values on the right, mirrored: the same part is at the same distance from the camera.

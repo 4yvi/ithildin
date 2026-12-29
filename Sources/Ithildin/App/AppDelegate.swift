@@ -59,15 +59,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let store = options.keepsSettings(home: home) ? SettingsStore(home: home) : nil
         if let migrated { store?.save(migrated) }
-        let stack = HintStackController(model: model) { [weak controller] in controller?.tracker.metrics }
+        let stack = HintStackController(model: model) { [weak controller] in controller?.tracker.metrics ?? .menuBar }
         self.stack = stack
-        model.onSettings = { [weak controller, weak settings, weak world, weak preview, weak live, weak stack] new in
+        model.onSettings = { [weak self, weak controller, weak settings, weak world, weak preview, weak live, weak stack] new in
             store?.save(new)
             live?.settings = new
             if world?.isRussian != (new.language == .ru) { world?.isRussian = new.language == .ru }
             world?.hintSettings = new.hints
             preview?.languageChanged(new.language)
             controller?.settings = new
+            self?.hotKeys?.set(new.hints.hotKey)
             stack?.update()
             settings?.languageChanged(new.language)
         }
@@ -131,7 +132,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeys?.stop()
     }
 
-    func applicationDidChangeScreenParameters(_ notification: Notification) { settings?.model.refresh() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        settings?.model.refresh()
+        stack?.update()
+    }
 
     /// A click on the icon in the Dock brings the last window back, also one that was put away there. Without a window the
     /// app was opened again from the Finder: there is nothing else to show.
@@ -142,7 +146,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private static func makeHotKeys(_ model: IslandModel, _ settings: SettingsModel) -> HotKeyCenter {
         let center = HotKeyCenter()
-        center.onPress = { [weak model] in if model?.settings.enabledParts.contains(.hint) == true { model?.services.hints.toggleMicrophone() } }
+        center.onPress = { [weak model] in
+            guard let model, model.settings.enabledParts.contains(.hint), model.services.hints.isReady else { return }
+            model.services.hints.toggleMicrophone()
+        }
         settings.register = { [weak center] in center?.set($0) ?? true }
         settings.recordsHotKey = { [weak center] in center?.isPaused = $0 }
         center.set(model.settings.hints.hotKey)

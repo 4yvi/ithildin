@@ -14,6 +14,12 @@ public struct HotKey: Codable, Equatable, Sendable {
         self.code = code
         self.mods = mods
     }
+
+    /// ⌘, ⇧, ⌥ and ⌃.
+    private static let knownMods = 0x1b00
+
+    /// Another number in the file of the settings is no key at all.
+    var isPossible: Bool { (0...0xffff).contains(code) && mods & ~Self.knownMods == 0 }
 }
 
 public struct HintSettings: Codable, Equatable, Sendable {
@@ -57,6 +63,6 @@ public struct HintSettings: Codable, Equatable, Sendable {
         includedProjects = read(.includedProjects, includedProjects)
         folders = read(.folders, folders)
         searchesDeeper = read(.searchesDeeper, searchesDeeper)
-        hotKey = try? box.decode(HotKey.self, forKey: .hotKey)
+        hotKey = (try? box.decode(HotKey.self, forKey: .hotKey)).flatMap { $0.isPossible ? $0 : nil }
     }
 }

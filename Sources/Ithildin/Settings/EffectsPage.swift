@@ -187,7 +187,7 @@ private struct TabList: View {
             button(.all)
             HStack(alignment: .top, spacing: EffectTab.gap) {
                 ForEach(EffectTab.columns, id: \.self) { parts in
-                    VStack(alignment: .leading, spacing: 10) { ForEach(parts, id: \.self, content: group) }
+                    VStack(alignment: .leading, spacing: 10) { ForEach(parts.filter { $0 != .hint || model.facts.hasHints }, id: \.self, content: group) }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }

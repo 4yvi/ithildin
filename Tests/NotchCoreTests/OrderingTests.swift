@@ -97,4 +97,15 @@ func newsDoWhatTheMockupDoes(file: String) throws {
 @Test func aQuestionOfTheOwnerDoesNotHideOthers() {
     #expect(Ordering.visible([.hear, .stop], Settings()).first == .stop)
     #expect(Ordering.visible([.hear, .last], Settings()).first == .hear)
+    #expect(Ordering.visible([.hear, .ask], Settings()) == [.ask, .hear])
+    #expect(Ordering.visible([.hear, .ready, .work], Settings()) == [.ready, .hear, .work])
+    // The card of Claude stays when the owner begins to ask, and it opens while he asks.
+    var machine = NotchMachine()
+    _ = machine.handle(.activity([.ask], byUser: false), settings: Settings())
+    _ = machine.handle(.activity([.hear, .ask], byUser: false), settings: Settings())
+    #expect(machine.main == .ask && machine.presentation.mode == .card)
+    var other = NotchMachine()
+    _ = other.handle(.activity([.hear], byUser: false), settings: Settings())
+    _ = other.handle(.activity([.ask, .hear], byUser: false), settings: Settings())
+    #expect(other.main == .ask && other.presentation.mode == .card)
 }

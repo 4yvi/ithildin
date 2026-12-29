@@ -143,14 +143,14 @@ extension DemoWorld {
     /// The first question that has a word in common, or an answer that says what the demo knows.
     static func sample(for question: String, isRussian: Bool) -> HintSample {
         let words: [(String, HintTopic)] = [
-            ("sql", .sql), ("cap", .cap), ("twice", .twice), ("дважды", .twice), ("who", .who), ("кто ", .who), ("suppliers", .nothing), ("поставщик", .nothing),
-            ("when", .deep), ("выкатили", .deep), ("status", .status), ("статус", .status)
+            ("sql", .sql), ("cap", .cap), ("twice", .twice), ("дважды", .twice), ("who", .who), ("кто ", .who), ("greenhouse", .nothing), ("теплиц", .nothing),
+            ("beacon", .deep), ("маяк", .deep), ("status", .status), ("статус", .status)
         ]
         let text = question.lowercased()
         if let found = words.first(where: { text.contains($0.0) }) { return sample(found.1, isRussian: isRussian) }
         return HintSample(question: question, body: isRussian
-            ? CardBody(lead: "Здесь будет ответ Claude.", points: ["Демо знает только примеры: SQL, CAP, двойное списание, статус накладных"], source: "Claude в демо не подключён")
-            : CardBody(lead: "The answer of Claude comes here.", points: ["The demo knows only a few: SQL, CAP, charging twice, the status of the invoices"], source: "there is no Claude in the demo"))
+            ? CardBody(lead: "Здесь будет ответ Claude.", points: ["Демо знает только примеры: SQL, CAP, двойное списание, лунная дорога"], source: "Claude в демо не подключён")
+            : CardBody(lead: "The answer of Claude comes here.", points: ["The demo knows only a few: SQL, CAP, charging twice, the lunar road"], source: "there is no Claude in the demo"))
     }
 
     static func sample(_ topic: HintTopic, isRussian: Bool) -> HintSample {
@@ -190,28 +190,28 @@ extension DemoWorld {
             ],
             example: "Say a word about reconciliation with the bank: it catches what has slipped by.", source: "common knowledge"
         )),
-        .status: ("What is the status of the invoice export on the portal?", CardBody(
-            lead: "In progress: the exchange with the accounting system is ready, we wait for the test access.",
+        .status: ("What is the status of the lunar road to the far crater?", CardBody(
+            lead: "In progress: the route to the crater is marked, we wait for the spare wheels of the rover.",
             points: [
-                "Done: the export of invoices and the check of required fields",
-                "Left: sending again after an error, and a log for support",
-                "In the way: no test access, asked for on December 24",
-                "Next: a run on test data as soon as there is access"
+                "Done: the marking of the route and the check of steep slopes",
+                "Left: the lights at the turn, and a shelter for the rover",
+                "In the way: no spare wheels, ordered on December 24",
+                "Next: a trial ride to the crater as soon as there are wheels"
             ],
-            example: "The notes give no date.", source: "work-hub/TASKS.md, December 26"
+            example: "The notes give no date.", source: "moon-base/TASKS.md, December 26"
         )),
         .who: ("And who is responsible for that?", CardBody(
-            lead: "The integration team does the exchange, the administrator of the portal gives the access.",
-            points: ["About the exchange write to the channel of the integration team", "The request for access was made on December 24"],
-            source: "work-hub/PEOPLE.md, December 22"
+            lead: "The crew of robots builds the road, the keeper of the base hands out the rover.",
+            points: ["About the road write to the channel of the robots", "The request for the rover was made on December 24"],
+            source: "moon-base/PEOPLE.md, December 22"
         )),
-        .deep: ("When did the check of partners go live?", CardBody(
-            lead: "On December 18, for new suppliers only.",
-            points: ["The others are planned for January", "One mistake was fixed after the release, on December 19", "The task is closed, the rest has a task of its own"],
-            source: "work-hub/RELEASES.md, December 19"
+        .deep: ("When was the beacon at the crater lit?", CardBody(
+            lead: "On December 18, for cargo rockets only.",
+            points: ["The others are planned for January", "One mistake was fixed after the launch, on December 19", "The task is closed, the rest has a task of its own"],
+            source: "moon-base/LOG.md, December 19"
         )),
-        .nothing: ("How many suppliers do we connect in February?", CardBody(
-            lead: Phrase.noAnswerFound(.en), points: ["The closest thing found: the plan for January, 40 suppliers"], source: Phrase.foldersChecked(.en)
+        .nothing: ("How many greenhouses do we build in February?", CardBody(
+            lead: Phrase.noAnswerFound(.en), points: ["The closest thing found: the plan for January, 4 greenhouses"], source: Phrase.foldersChecked(.en)
         )),
         .limit: ("What are the dates of the second stage?", CardBody())
     ]
@@ -247,30 +247,30 @@ extension DemoWorld {
             ],
             example: "Отдельно сказать про сверку с банком: она ловит то, что прошло мимо.", source: "общие знания"
         )),
-        .status: ("Какой статус по выгрузке накладных на портале?", CardBody(
-            lead: "В работе: обмен с учётной системой готов, ждём тестовый доступ.",
+        .status: ("Какой статус по лунной дороге к дальнему кратеру?", CardBody(
+            lead: "В работе: трасса до кратера размечена, ждём колёса для лунохода.",
             points: [
-                "Сделано: выгрузка накладных и проверка обязательных полей",
-                "Осталось: повторная отправка при ошибке и журнал для поддержки",
-                "Мешает: нет тестового доступа, запрошен 24 декабря",
-                "Следующий шаг: прогон на тестовых данных, как дадут доступ"
+                "Сделано: разметка трассы и проверка крутых склонов",
+                "Осталось: фонари у поворота и навес, под которым стоит луноход",
+                "Мешает: нет запасных колёс, заказаны 24 декабря",
+                "Следующий шаг: пробный проезд до кратера, как привезут колёса"
             ],
-            example: "Срок в записях не указан.", source: "work-hub/TASKS.md, 26 декабря"
+            example: "Срок в записях не указан.", source: "moon-base/TASKS.md, 26 декабря"
         )),
         .who: ("А кто за это отвечает?", CardBody(
-            lead: "Обмен делает команда интеграций, доступ выдаёт администратор портала.",
-            points: ["По обмену писать в канал интеграций", "Заявка на доступ уже создана 24 декабря"], source: "work-hub/PEOPLE.md, 22 декабря"
+            lead: "Дорогу строит бригада роботов, луноход выдаёт смотритель базы.",
+            points: ["По дороге писать в канал роботов", "Заявка на луноход уже создана 24 декабря"], source: "moon-base/PEOPLE.md, 22 декабря"
         )),
-        .deep: ("Когда выкатили проверку контрагентов?", CardBody(
-            lead: "18 декабря, пока только для новых поставщиков.",
+        .deep: ("Когда зажгли маяк у дальнего кратера?", CardBody(
+            lead: "18 декабря, пока только для грузовых ракет.",
             points: [
-                "Для остальных включение запланировано на январь", "После выкладки исправили одну ошибку, 19 декабря",
+                "Для остальных включение запланировано на январь", "После запуска исправили одну ошибку, 19 декабря",
                 "Задача закрыта, продолжение вынесено в отдельную"
             ],
-            source: "work-hub/RELEASES.md, 19 декабря"
+            source: "moon-base/LOG.md, 19 декабря"
         )),
-        .nothing: ("Сколько поставщиков подключим в феврале?", CardBody(
-            lead: Phrase.noAnswerFound(.ru), points: ["Ближайшее, что нашлось: план на январь, 40 поставщиков"], source: Phrase.foldersChecked(.ru)
+        .nothing: ("Сколько теплиц на базе построим в феврале?", CardBody(
+            lead: Phrase.noAnswerFound(.ru), points: ["Ближайшее, что нашлось: план на январь, 4 теплицы"], source: Phrase.foldersChecked(.ru)
         )),
         .limit: ("Какие сроки по второму этапу?", CardBody())
     ]

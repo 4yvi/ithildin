@@ -114,7 +114,7 @@ private struct SideBar: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Look.sideRadius, style: .circular)
         VStack(spacing: 2) {
-            ForEach(SettingsSection.allCases, id: \.self) { section in
+            ForEach(model.sections, id: \.self) { section in
                 SideButton(section: section, title: section.title(model.lang), isOn: section == model.section) { model.open(section) }
                 if section == .notch || section == .country { Color.clear.frame(minHeight: 0, maxHeight: 10) }
             }
@@ -125,7 +125,7 @@ private struct SideBar: View {
         .background(Look.side, in: shape)
         .overlay { shape.strokeBorder(Look.line, lineWidth: 1) }
         .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
-            let all = SettingsSection.allCases, index = all.firstIndex(of: model.section) ?? 0
+            let all = model.sections, index = all.firstIndex(of: model.section) ?? 0
             let next = index + (press.key == .upArrow ? -1 : 1)
             if all.indices.contains(next) { model.open(all[next]) }
             return .handled

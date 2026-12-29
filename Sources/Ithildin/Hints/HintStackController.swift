@@ -2,7 +2,7 @@ import AppKit
 import HintCore
 import NotchCore
 
-/// Keeps the cards of the hints on the screen with the notch: one under another, no more than there is room for.
+/// Keeps the cards of the hints on the screen with the notch, or on the one with the menu bar: one under another, no more than there is room for.
 @MainActor
 final class HintStackController {
     /// New words come many times a second. More often than this nobody can see them.
@@ -11,7 +11,7 @@ final class HintStackController {
     static let foldDelay = 0.15
 
     private let model: IslandModel
-    /// Nil without a notch.
+    /// Nil without a screen.
     private let metrics: () -> NotchMetrics?
     private let forcedStillness: Bool?
     private var isStill: Bool { forcedStillness ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -25,9 +25,23 @@ final class HintStackController {
     private var later: Task<Void, Never>?
     private var shrink: Task<Void, Never>?
 
-    init(model: IslandModel, metrics: @escaping () -> NotchMetrics?, stillness: Bool? = nil) {
-        (self.model, self.metrics, forcedStillness) = (model, metrics, stillness)
+    private let pointer: () -> CGPoint
+    /// Where the pointer stood when a card was no longer under it. Until it moves, a card that comes back does not count.
+    private var pointerLeft: CGPoint?
+    /// Answers that VoiceOver has read out.
+    private var announced: Set<Int> = []
+    private var wake: (any NSObjectProtocol)?
+
+    init(
+        model: IslandModel, metrics: @escaping () -> NotchMetrics?, stillness: Bool? = nil, pointer: @escaping () -> CGPoint = { NSEvent.mouseLocation }
+    ) {
+        (self.model, self.metrics, forcedStillness, self.pointer) = (model, metrics, stillness, pointer)
+        wake = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.views.forEach { $0.restartTimer() } ?? () }
+        }
     }
+
+    isolated deinit { if let wake { NSWorkspace.shared.notificationCenter.removeObserver(wake) } }
 
     /// The cards, the settings or the screen have changed. Not a trial of the settings: the cards are always the real ones.
     func update() {
@@ -67,11 +81,37 @@ final class HintStackController {
         fit(window, column, height: new.height)
         for place in new.places { move(views[place.index], to: place, width: column.width) }
         layout = new
+        letGo(column)
+        announce()
         if !dropped.isEmpty {
             views.removeAll { view in dropped.contains { $0 === view } }
             // Told a moment later: the answer to it is another round of this.
             let ids = dropped.map(\.card.id)
             Task { ids.forEach(hints.close) }
+        }
+    }
+
+    /// A card may move away from under a pointer that stands still, or miss that it has left: its time would never go on.
+    private func letGo(_ column: CGRect) {
+        let point = pointer()
+        if pointerLeft != point { pointerLeft = nil }
+        for place in layout.places {
+            let card = views[place.index].card, frame = CGRect(x: column.minX, y: column.maxY - place.y - place.height, width: column.width, height: place.height)
+            if !card.isHovered || frame.contains(point) { continue }
+            pointerLeft = point
+            // Another round of this, so a moment later.
+            Task { [model] in model.services.hints.hover(card.id, false) }
+        }
+    }
+
+    /// Once for a card, and only the whole answer.
+    private func announce() {
+        announced.formIntersection(views.map(\.card.id))
+        for view in views {
+            guard let text = view.finishedText, announced.insert(view.card.id).inserted else { continue }
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+                .announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue
+            ])
         }
     }
 
@@ -83,6 +123,7 @@ final class HintStackController {
         view.onClose = { [weak self] in self?.model.services.hints.close(id) }
         view.onHover = { [weak self] isOver in
             guard let self else { return }
+            if isOver && pointerLeft == pointer() { return }
             if !isOver { notBefore = Date().addingTimeInterval(Self.foldDelay) }
             model.services.hints.hover(id, isOver)
         }

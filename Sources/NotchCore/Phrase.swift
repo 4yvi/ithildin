@@ -85,14 +85,14 @@ public enum Phrase: String, CaseIterable, Sendable {
     case version, developmentBuild, aboutSummary, madeBy, sourceCode, reportBug, freeAndOpen, thirdParty
     // The hints: the panel, the cards, their page.
     case hints, hearingYou, hintsOff, hintsReady, hintsHearOthers, hintsHearCall, hintsHearYou, interview
-    case workMeeting, askByVoice, finishQuestion, question, typeQuestion, pinCard, closeCard, startingClaude
+    case workMeeting, askByVoice, finishQuestion, question, typeQuestion, pinCard, unpinCard, closeCard, startingClaude
     case thinking, searchingDeeper, noAnswerFound, foldersChecked, claudeAtLimit, recordingGoesOn, questionKept
     case noClaudeCode, oldClaudeCode, claudeNeedsLogin, claudeIsSilent, noSpeechModel, noMicrophoneAccess
     case noCallAudioAccess, allowMicrophone, allowCallAudio, openSettings, hintsNote, showHints, whereClaudeLooks
     case mainFolder, mainFolderNote, remove, allProjects, allProjectsNote, otherFolder, otherFolderNote, add
     case lookDeeper, lookDeeperNote, hintsPrivacy, hintsInRussian, hintCard, answerLength, answerShort, answerNormal
     case answerDetailed, cardLife, cardLifeNote, timerGlow, glowNone, glowWeak, glowNormal, glowBright, colorAndLight
-    case hintColorNote, lightOfTheNotch, openEffects, hotKey, hotKeyNote, hotKeyNone, hotKeyPress, hotKeyTaken
+    case hintColorNote, lightOfTheNotch, openEffects, hotKey, hotKeyNote, hotKeyNone, hotKeyPress, hotKeyTooCommon, hotKeyTaken
     case hintLightNote
 
     public func callAsFunction(_ lang: Lang) -> String {
@@ -631,6 +631,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     question|Question|Вопрос
     typeQuestion|Or type a question and press Return|Или напечатайте вопрос и нажмите Enter
     pinCard|Pin|Закрепить
+    unpinCard|Unpin|Открепить
     closeCard|Close|Закрыть
     startingClaude|starting Claude Code…|запускаю Claude Code…
     thinking|thinking…|думаю…
@@ -663,7 +664,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     add|Add|Добавить
     lookDeeper|Look deeper if the folders have no answer|Искать глубже, если в папках ответа нет
     lookDeeperNote|One more, longer search through the files of the same folders|Ещё один поиск, подольше, по файлам этих же папок
-    hintsPrivacy|The text of the question and the pieces found in the folders go to Claude. The sound stays on this Mac.|Текст вопроса и найденные в папках куски уходят в Claude. Звук остаётся на этом Mac.
+    hintsPrivacy|The recognized text of the talk and the pieces found in the folders go to Claude. The sound stays on this Mac.|Распознанный текст разговора и найденные в папках куски уходят в Claude. Звук остаётся на этом Mac.
     hintsInRussian|Live speech is understood only in Russian for now. A typed question may be in any language.|Живая речь пока распознаётся только русская. Напечатать вопрос можно на любом языке.
     hintCard|Card|Карточка
     answerLength|Answer|Ответ
@@ -685,6 +686,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     hotKeyNote|Begins and ends a question from any program|Начать и закончить вопрос из любой программы
     hotKeyNone|Not set|Не задано
     hotKeyPress|Press the keys|Нажмите клавиши
+    hotKeyTooCommon|⌘ and ⌘⇧ with a letter or a digit belong to the programs. Add ⌃ or ⌥.|⌘ и ⌘⇧ с буквой или цифрой нужны самим программам. Добавьте ⌃ или ⌥.
     hotKeyTaken|Another program uses this shortcut already. Choose another one.|Это сочетание уже занято другой программой. Выберите другое.
     hintLightNote|The light around the notch while hints are on. The color is chosen on the page “Hints”.|Свет вокруг выреза, пока включены подсказки. Цвет выбирается на странице «Подсказки».
     """
