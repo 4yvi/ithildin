@@ -4,6 +4,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [0.2.6]
+
 ### Added
 
 - **Settings > Meeting Recorder > Speech model**: Whisper, as before, or the dictation of macOS (Apple) writes the transcripts. Apple needs to be told the language of the calls, macOS downloads it when it is missing. Below is a chart of how the models did on the same Russian recordings.
