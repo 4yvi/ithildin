@@ -39,6 +39,35 @@ public enum ModelCatalog {
         url: URL(string: "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf")!,
         bytes: 2_497_281_120, sha256: "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597")
 
+    // GigaAM v4 with punctuation, in low precision. The names on the disk say whose the files are: they share a folder.
+    public static let gigaID = "gigaam-v4-e2e-rnnt-int8"
+    public static let gigaEncoder = part(
+        "v4_rnnt_encoder.int8.onnx", as: "gigaam-v4-encoder.int8.onnx",
+        249_687_548, "2709bd3955d33d3f966e2ede092f957bf629010f48fbc120e3773343d8c7f922")
+    public static let gigaDecoder = part(
+        "v4_rnnt_e2e_decoder.int8.onnx", as: "gigaam-v4-e2e-decoder.int8.onnx",
+        2_156_695, "8a2c5bda3f593e74edca88a63fc1fc29925a78f37ca31ec4a1183ba6449d6612")
+    public static let gigaJoint = part(
+        "v4_rnnt_e2e_joint.int8.onnx", as: "gigaam-v4-e2e-joint.int8.onnx",
+        704_031, "b8a9206d22d64530a1ec8171f5a346da40da12f7af5d3a02d49c6fd0e4b19d03")
+    public static let gigaVocabulary = part(
+        "v4_rnnt_e2e_vocab.txt", as: "gigaam-v4-e2e-vocab.txt",
+        9_982, "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923")
+    /// Finds speech for GigaAM. Whisper has one in a format of its own.
+    public static let gigaVAD = ModelSpec(
+        id: "silero-vad-onnx",
+        fileName: "gigaam-v4-silero-vad.onnx",
+        url: URL(string: "https://huggingface.co/istupakov/silero-vad-onnx/resolve/4eb445749f1adca3812a6a971e870c7d344d733d/silero_vad.onnx")!,
+        bytes: 2_204_103, sha256: "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31")
+
+    /// All of them are needed.
+    public static let giga = [gigaEncoder, gigaDecoder, gigaJoint, gigaVocabulary, gigaVAD]
+
+    private static func part(_ name: String, as fileName: String, _ bytes: Int64, _ sha256: String) -> ModelSpec {
+        let folder = "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/8dc5855a691fb7f77081a46bf74c33980647c137/"
+        return ModelSpec(id: fileName, fileName: fileName, url: URL(string: folder + name)!, bytes: bytes, sha256: sha256)
+    }
+
     /// The author keeps the files at the first address and hands them out from the others.
     public static func mayLoad(from url: URL?) -> Bool {
         guard let url, url.scheme?.lowercased() == "https", let host = url.host?.lowercased() else { return false }

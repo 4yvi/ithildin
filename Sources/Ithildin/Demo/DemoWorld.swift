@@ -46,6 +46,8 @@ final class DemoWorld {
         var versions: [SpeechModel] = []
         /// What has become of the wish for another transcript of the latest one.
         var another: Another?
+        /// The download of GigaAM.
+        var gigaFiles: SpeechFilesState?
         /// How loud somebody speaks all the time, 0…1. Without both of them they take turns.
         var myVoice, theirVoice: Double?
         /// Pictures stand still.
@@ -378,8 +380,8 @@ extension DemoWorld: RecorderProviding {
         }
     }
 
-    /// As in the app itself.
-    func canTranscribe(with model: SpeechModel) -> Bool { model != .giga }
+    func canTranscribe(with model: SpeechModel) -> Bool { true }
+    func speechFiles(of model: SpeechModel) -> SpeechFilesState? { model == .giga ? scene.gigaFiles : nil }
     var speechLanguages: [String] { ["de_DE", "en_GB", "en_US", "es_ES", "fr_FR", "ru_RU"] }
 
     func voices() -> Voices { voices(at: Date().timeIntervalSince(begun)) }

@@ -2,6 +2,7 @@
 # Builds the native engines the app links or bundles, into ./Vendor (not committed):
 #   Vendor/whisper.xcframework   whisper.cpp (speech to text), linked into the app
 #   Vendor/bin/llama-server      llama.cpp server (summaries), bundled next to the app
+#   Vendor/onnxruntime.xcframework   ONNX Runtime as Microsoft has built it, for the helper that runs GigaAM
 # Needs: cmake (`brew install cmake` or `uv tool install cmake`), Xcode command line tools, Apple Silicon.
 # Usage: scripts/build-native.sh        (set WORK=/some/dir to keep the clones between runs)
 set -euo pipefail
@@ -78,6 +79,36 @@ cmake -S "$WORK/llama.cpp" -B "$WORK/llama.cpp/build" "${COMMON[@]}" \
     -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF >/dev/null
 cmake --build "$WORK/llama.cpp/build" -j "$JOBS" --target llama-server
 cp "$WORK/llama.cpp/build/bin/llama-server" "$VENDOR/bin/llama-server"
+
+# ---- ONNX Runtime -> dynamic xcframework
+ORT_VERSION=1.32.0
+ORT_NAME="onnxruntime-osx-arm64-$ORT_VERSION"
+ORT_SHA256=8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043
+ORT_ARCHIVE="$WORK/$ORT_NAME.tgz"
+mkdir -p "$WORK"
+if [ ! -f "$ORT_ARCHIVE" ]; then
+    curl -fsSL --max-time 900 -o "$ORT_ARCHIVE.part" \
+        "https://github.com/microsoft/onnxruntime/releases/download/v$ORT_VERSION/$ORT_NAME.tgz"
+    mv "$ORT_ARCHIVE.part" "$ORT_ARCHIVE"
+fi
+echo "$ORT_SHA256  $ORT_ARCHIVE" | shasum -a 256 -c - >/dev/null || { echo "$ORT_ARCHIVE is not the expected file" >&2; exit 1; }
+STAGE="$WORK/onnxruntime-stage"
+rm -rf "$STAGE" "$VENDOR/onnxruntime.xcframework"
+# The headers have a folder of their own: whisper.xcframework has a module map in the same place.
+mkdir -p "$STAGE/unpacked" "$STAGE/lib" "$STAGE/headers/OnnxRuntimeC"
+tar -xzf "$ORT_ARCHIVE" -C "$STAGE/unpacked"
+S="$STAGE/unpacked/$ORT_NAME"
+# Named like its install name, so that the loader finds it.
+cp "$S/lib/libonnxruntime.$ORT_VERSION.dylib" "$STAGE/lib/libonnxruntime.1.dylib"
+cp "$S"/include/{onnxruntime_c_api,onnxruntime_ep_c_api,onnxruntime_error_code}.h "$STAGE/headers/OnnxRuntimeC/"
+cat > "$STAGE/headers/OnnxRuntimeC/module.modulemap" <<'MODULEMAP'
+module OnnxRuntimeC {
+    header "onnxruntime_c_api.h"
+    export *
+}
+MODULEMAP
+xcodebuild -create-xcframework -library "$STAGE/lib/libonnxruntime.1.dylib" -headers "$STAGE/headers" \
+    -output "$VENDOR/onnxruntime.xcframework" >/dev/null
 
 echo "Built: $VENDOR"
 ls -la "$VENDOR" "$VENDOR/bin"

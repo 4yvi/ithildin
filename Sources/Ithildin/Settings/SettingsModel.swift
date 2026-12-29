@@ -113,6 +113,7 @@ final class SettingsModel {
         var recorderNote: Phrase?
         /// Those that can work here.
         var speechModels: Set<SpeechModel> = [], speechLanguages: [String] = []
+        var speechFiles: [SpeechModel: SpeechFilesState] = [:]
         var takeoverPlan: RecorderTakeoverPlan?
         var dryRun: SyncReport?
         /// The copies that can be removed, and those the sync does not touch, as they are on the page.
@@ -195,6 +196,7 @@ final class SettingsModel {
         (new.recorderTakeover, new.syncTakeover) = (services.recorder.recorderTakeover, services.sync.syncTakeover)
         new.recorderNote = services.recorder.recordingTrouble ?? services.recorder.recorderNote
         new.speechModels = Set(SpeechModel.allCases.filter(services.recorder.canTranscribe))
+        for model in SpeechModel.allCases { new.speechFiles[model] = services.recorder.speechFiles(of: model) }
         new.speechLanguages = services.recorder.speechLanguages
         new.takeoverPlan = services.recorder.takeoverPlan
         (new.dryRun, new.mirrored) = (services.sync.dryRunReport, services.sync.mirrored)
@@ -398,6 +400,7 @@ final class SettingsModel {
     }
 
     func openFolder() { services.recorder.openFolder() }
+    func bringSpeechFiles() { services.recorder.bringSpeechFiles() }
     func loadSpeechLanguages() { services.recorder.loadSpeechLanguages() }
     func openComparison() { openPage(lang == .ru ? AboutInfo.comparisonInRussian : AboutInfo.comparison) }
     func openSummary(_ id: String) { island.read(.summary, of: id, from: services.recorder) }

@@ -59,9 +59,9 @@ public enum Phrase: String, CaseIterable, Sendable {
     case firstTranscript, transcribeAgain, alreadyUsed, summaryOfTheFirst, againSoundDeleted, againSoundPartial, againNoSound
     case againNotNow, modelNotHere, tryAgain, transcripts
     // What turns speech into text.
-    case speechHeading, byDefault, forRussian, partOfMacOS, notInThisVersion, notInThisBuild, speechLanguage, speechLanguageNote
+    case speechHeading, byDefault, forRussian, partOfMacOS, notInThisBuild, notDownloaded, speechLanguage, speechLanguageNote
     case systemLanguage, shorterIsBetter, disagreesWithMajority, timeForFiftyMinutes, gradeBest, gradeFair, gradePoor
-    case onlyForComparison, measuredOnRussian, howWeCompared, gigaNotReady
+    case onlyForComparison, measuredOnRussian, howWeCompared, gigaNotReady, gigaNotDownloaded
     // The page of the effects.
     case effectsNote, whenItComes, whileItLasts, asDesigned, noFlash, lightBlink, forAllEffects, effectChanged
     case repeatsUntilAnswered, repeatsUntilJoined, calmLightNote, offInClaudeCode, offInCalendar
@@ -572,10 +572,10 @@ public enum Phrase: String, CaseIterable, Sendable {
     byDefault|default|по умолчанию
     forRussian|for Russian|для русского
     partOfMacOS|part of macOS|часть macOS
-    notInThisVersion|not in this version yet|в этой версии ещё нет
     notInThisBuild|not in this build|в этой сборке нет
+    notDownloaded|not downloaded|не скачана
     speechLanguage|Language of the calls|Язык звонков
-    speechLanguageNote|Apple knows one language at a time. If it is not on this Mac, macOS downloads it.|Apple понимает один язык за раз. Если его нет на этом Mac, macOS скачает.
+    speechLanguageNote|Only for Apple: it knows one language at a time. If it is not on this Mac, macOS downloads it.|Только для Apple: он понимает один язык за раз. Если его нет на этом Mac, macOS скачает.
     systemLanguage|As in the system|Как в системе
     shorterIsBetter|The shorter, the better|Чем короче, тем лучше
     disagreesWithMajority|Disagrees with the majority|Расходится с большинством
@@ -586,7 +586,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     onlyForComparison|Only for comparison, cannot be chosen|Только для сравнения, выбрать нельзя
     measuredOnRussian|Measured on Russian speech. For calls in other languages we suggest Whisper.|Замеры сделаны на русской речи. Для звонков на других языках советуем Whisper.
     howWeCompared|How we compared|Как мы сравнивали
-    gigaNotReady|GigaAM is not in this version yet. Recordings wait until you choose another model in Settings.|GigaAM в этой версии ещё нет. Записи ждут, пока в настройках не выбрана другая модель.
+    gigaNotReady|GigaAM is not in this build. Recordings wait until you choose another model in Settings.|GigaAM в этой сборке нет. Записи ждут, пока в настройках не выбрана другая модель.
+    gigaNotDownloaded|GigaAM has not been downloaded yet, so recordings wait. "Try again" is in Settings.|GigaAM ещё не скачана, поэтому записи ждут. Кнопка «Повторить» есть в настройках.
     about|About Ithildin|О программе Ithildin
     hideApp|Hide Ithildin|Скрыть Ithildin
     hideOthers|Hide Others|Скрыть остальные

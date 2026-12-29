@@ -124,6 +124,9 @@ final class RecorderService: RecorderProviding {
 
     private var rows: [SessionRow] = []
     private var transcribingSince: Date?
+    /// Held while there is work.
+    private var awake: (any NSObjectProtocol)?
+    var isAwake: Bool { awake != nil }
     private var ready: (name: String, at: Date)?
     private var problem: Phrase?
     /// The recording has ended by itself, and the owner has not closed the news. `isLoud`: the card is still open.
@@ -155,6 +158,12 @@ final class RecorderService: RecorderProviding {
             self.readRows()
         }
         transcriber.onChange = { [weak self] in self?.transcriberChanged() }
+        transcriber.files.onChange = { [weak self] in self?.transcriberChanged() }
+        transcriber.files.onArrival = { [weak self] model in
+            guard let self, self.isAllowed, model == self.settings.speechModel else { return }
+            // What has waited for it is taken up.
+            self.upkeep(in: 0)
+        }
         transcriber.onFinished = { [weak self] name in
             guard let self, self.isAllowed else { return }
             self.change { self.ready = (name, self.world.now()) }
@@ -285,10 +294,12 @@ final class RecorderService: RecorderProviding {
             if !new.asksWhenCallEnds && asked?.why == .silence { asked = nil }
             if !new.offersToRecord { offeredAt = nil }
             updateActivity()
+            // Not with the first meeting: that would wait for it.
+            if new.speechModel != old.speechModel { transcriber.files.keep(new.speechModel) }
             guard isAllowed else { return }
             if new.recordingsFolder != old.recordingsFolder { readRows() }
             if new.speechModel != old.speechModel {
-                if [.cannotTranscribe, .gigaNotReady].contains(problem) { problem = nil }
+                if [.cannotTranscribe, .gigaNotReady, .gigaNotDownloaded].contains(problem) { problem = nil }
                 // What has waited for a model is taken up.
                 if world.engines.canTranscribe(with: new.speechModel) { upkeep(in: Self.firstLook) }
             }
@@ -726,6 +737,7 @@ final class RecorderService: RecorderProviding {
             // Beside Meeting Reporter the recording waits in its folder.
             guard isAllowed else { return }
             rows.insert(SessionRow(name: name, manifest: open.manifest, status: nil, hasTranscript: false), at: 0)
+            transcriber.files.forgive(settings.speechModel)
             if canWriteDown(open.folder) { transcriber.enqueue(open.folder) } else { problem = problem ?? missingModel }
         }
     }
@@ -784,6 +796,7 @@ final class RecorderService: RecorderProviding {
         upkeepTimer = nil
         guard isAllowed else { return }
         upkeep(in: Self.day)
+        transcriber.files.keep(settings.speechModel)
         let root = folder, days = settings.keepAudioDays, now = world.now(), runID = transcriber.runID, log = world.dueLog
         let hold = transcriber.hold
         let known = Set(rows.map(\.name))
@@ -807,19 +820,38 @@ final class RecorderService: RecorderProviding {
     // MARK: - Texts
 
     private func transcriberChanged() {
-        change { transcribingSince = transcriber.isWorking ? transcribingSince ?? world.now() : nil }
+        stayAwake()
+        change {
+            transcribingSince = transcriber.isWorking ? transcribingSince ?? world.now() : nil
+            // It is there now, or there is another try.
+            if problem == .gigaNotDownloaded, speechFiles(of: .giga)?.hasFailed != true { problem = nil }
+        }
     }
+
+    /// Without a word the system may slow down an app that shows nothing new. The Mac itself may still fall asleep.
+    private func stayAwake() {
+        let isBusy = transcriber.isBusy || transcriber.files.isDownloading
+        if isBusy == isAwake { return }
+        if let awake { ProcessInfo.processInfo.endActivity(awake) }
+        awake = isBusy ? ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Transcribing") : nil
+    }
+
+    func speechFiles(of model: SpeechModel) -> SpeechFilesState? { transcriber.files.state(of: model) }
+
+    func bringSpeechFiles() { transcriber.files.keep(settings.speechModel) }
 
     func transcribe(_ id: String) {
         guard isAllowed, rows.contains(where: { $0.name == id }) else { return }
         let session = folder.appendingPathComponent(id, isDirectory: true)
         guard canWriteDown(session) else { return change { problem = missingModel } }
+        transcriber.files.forgive(settings.speechModel)
         transcriber.enqueue(session, isAsked: true)
     }
 
     /// Only for a recording that is done: until then its first transcript is on its way.
     func transcribeAgain(_ id: String, with model: SpeechModel) -> Bool {
         guard isAllowed, let row = rows.first(where: { $0.name == id }).map(row), row.stage == .ready, row.hasTranscript else { return false }
+        transcriber.files.forgive(model)
         transcriber.enqueueAnother(
             folder.appendingPathComponent(id, isDirectory: true), SpeechChoice(model: model, language: settings.speechLanguage)
         )
@@ -837,7 +869,10 @@ final class RecorderService: RecorderProviding {
         canTranscribe(with: settings.speechModel) || SessionStore.hasText(SessionStore.transcriptFile, in: session)
     }
 
-    private var missingModel: Phrase { settings.speechModel == .giga ? .gigaNotReady : .cannotTranscribe }
+    private var missingModel: Phrase {
+        if canTranscribe(with: settings.speechModel) { return .gigaNotDownloaded }
+        return settings.speechModel == .giga ? .gigaNotReady : .cannotTranscribe
+    }
 
     func canTranscribe(with model: SpeechModel) -> Bool { world.engines.canTranscribe(with: model) }
 
@@ -1019,13 +1054,14 @@ final class RecorderService: RecorderProviding {
         var phase: RecorderPhase, states: [StateID: Date], recent: [RecordingRow]
         var eventID, callName: String?
         var reason: StopReason, note, trouble: Phrase?, takeover: Takeover?, plan: RecorderTakeoverPlan?
-        var another: [String: AnotherStatus]
+        var another: [String: AnotherStatus], files: [SpeechFilesState?]
     }
 
     private var shown: Shown {
         Shown(
             phase: phase, states: states, recent: recent, eventID: eventID, callName: callName, reason: stopReason, note: recorderNote,
-            trouble: recordingTrouble, takeover: recorderTakeover, plan: takeoverPlan, another: transcriber.another
+            trouble: recordingTrouble, takeover: recorderTakeover, plan: takeoverPlan, another: transcriber.another,
+            files: SpeechModel.allCases.map(speechFiles)
         )
     }
 

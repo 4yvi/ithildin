@@ -128,7 +128,7 @@ struct ReaderView: View {
                     .help(silence ?? "")
             }
             // Both sides are deleted together.
-            if let silence = model.silence(.me), silence == model.silence(.others), model.facts != nil {
+            if let silence = model.silence {
                 ViewThatFits(in: .horizontal) {
                     Line(silence).fixedSize().foregroundStyle(Look.dim).padding(.leading, 4)
                     // In a narrow window it is under the pointer only.

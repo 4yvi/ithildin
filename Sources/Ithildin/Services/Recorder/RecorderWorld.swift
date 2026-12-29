@@ -70,7 +70,8 @@ struct RecorderWorld {
                     own: home.url.appendingPathComponent("models", isDirectory: true),
                     others: [support.appendingPathComponent("MeetingReporter/models", isDirectory: true)]
                 ),
-                server: LocalEngines.bundledServer(Bundle.main.executableURL), mayDownload: !isDebug
+                server: LocalEngines.bundledServer(Bundle.main.executableURL),
+                helper: LocalEngines.bundledHelper(Bundle.main.executableURL), mayDownload: !isDebug
             ),
             hasPredecessor: {
                 memory.hasDomain(.meetingReporter) || programs.isRunning(.meetingReporter) || programs.isInstalled(.meetingReporter)

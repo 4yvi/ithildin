@@ -62,14 +62,38 @@ else
     echo "No Vendor/bin/llama-server: this app will not transcribe." >&2
 fi
 
-# From the inside out: the signature of the app covers those of its helpers.
-for helper in ithildin-hook llama-server; do
+# Runs GigaAM, with ONNX Runtime beside it.
+if [[ -d Vendor/onnxruntime.xcframework && -x "$BIN_DIR/ithildin-speech" ]]; then
+    speech="$APP_DIR/Contents/MacOS/ithildin-speech"
+    mkdir -p "$APP_DIR/Contents/Frameworks"
+    cp Vendor/onnxruntime.xcframework/macos-arm64/libonnxruntime.1.dylib "$APP_DIR/Contents/Frameworks/"
+    cp Resources/gigaam_v4.onnx "$APP_DIR/Contents/Resources/"
+    cp "$BIN_DIR/ithildin-speech" "$speech"
+    strip -S "$speech"
+    # Only the folder in the app: the others are those of the machine that built it.
+    otool -l "$speech" | awk '$1 == "cmd" { isPath = $2 == "LC_RPATH" } isPath && $1 == "path" { sub(/^ *path /, ""); sub(/ \(offset [0-9]+\)$/, ""); print }' |
+        while IFS= read -r path; do install_name_tool -delete_rpath "$path" "$speech" 2>/dev/null; done
+    install_name_tool -add_rpath @executable_path/../Frameworks "$speech" 2>/dev/null
+    # The first line is the name of the file itself.
+    if otool -l "$speech" | tail -n +2 | grep -F /Users/ >&2; then
+        echo "ithildin-speech still names folders of this machine." >&2
+        exit 1
+    fi
+else
+    echo "No Vendor/onnxruntime.xcframework: this app will not have GigaAM." >&2
+fi
+
+# From the inside out: the signature of the app covers those of its libraries and helpers.
+if [[ -f "$APP_DIR/Contents/Frameworks/libonnxruntime.1.dylib" ]]; then
+    codesign --force --sign "$SIGN_IDENTITY" "$APP_DIR/Contents/Frameworks/libonnxruntime.1.dylib"
+fi
+for helper in ithildin-hook llama-server ithildin-speech; do
     if [[ -f "$APP_DIR/Contents/MacOS/$helper" ]]; then
         codesign --force --identifier "io.github.4yvi.Ithildin.$helper" --sign "$SIGN_IDENTITY" "$APP_DIR/Contents/MacOS/$helper"
     fi
 done
 codesign --force --sign "$SIGN_IDENTITY" "$APP_DIR"
-codesign --verify --strict "$APP_DIR"
+codesign --verify --strict --deep "$APP_DIR"
 
 if $INSTALL; then
     stop_if_running "$INSTALLED"

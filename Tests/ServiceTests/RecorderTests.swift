@@ -57,11 +57,18 @@ private final class FakeEngines: TextEngines, @unchecked Sendable {
     var missing: Set<SpeechModel> = [], waits = false, fails = false, summaryFails = false, summaryWaits = false
     var speech = Speech(model: "a model", segments: [TranscriptSegment(start: 1, end: 2, text: "The moon base is ready", speaker: .me)], language: "en")
     var wasStopped = false
+    /// No model is on this Mac, and none can be brought.
+    let isOffline = Shared(false), prepared = Shared<[SpeechModel]>([])
     /// What each transcript was asked for with.
     let choices = Shared<[SpeechChoice]>([])
 
     func canTranscribe(with model: SpeechModel) -> Bool { !missing.contains(model) }
     func languages(of model: SpeechModel) async -> [String] { [] }
+
+    func prepare(_ model: SpeechModel, progress: @escaping @Sendable (Int) -> Void) async throws {
+        prepared.edit { $0.append(model) }
+        if isOffline.value { throw URLError(.notConnectedToInternet) }
+    }
 
     func transcribe(_ folder: URL, tracks: [String], with choice: SpeechChoice, progress: @escaping SpeechProgress) async throws -> Speech {
         choices.edit { $0.append(choice) }
@@ -1155,6 +1162,28 @@ struct RecorderTests {
         #expect(stage.engines.choices.value.map(\.model) == [.whisper, .apple])
     }
 
+    /// The model is brought when it is chosen. Without a network the recording waits and is taken up later, not lost.
+    @Test func withoutANetworkRecordingsWait() async throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.engines.isOffline.value = true
+        stage.model.settings.speechModel = .giga
+        try await wait { stage.recorder.speechFiles(of: .giga) == .failed(nil) }
+        #expect(stage.engines.prepared.value == [.giga] && stage.recorder.recorderNote == nil)
+
+        try await stage.record()
+        stage.recorder.stop()
+        try await wait { stage.recorder.recorderNote == .gigaNotDownloaded }
+        let folder = try #require(stage.sessions.first), status = SessionStore.status(in: folder)
+        #expect(status?.state == .queued && status?.attempts == 0 && stage.recorder.failedTexts.isEmpty)
+        #expect(stage.engines.choices.value.isEmpty && stage.engines.prepared.value == [.giga, .giga])
+
+        stage.engines.isOffline.value = false
+        stage.recorder.upkeep()
+        try await wait { SessionStore.status(in: folder)?.state == .done }
+        #expect(stage.recorder.speechFiles(of: .giga) == nil && stage.recorder.recorderNote == nil)
+    }
+
     // MARK: - Another transcript
 
     /// A recording that is done, with everything that must not change.
@@ -1188,9 +1217,10 @@ struct RecorderTests {
         try await wait { reader.wishText == "Apple: transcribing 50%" }
         // Nobody else sees anything of it, and the text is not there before it is whole.
         #expect(stage.recorder.recent == row && stage.states.active == [.ready] && files() == before && reader.versions.count == 1)
+        #expect(stage.recorder.isAwake)
         stage.engines.waits = false
         try await wait { reader.versions.map(\.title) == ["First transcript: Whisper", "Apple"] && !reader.isLoading }
-        #expect(reader.wish == nil && SessionStore.request(in: folder) == nil && page().contains("moon base"))
+        #expect(reader.wish == nil && SessionStore.request(in: folder) == nil && page().contains("moon base") && !stage.recorder.isAwake)
         reader.choose(.apple)
         #expect(page().contains("moon bass") && stage.recorder.recent == row && files() == before)
         reader.openFolder()
@@ -1249,8 +1279,13 @@ struct RecorderTests {
         var manifest = try #require(SessionStore.manifest(in: folder))
         manifest.audioDeletedAt = Date()
         try SessionStore.write(manifest, in: folder)
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("me.m4a"))
         reader.reload()
         try await wait { reader.gap?.hasPrefix("The sound has been deleted") == true }
+        // Said once: above the transcript, or below the summary.
+        #expect(reader.silence == nil)
+        reader.show(.summary)
+        #expect(reader.silence == "The sound has been deleted")
     }
 
     /// Also when the other transcript has begun already: it begins anew afterwards.

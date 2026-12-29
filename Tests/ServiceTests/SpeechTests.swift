@@ -12,8 +12,9 @@ private let speech = ProcessInfo.processInfo.environment["ITHILDIN_SPEECH"]
 ///     say -o /tmp/speech/me.aiff "…"; say -o /tmp/speech/others.aiff "…"
 ///     ITHILDIN_SPEECH=/tmp/speech swift test --filter SpeechTests
 ///
-/// With `ITHILDIN_SPEECH_MODEL=apple` macOS writes the transcript, in the language of `ITHILDIN_SPEECH_LANGUAGE`, and
-/// there is no summary. The texts stay in that folder.
+/// With `ITHILDIN_SPEECH_MODEL=apple` macOS writes the transcript, in the language of `ITHILDIN_SPEECH_LANGUAGE`, with
+/// `giga` GigaAM does, from the folder `models` in there; what is missing is downloaded with `ITHILDIN_SPEECH_DOWNLOAD=1`.
+/// Then there is no summary. The texts stay in that folder.
 @MainActor
 struct SpeechTests {
     @Test(.enabled(if: speech != nil), .timeLimit(.minutes(3))) func aRecordingIsWrittenDown() async throws {
@@ -40,7 +41,7 @@ struct SpeechTests {
         var states: [String] = []
         recorder.onChange = {
             let status = recorder.live[folder.lastPathComponent]
-            states.append("\(status?.state.rawValue ?? "none") \(status?.overallPercent ?? 0)")
+            states.append("\(status?.state.rawValue ?? "none") \(status?.progress ?? 0)")
         }
         recorder.enqueue(folder)
         while recorder.isWorking { try await Task.sleep(for: .milliseconds(50)) }
@@ -54,7 +55,9 @@ struct SpeechTests {
         let package = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         return LocalEngines(
             models: ModelLocator(own: home.url.appendingPathComponent("models"), others: [models]),
-            server: package.appendingPathComponent("Vendor/bin/llama-server"), mayDownload: false
+            server: package.appendingPathComponent("Vendor/bin/llama-server"),
+            helper: LocalEngines.bundledHelper(package.appendingPathComponent(".build/debug/Ithildin")),
+            mayDownload: ProcessInfo.processInfo.environment["ITHILDIN_SPEECH_DOWNLOAD"] == "1"
         )
     }
 }

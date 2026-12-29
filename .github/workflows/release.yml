@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - name: Build native engines (whisper.cpp, llama.cpp)
+      - name: Build native engines (whisper.cpp, llama.cpp, ONNX Runtime)
         run: |
           brew list cmake >/dev/null 2>&1 || brew install cmake
           scripts/build-native.sh
@@ -26,9 +26,19 @@ jobs:
         run: |
           app=dist/Ithildin.app
           codesign --verify --strict --deep "$app"
-          for file in MacOS/Ithildin MacOS/ithildin-hook MacOS/llama-server Resources/AppIcon.icns Resources/THIRD_PARTY_NOTICES.md; do
+          for file in MacOS/Ithildin MacOS/ithildin-hook MacOS/llama-server MacOS/ithildin-speech Frameworks/libonnxruntime.1.dylib \
+            Resources/gigaam_v4.onnx Resources/AppIcon.icns Resources/THIRD_PARTY_NOTICES.md Resources/LICENSES/onnxruntime-ThirdPartyNotices.txt; do
             [[ -s "$app/Contents/$file" ]] || { echo "Missing in the app: $file" >&2; exit 1; }
           done
+          # It shuts the network, finds its library and then misses the model, code 1. 77: the network is open. 137: the
+          # system has ended it. It would leave with 3 if its input were over.
+          words=(/missing/track)
+          for part in encoder decoder joint vocabulary detector features; do words+=("--$part" "/missing/$part"); done
+          code=0
+          "$app/Contents/MacOS/ithildin-speech" "${words[@]}" < <(sleep 30) >said.txt 2>complaint.txt || code=$?
+          cat said.txt complaint.txt
+          [[ "$code" == 1 && ! -s said.txt ]] && grep -q /missing/ complaint.txt && ! grep -qiE "network|sandbox" complaint.txt ||
+            { echo "ithildin-speech does not work: $code" >&2; exit 1; }
       - name: Disk image and archive
         run: |
           name="Ithildin-${GITHUB_REF_NAME#v}"

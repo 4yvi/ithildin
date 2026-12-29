@@ -17,7 +17,7 @@ final class Transcriber {
     var writesSummary: () -> Bool = { true }
     /// Asked once for each recording, when its turn has come: a change in the middle is for the next one.
     var choice: () -> SpeechChoice = { SpeechChoice() }
-    /// The chosen model is not here, so recordings wait for another choice.
+    /// The chosen model is not here, so recordings wait for it or for another choice.
     var onWaiting: () -> Void = {}
 
     private let engines: any TextEngines
@@ -26,6 +26,8 @@ final class Transcriber {
     private var wantsSummary: Set<String> = []
     private var current: (folder: URL, another: Another?, task: Task<Void, Never>)?
     private var others: [Another] = []
+    /// What the models need from the network.
+    let files: SpeechFiles
     /// Keeps the sound that other transcripts need.
     let hold = SoundHold()
     private var asked: [String: (job: UUID, status: AnotherStatus)] = [:]
@@ -38,9 +40,11 @@ final class Transcriber {
         var name: String { folder.lastPathComponent }
     }
 
-    init(engines: any TextEngines) { self.engines = engines }
+    init(engines: any TextEngines) { (self.engines, files) = (engines, SpeechFiles(engines: engines)) }
 
     var isWorking: Bool { live.values.contains { $0.isActive } }
+    /// Another transcript is work too, though the notch does not tell about it.
+    var isBusy: Bool { isWorking || asked.values.contains { $0.status.isActive } }
     /// The one that is being written down right now. Another transcript is no news about a recording.
     var currentName: String? { current.flatMap { $0.another == nil ? $0.folder.lastPathComponent : nil } }
 
@@ -108,6 +112,7 @@ final class Transcriber {
         do {
             if let gap = SessionStore.soundGap(in: folder) { throw Problem(text: gap.phrase(lang)) }
             guard engines.canTranscribe(with: job.choice.model) else { throw Problem(text: Phrase.modelNotHere(lang)) }
+            try await files.wait(for: job.choice.model) { heard(job, .downloadingModel, $0) }
             let speech = try await engines.transcribe(folder, tracks: tracks(folder), with: job.choice) { [weak self] state, percent in
                 Task { @MainActor in self?.heard(job, state, percent) }
             }
@@ -166,6 +171,7 @@ final class Transcriber {
     /// The same at the end of the app.
     func stopNow() {
         cancelAll()
+        files.stop()
         engines.settle()
     }
 
@@ -215,6 +221,8 @@ final class Transcriber {
             onFinished(name)
         } catch is NoModel {
             if !Task.isCancelled { putBack(folder) }
+        } catch SpeechProblem.notDownloaded {
+            if !Task.isCancelled { putBack(folder) }
         } catch {
             let text = (error as? SpeechProblem)?.text(language()) ?? error.localizedDescription
             if !Task.isCancelled { update(folder, .failed, live[name]?.progress ?? 0, error: text) }
@@ -247,7 +255,9 @@ final class Transcriber {
         let tracks = tracks(folder)
         guard !tracks.isEmpty else { throw Problem(text: Phrase.noSoundRecorded(language())) }
         guard engines.canTranscribe(with: choice.model) else { throw NoModel() }
-        let speech = try await engines.transcribe(folder, tracks: tracks, with: choice, progress: reporter(folder))
+        let report = reporter(folder)
+        try await files.wait(for: choice.model) { report(.downloadingModel, $0) }
+        let speech = try await engines.transcribe(folder, tracks: tracks, with: choice, progress: report)
         try Task.checkCancellation()
         let written = written(folder, speech)
         try written.text.write(to: file, atomically: true, encoding: .utf8)

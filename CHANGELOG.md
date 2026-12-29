@@ -6,11 +6,15 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ### Added
 
-- **Settings > Meeting Recorder > Speech model**: Whisper, as before, or the dictation of macOS (Apple) writes the transcripts. Apple needs to be told the language of the calls, macOS downloads it when it is missing. GigaAM has its place there, but cannot be chosen yet. Below is a chart of how the models did on the same Russian recordings.
+- **Settings > Meeting Recorder > Speech model**: Whisper, as before, or the dictation of macOS (Apple) writes the transcripts. Apple needs to be told the language of the calls, macOS downloads it when it is missing. Below is a chart of how the models did on the same Russian recordings.
+
+- **GigaAM v4**, a model for Russian that hears English too, as the third choice. Its 254 MB are downloaded from huggingface.co as soon as it is chosen, not after the first meeting; the button shows how far that is, and without a connection there is "Try again" and recordings wait until the model is there. It runs in a program of its own inside the app, `ithildin-speech`, on ONNX Runtime, which makes the app about 48 MB larger. That program works only in a sandbox without a network, and the usage reports ONNX Runtime sends to Microsoft by default are switched off.
 
 - **Transcribe again** in the window with the texts of a recording: another model writes one more transcript beside the first, and the window switches between them. The first transcript and its summary are never replaced. It needs all of the sound, and new meetings go first.
 
 ### Fixed
+
+- "The sound has been deleted" stands in the window with the texts once, not twice.
 
 - The first phrase after a long pause in a transcript has the time when it was said, not one from the middle of the pause.
 

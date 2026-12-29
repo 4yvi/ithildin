@@ -7,7 +7,7 @@ Thanks for helping! Bug reports, ideas and pull requests are welcome.
 Requires macOS 26 or later on Apple silicon, Xcode 26 or later and CMake (`brew install cmake`).
 
 ```sh
-scripts/build-native.sh # whisper.cpp and llama.cpp into Vendor/, once
+scripts/build-native.sh # whisper.cpp, llama.cpp and ONNX Runtime into Vendor/, once
 swift build
 swift test
 scripts/package.sh      # dist/Ithildin.app

@@ -34,7 +34,7 @@ struct WhisperSpeech: SpeechEngine {
         }
     }
 
-    func settle() { _ = WhisperEngine.work.wait(timeout: .now() + 3) }
+    func settle(until deadline: DispatchTime) { _ = WhisperEngine.work.wait(timeout: deadline) }
 }
 
 /// Whisper.cpp behind its C functions. Heavy: a thread of its own, please.

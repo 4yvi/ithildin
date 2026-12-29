@@ -151,6 +151,10 @@ protocol RecorderProviding: Provider {
     func another(of id: String) -> AnotherStatus?
     /// Whether this model can work here.
     func canTranscribe(with model: SpeechModel) -> Bool
+    /// What has to be downloaded for it. Nil when nothing is on its way and nothing has failed.
+    func speechFiles(of model: SpeechModel) -> SpeechFilesState?
+    /// The owner wants another try for the chosen one.
+    func bringSpeechFiles()
     /// What Apple's model knows, as identifiers of locales. Empty until `loadSpeechLanguages` has found out.
     var speechLanguages: [String] { get }
     func loadSpeechLanguages()
@@ -204,6 +208,8 @@ extension RecorderProviding {
     func openFolder() {}
     var speechLanguages: [String] { [] }
     func loadSpeechLanguages() {}
+    func speechFiles(of model: SpeechModel) -> SpeechFilesState? { nil }
+    func bringSpeechFiles() {}
 }
 
 extension RecorderProviding {

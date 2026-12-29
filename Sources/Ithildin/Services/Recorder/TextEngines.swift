@@ -8,6 +8,8 @@ protocol TextEngines: Sendable {
     func canTranscribe(with model: SpeechModel) -> Bool
     /// The languages of a model that has to be told, as identifiers of locales. Empty for the others.
     func languages(of model: SpeechModel) async -> [String]
+    /// Brings what this model needs. `progress`, from 0 to 100, is only told when something is missing.
+    func prepare(_ model: SpeechModel, progress: @escaping @Sendable (Int) -> Void) async throws
     /// `progress`: which stage it is and how far, from 0 to 100.
     func transcribe(_ folder: URL, tracks: [String], with choice: SpeechChoice, progress: @escaping SpeechProgress) async throws -> Speech
     func summarize(_ lines: [String], progress: @escaping SpeechProgress) async throws -> String
@@ -19,10 +21,11 @@ protocol TextEngines: Sendable {
 struct LocalEngines: TextEngines {
     var files: ModelFiles
     var server: URL?
+    var helper: GigaSpeech.Helper?
 
-    init(models: ModelLocator, server: URL?, mayDownload: Bool) {
+    init(models: ModelLocator, server: URL?, helper: GigaSpeech.Helper?, mayDownload: Bool) {
         files = ModelFiles(models: models, mayDownload: mayDownload)
-        self.server = server
+        (self.server, self.helper) = (server, helper)
     }
 
     /// Text that goes to the model in one piece. More does not fit.
@@ -31,7 +34,7 @@ struct LocalEngines: TextEngines {
     private func engine(_ model: SpeechModel) -> any SpeechEngine {
         switch model {
         case .whisper: WhisperSpeech(files: files)
-        case .giga: GigaSpeech()
+        case .giga: GigaSpeech(files: files, helper: helper)
         case .apple: AppleSpeech(mayDownload: files.mayDownload)
         }
     }
@@ -39,6 +42,8 @@ struct LocalEngines: TextEngines {
     func canTranscribe(with model: SpeechModel) -> Bool { engine(model).isAvailable }
 
     func languages(of model: SpeechModel) async -> [String] { model == .apple ? await AppleSpeech.languages() : [] }
+
+    func prepare(_ model: SpeechModel, progress: @escaping @Sendable (Int) -> Void) async throws { try await engine(model).prepare(progress) }
 
     func transcribe(_ folder: URL, tracks: [String], with choice: SpeechChoice, progress: @escaping SpeechProgress) async throws -> Speech {
         let tracks = tracks.map { SpeechTrack(url: folder.appendingPathComponent($0), speaker: $0 == SessionNaming.micTrack ? .me : .others) }
@@ -66,15 +71,29 @@ struct LocalEngines: TextEngines {
         return try await server.complete(system: SummaryPrompt.system, user: SummaryPrompt.merge(notes: notes), maxTokens: 2000)
     }
 
-    func settle() { SpeechModel.allCases.forEach { engine($0).settle() } }
+    func settle() {
+        // One limit for all of them together: the app is quitting.
+        let deadline = DispatchTime.now() + 3
+        SpeechModel.allCases.forEach { engine($0).settle(until: deadline) }
+    }
 
     /// Next to the app, or in the folder of the package for a build from there.
     static func bundledServer(_ app: URL?) -> URL? {
         guard let app = app?.resolvingSymlinksInPath() else { return nil }
-        var places = [app.deletingLastPathComponent().appendingPathComponent("llama-server")]
-        if let end = app.path.range(of: "/.build/") {
-            places.append(URL(fileURLWithPath: String(app.path[..<end.lowerBound])).appendingPathComponent("Vendor/bin/llama-server"))
-        }
-        return places.first { FileManager.default.isExecutableFile(atPath: $0.path) }
+        let places = [app.deletingLastPathComponent().appendingPathComponent("llama-server"), package(of: app)?.appendingPathComponent("Vendor/bin/llama-server")]
+        return places.compactMap(\.self).first { FileManager.default.isExecutableFile(atPath: $0.path) }
+    }
+
+    /// `swift build` puts it next to the app as well. What belongs to it stays where it is in the package.
+    static func bundledHelper(_ app: URL?) -> GigaSpeech.Helper? {
+        guard let app = app?.resolvingSymlinksInPath() else { return nil }
+        let files = FileManager.default, folder = app.deletingLastPathComponent(), program = folder.appendingPathComponent("ithildin-speech")
+        let places = [folder.deletingLastPathComponent(), package(of: app)].compactMap { $0?.appendingPathComponent("Resources/gigaam_v4.onnx") }
+        guard files.isExecutableFile(atPath: program.path), let features = places.first(where: { files.fileExists(atPath: $0.path) }) else { return nil }
+        return GigaSpeech.Helper(program: program, features: features)
+    }
+
+    private static func package(of app: URL) -> URL? {
+        app.path.range(of: "/.build/").map { URL(fileURLWithPath: String(app.path[..<$0.lowerBound])) }
     }
 }

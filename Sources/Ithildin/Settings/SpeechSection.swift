@@ -14,37 +14,52 @@ struct SpeechSection: View {
         HStack(spacing: 8) {
             ForEach(SpeechModel.allCases, id: \.self) { speech in
                 SpeechCard(
-                    title: speech.title, note: note(speech, isHere: facts.speechModels.contains(speech)), isOn: speech == settings.speechModel
+                    title: speech.title, note: note(speech), isOn: speech == settings.speechModel
                 ) { model.change { $0.speechModel = speech } }
                 .disabled(!facts.speechModels.contains(speech))
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        if settings.speechModel == .apple {
-            Rows {
-                Row(Phrase.speechLanguage(lang), note: Phrase.speechLanguageNote(lang)) {
-                    PopUpList(name: Phrase.speechLanguage(lang), choices: languages, selected: settings.speechLanguage) { language in
-                        model.change { $0.speechLanguage = language }
-                    }
-                }
+        if let files = facts.speechFiles[settings.speechModel], files.hasFailed {
+            HStack(spacing: 8) {
+                Line(files.text(lang), limit: nil).foregroundStyle(Look.warning).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                TextButton(Phrase.tryAgain(lang), name: Phrase.tryAgain(lang) + ", " + settings.speechModel.title) { model.bringSpeechFiles() }
             }
             .padding(.top, 8)
-            .onAppear { model.loadSpeechLanguages() }
         }
+        // Another transcript by Apple needs it too, whichever model is chosen.
+        Rows {
+            Row(Phrase.speechLanguage(lang), note: Phrase.speechLanguageNote(lang)) {
+                PopUpList(name: Phrase.speechLanguage(lang), choices: languages, selected: settings.speechLanguage) { language in
+                    model.change { $0.speechLanguage = language }
+                }
+            }
+        }
+        .padding(.top, 8)
+        .onAppear { model.loadSpeechLanguages() }
         SpeechChart(lang: lang, chosen: settings.speechModel).padding(.top, 12)
         Line(Phrase.measuredOnRussian(lang), limit: nil).foregroundStyle(Look.dim).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
         LinkButton(title: Phrase.howWeCompared(lang), name: Phrase.howWeCompared(lang)) { model.openComparison() }
     }
 
-    private func note(_ speech: SpeechModel, isHere: Bool) -> String {
+    private func note(_ speech: SpeechModel) -> String {
         let lang = model.lang, size = SpeechComparison.megabytes(speech).map(model.texts.megabytes)
         let about: Phrase = switch speech {
         case .whisper: .byDefault
         case .giga: .forRussian
         case .apple: .partOfMacOS
         }
-        let missing: Phrase? = isHere ? nil : speech == .giga ? .notInThisVersion : .notInThisBuild
-        return [about(lang), size].compactMap { $0 }.joined(separator: ", ") + (missing.map { "\n" + $0(lang) } ?? "")
+        let state: String? = if !model.facts.speechModels.contains(speech) {
+            Phrase.notInThisBuild(lang)
+        } else {
+            switch model.facts.speechFiles[speech] {
+            case .downloading(let percent): model.texts.downloading(percent)
+            case .failed: Phrase.notDownloaded(lang)
+            case nil: nil
+            }
+        }
+        return [about(lang), size].compactMap { $0 }.joined(separator: ", ") + (state.map { "\n" + $0 } ?? "")
     }
 
     /// The one that is chosen is in the list even before the others are known.

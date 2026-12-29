@@ -85,6 +85,8 @@ public struct Formatters: Equatable, Sendable {
     public func downloading(_ model: String, _ percent: Int) -> String {
         pick("\(model): downloading what it needs, \(percent)%", "\(model): скачиваю нужное, \(percent)%")
     }
+    public func downloading(_ percent: Int) -> String { pick("downloading, \(percent)%", "скачиваю, \(percent)%") }
+    public func notDownloaded(_ why: String) -> String { pick("The model has not been downloaded. \(why)", "Модель не скачана. \(why)") }
     public func notFinished(_ model: String) -> String {
         pick("The transcript by \(model) was not finished.", "Расшифровка \(model) не доделана.")
     }

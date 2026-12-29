@@ -99,11 +99,8 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
 @Test func everyKeyIsChangedByTheWindow() throws {
     var changed: Set<String> = []
     let tabs: [EffectTab] = [.all, .state(.work), .state(.rec), .state(.done)]
-    // The language of the calls is there only for the model that has to be told.
-    var told = DemoWorld.settings
-    told.speechModel = .apple
     let pages = SettingsSection.allCases.filter { $0 != .effects }.map { ($0, EffectTab.all, DemoWorld.settings) }
-        + tabs.map { (.effects, $0, DemoWorld.settings) } + [(.recorder, .all, told)]
+        + tabs.map { (.effects, $0, DemoWorld.settings) }
     for (section, tab, settings) in pages {
         let bench = Bench(section, tab: tab, settings: settings), start = bench.island.settings, before = try keys(start)
         var controls = bench.pageControls
@@ -137,20 +134,29 @@ private func keys(_ settings: NotchCore.Settings) throws -> [String: NSObject] {
     #expect(changed == all, "nothing changes \(all.subtracting(changed).sorted())")
 }
 
-/// What is not here yet cannot be chosen, and the comparison is read out with its numbers.
+/// What is not in this build cannot be chosen, and the comparison is read out with its numbers.
 @MainActor
 @Test func aSpeechModelIsChosen() throws {
     let bench = Bench(.recorder), language = Phrase.speechLanguage(.en)
     func card(_ name: String) throws -> Control { try #require(bench.controls.first { $0.role == "AXButton" && $0.label.hasPrefix(name) }) }
-    #expect(try card("Whisper").label == "Whisper, default, 574 MB" && card("GigaAM").element.isAccessibilityEnabled?() == false)
-    #expect(!bench.controls.contains { $0.label == language })
+    #expect(try card("Whisper").label == "Whisper, default, 574 MB" && card("GigaAM").label == "GigaAM, for Russian, 254 MB")
+    #expect(bench.controls.contains { $0.label == language })
     #expect(bench.controls.contains { control in
         [control.label, control.value as? String].contains("TinyASR, fair. Disagrees with the majority: 11.0%. Time for 50 min of sound: 34 s. Only for comparison, cannot be chosen")
     })
     try bench.press("Apple, part of macOS")
     #expect(bench.island.settings.speechModel == .apple && bench.controls.contains { $0.label == language })
     try bench.press(card("GigaAM").label)
-    #expect(bench.island.settings.speechModel == .apple)
+    #expect(bench.island.settings.speechModel == .giga)
+
+    var scene = DemoWorld.Scene()
+    scene.gigaFiles = .failed(nil)
+    let failed = Bench(.recorder, settings: bench.island.settings, services: DemoWorld(scene).services)
+    #expect(failed.controls.contains { $0.label == "GigaAM, for Russian, 254 MB, not downloaded" })
+    #expect(failed.controls.contains { $0.role == "AXButton" && $0.label == "Try again, GigaAM" })
+    let without = Bench(.recorder, services: NoServices.make())
+    let sleeping = without.controls.first { $0.label == "GigaAM, for Russian, 254 MB, not in this build" }
+    #expect(sleeping?.element.isAccessibilityEnabled?() == false)
 }
 
 @MainActor

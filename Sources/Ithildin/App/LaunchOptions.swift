@@ -79,6 +79,7 @@ struct LaunchOptions: Equatable {
       --another \(DemoWorld.Another.allCases.map(\.rawValue).joined(separator: "|"))
       --recordings <n>      how many there are, 13 without it
       --my-voice <0…1>, --their-voice <0…1>  how loud they speak in a recording
+      --giga downloading|failed  chosen, but not on this Mac yet
       --no-hooks, --old-programs, --failed-recordings, --no-services
       --zoom 1|1.4
       --work <effect>       the light of everything that lasts, "blink" too
@@ -209,6 +210,10 @@ struct LaunchOptions: Equatable {
                 guard let model = SpeechModel(rawValue: String(text)) else { throw Problem(message: "no model \(text)") }
                 return model
             }
+        case "--giga":
+            let states: [String: SpeechFilesState] = ["downloading": .downloading(42), "failed": .failed(nil)], text = try arguments.value(name)
+            guard let state = states[text] else { throw Problem(message: "\(name): \(text) is neither downloading nor failed") }
+            (scene.gigaFiles, settings.speechModel) = (state, .giga)
         case "--another": scene.another = try arguments.choice(name)
         case "--recordings": scene.recordings = Int(try arguments.number(name, orZero: true, upTo: 1000))
         case "--recordings-shown": recordingsShown = max(ContentBuilder.recordingLimit, Int(try arguments.number(name, upTo: 1000)))

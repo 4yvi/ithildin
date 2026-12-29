@@ -42,7 +42,7 @@ public enum SpeechComparison {
     public static func megabytes(_ model: SpeechModel) -> Int? {
         switch model {
         case .whisper: Int(ModelCatalog.whisper.bytes / 1_000_000)
-        case .giga: 253
+        case .giga: Int(ModelCatalog.giga.map(\.bytes).reduce(0, +) / 1_000_000)
         case .apple: nil
         }
     }

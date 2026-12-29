@@ -213,7 +213,7 @@ final class ReaderModel {
         return SpeechModel.allCases.map { model in
             let isHere = recorder.canTranscribe(with: model), language = island.settings.speechLanguage
             var words = [model.title]
-            if !isHere { words.append((model == .giga ? Phrase.notInThisVersion : .notInThisBuild)(lang)) }
+            if !isHere { words.append(Phrase.notInThisBuild(lang)) }
             // It has to be told, and would write nonsense about a call in another one.
             if model == .apple && isHere { words.append(language.isEmpty ? Phrase.systemLanguage(lang).lowercased() : Formatters(lang).language(language)) }
             if used.contains(model) { words.append(Phrase.alreadyUsed(lang)) }
@@ -264,6 +264,12 @@ final class ReaderModel {
         guard let start = facts?.startedAt ?? row?.startedAt, let minutes = facts?.minutes ?? row?.minutes else { return "" }
         let states = island.services.states
         return Formatters(lang).recorded(start, minutes: minutes, now: states.now, calendar: states.calendar)
+    }
+
+    /// Why neither side can be heard. Nil when the line above the transcript says it already.
+    var silence: String? {
+        guard facts != nil, let mine = silence(.me), mine == silence(.others) else { return nil }
+        return hasVersions && tab == .transcript && gap != nil ? nil : mine
     }
 
     /// Why a button for the sound sleeps.
