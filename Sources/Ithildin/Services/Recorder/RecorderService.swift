@@ -25,6 +25,11 @@ final class RecorderService: RecorderProviding {
     /// The hints are on: calls are noticed for them, also when this app does not record. That offers nothing.
     var watchesForHints = false { didSet { if watchesForHints != oldValue { change { updateActivity() } } } }
 
+    /// `isTranscribing` is different now: the hints may take more or less of the Mac, see `LiveSpeech.refresh`.
+    var onTranscribing: () -> Void = {}
+    var isTranscribing: Bool { transcriber.isBusy }
+    private var wasTranscribing = false
+
     private struct Recording {
         var folder: URL
         var manifest: RecordingManifest
@@ -290,7 +295,7 @@ final class RecorderService: RecorderProviding {
                 readRows()
                 upkeep(in: Self.firstLook)
                 // The call was noticed for the hints alone. Now it can be recorded.
-                if isListening, watch.isOn, current == nil, handled == nil, settings.offersToRecord { offeredAt = world.now() }
+                if watchesForHints, isListening, watch.isOn, current == nil, handled == nil, settings.offersToRecord { offeredAt = world.now() }
             } else {
                 upkeepTimer?.invalidate()
                 upkeepTimer = nil
@@ -843,6 +848,10 @@ final class RecorderService: RecorderProviding {
 
     private func transcriberChanged() {
         stayAwake()
+        if isTranscribing != wasTranscribing {
+            wasTranscribing = isTranscribing
+            onTranscribing()
+        }
         change {
             transcribingSince = transcriber.isBusy ? transcribingSince ?? world.now() : nil
             // It is there now, or there is another try.
@@ -868,7 +877,7 @@ final class RecorderService: RecorderProviding {
         guard canTranscribe(with: .giga) else { throw SpeechProblem.notHere }
         transcriber.files.forgive(.giga)
         try await transcriber.files.wait(for: .giga, progress: progress)
-        return try await world.engines.liveSpeech(isBeside: transcriber.isBusy)
+        return try await world.engines.liveSpeech(isBeside: isTranscribing)
     }
 
     func transcribe(_ id: String) {

@@ -7,7 +7,7 @@ import SpeechCore
 @MainActor
 final class LiveSpeech {
     enum Event: Equatable, Sendable {
-        /// The models are loaded. What has come into the feed before is not lost.
+        /// The models are loaded. What has come into the feed before is not lost. Comes again after every new start.
         case ready
         /// Somebody has begun to speak. A phrase or `quiet` follows.
         case speech(Voice, start: Double)
@@ -19,7 +19,7 @@ final class LiveSpeech {
     }
 
     /// The program with the files of its model.
-    struct Launch: Sendable {
+    struct Launch: Equatable, Sendable {
         var program: URL
         var arguments: SpeechArguments
         var quality = DispatchQoS.QoSClass.userInitiated
@@ -44,6 +44,8 @@ final class LiveSpeech {
 
     /// How long until the next try, and how soon a second failure is one too many.
     private static let pause = 2.0, calm = 60.0
+    /// So long nobody has to speak before a helper is exchanged.
+    private static let rest = 1.0
 
     private let launch: @MainActor () async throws -> Launch
     private let pause: Double
@@ -53,6 +55,11 @@ final class LiveSpeech {
     private var work: Task<Void, Never>?
     private var brokenAt: Double?
     private var speaking: Set<Voice> = []
+    /// They have been told to finish or to forget, and the answer is not here yet.
+    private var awaited: Set<Voice> = []
+    private var current: Launch?
+    private var wantsFresh = false
+    private var exchange: Task<Void, Never>?
 
     /// `launch` is asked before every start. It may take its time and bring the files first.
     init(pause: Double = LiveSpeech.pause, launch: @escaping @MainActor () async throws -> Launch) { (self.pause, self.launch) = (pause, launch) }
@@ -71,14 +78,82 @@ final class LiveSpeech {
     /// For the end of the app: does not wait.
     func stopNow() { forget()?.stopNow() }
 
+    /// The owner has finished his question: what he has said until now is a phrase. After everything else `quiet` comes, also
+    /// when nobody listens or the helper breaks. The microphone has to be closed first: `await AskMicrophone.stop()`, then
+    /// this. Sound that comes later belongs to the next phrase.
+    func flush(_ voice: Voice) { tell(.flush, voice) }
+
+    /// What has been said until now is forgotten: the sound comes from somewhere else. `quiet` answers, like above.
+    func reset(_ voice: Voice) { tell(.reset, voice) }
+
+    private func tell(_ kind: LiveFrame.Kind, _ voice: Voice) {
+        guard child != nil else {
+            speaking.remove(voice)
+            return onEvent(.quiet(voice))
+        }
+        awaited.insert(voice)
+        let number = number
+        feed.tell(kind, voice) { [weak self] in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, number == self.number, self.awaited.contains(voice) else { return }
+                    self.fellSilent(voice)
+                    self.onEvent(.quiet(voice))
+                }
+            }
+        }
+    }
+
+    /// `launch` may have another answer now. When it has, a new helper takes over as soon as nobody has spoken for a moment.
+    /// Nothing has to be connected anew, and new sound waits for the new one. While somebody speaks all the time the old one stays.
+    func refresh() {
+        if !isOn { return }
+        wantsFresh = true
+        exchangeSoon()
+    }
+
+    private func exchangeSoon() {
+        exchange?.cancel()
+        exchange = nil
+        guard wantsFresh, isReady, speaking.isEmpty, awaited.isEmpty else { return }
+        exchange = Task { [weak self, launch] in
+            try? await Task.sleep(for: .seconds(Self.rest))
+            if Task.isCancelled { return }
+            // The old one goes on listening meanwhile. Without an answer it simply stays.
+            let new = try? await launch()
+            // Cancelled when somebody has begun to speak: then the next silence is waited for.
+            guard let self, !Task.isCancelled else { return }
+            self.wantsFresh = false
+            guard let new, new != self.current else { return }
+            let old = self.child
+            do { try self.begin(new, self.number + 1) } catch { return NSLog("Ithildin keeps its live speech helper: %@", error.localizedDescription) }
+            self.number += 1
+            self.isReady = false
+            old?.stop()
+        }
+    }
+
+    private func fellSilent(_ voice: Voice) {
+        speaking.remove(voice)
+        awaited.remove(voice)
+        exchangeSoon()
+    }
+
     private func forget() -> ChildProcess? {
         defer { child = nil }
-        (isOn, isReady, speaking) = (false, false, [])
+        (isOn, isReady, speaking, awaited) = (false, false, [], [])
+        dropExchange()
         number += 1
         work?.cancel()
         work = nil
         feed.close()
         return child
+    }
+
+    private func dropExchange() {
+        wantsFresh = false
+        exchange?.cancel()
+        exchange = nil
     }
 
     private func run(after seconds: Double) {
@@ -112,8 +187,8 @@ final class LiveSpeech {
         } onEnd: { [weak self] end in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.ended(end, number) } }
         }
-        self.child = child
-        feed.open { child.write($0) }
+        (self.child, current) = (child, launch)
+        feed.open { child.write($0, isUrgent: $1) }
     }
 
     private func heard(_ report: SpeechReport, _ number: Int) {
@@ -121,18 +196,21 @@ final class LiveSpeech {
         switch report {
         case .ready:
             isReady = true
+            exchangeSoon()
             onEvent(.ready)
         case .speech(let track, let start):
             guard let voice = Voice(rawValue: track) else { return }
             speaking.insert(voice)
+            exchangeSoon()
             onEvent(.speech(voice, start: start))
         case .phrase(let track, let start, let end, let text):
             guard let voice = Voice(rawValue: track) else { return }
             speaking.remove(voice)
+            exchangeSoon()
             onEvent(.phrase(HeardPhrase(voice: voice, start: start, end: end, text: text)))
         case .quiet(let track):
             guard let voice = Voice(rawValue: track) else { return }
-            speaking.remove(voice)
+            fellSilent(voice)
             onEvent(.quiet(voice))
         case .lag(let track, let dropped):
             NSLog("Ithildin is too slow to listen: %.0f seconds of side %d are lost", dropped, track)
@@ -143,6 +221,8 @@ final class LiveSpeech {
     private func ended(_ end: ChildProcess.End, _ number: Int) {
         guard number == self.number else { return }
         (child, isReady) = (nil, false)
+        // The next one is a fresh one anyway.
+        dropExchange()
         feed.close()
         NSLog("Ithildin has lost its live speech helper: %@", end.lastLine)
         let now = feed.now, isAgain = brokenAt.map { now - $0 < Self.calm } ?? false
@@ -163,8 +243,8 @@ final class LiveSpeech {
 
     /// Nobody waits for a phrase that has gone with its helper.
     private func hush() {
-        let open = speaking
-        speaking = []
+        let open = speaking.union(awaited)
+        (speaking, awaited) = ([], [])
         for voice in open { onEvent(.quiet(voice)) }
     }
 }

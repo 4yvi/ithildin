@@ -27,7 +27,7 @@ final class AskMicrophone: @unchecked Sendable {
     /// Returns at once.
     func start() {
         queue.async { [self] in
-            if engine != nil { return }
+            if engine != nil { return onEvent(.on) }
             // Otherwise the system would show its question.
             guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return onEvent(.notAllowed) }
             open()

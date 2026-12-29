@@ -21,14 +21,15 @@ public struct LiveTrack {
 
     public init() {}
 
+    /// Whether this sound is from long before the end of the last one. Then `finish` comes first, and the detector forgets too.
+    public func goesBack(to start: Double) -> Bool { !anchors.isEmpty && start - time(of: cutter.length) < -Self.longestWayBack }
+
     /// `probability`: how likely this window is speech, see `SpeechCutter`.
     public mutating func add(_ samples: [Float], start: Double, probability: (ArraySlice<Float>) throws -> Double) rethrows -> [Event] {
         if samples.isEmpty { return [] }
         var events: [Event] = []
         let gap = start - (anchors.isEmpty ? start : time(of: cutter.length))
-        if gap < -Self.longestWayBack {
-            events += try finish(probability: probability)
-        } else if gap > Self.longestGap {
+        if gap > Self.longestGap {
             let silence = [Float](repeating: 0, count: Int(min(gap, Self.longestSilence) * Double(LiveFrame.sampleRate)))
             events += try listen(silence, probability)
             anchor(at: start)

@@ -80,9 +80,12 @@ public struct LiveQueue: Sendable {
         seconds[stream] = left
     }
 
-    /// The owner goes first: he waits for the answer to his question.
+    /// The oldest sound goes first, so neither side waits for the other. A word of the app only waits for the sound that has
+    /// come before it on its own side.
     public mutating func next() -> LiveFrame? {
-        guard let stream = frames.indices.last(where: { !frames[$0].isEmpty }) else { return nil }
+        let waiting = frames.indices.filter { !frames[$0].isEmpty }
+        guard let stream = waiting.first(where: { frames[$0][0].kind != .audio })
+                ?? waiting.min(by: { frames[$0][0].start < frames[$1][0].start }) else { return nil }
         let frame = frames[stream].removeFirst()
         seconds[stream] -= frame.seconds
         return frame

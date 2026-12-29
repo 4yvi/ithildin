@@ -37,11 +37,11 @@ struct ChildProcessTests {
         let lines = Shared<[String]>([]), end = Shared<ChildProcess.End?>(nil)
         let child = try child("sleep 0.2; wc -c; pwd >&3 || echo shut", lines: lines, end: end)
         for _ in 0..<30 { #expect(child.write(Data(count: 100_000))) }
-        #expect(!child.write(Data(count: 2_000_000)))
+        #expect(!child.write(Data(count: 2_000_000)) && child.write(Data(count: 2_000_000), isUrgent: true))
         child.closeInput()
         try await until { end.value != nil }
         // The lifeline is not for the child.
-        #expect(lines.value.map { $0.trimmingCharacters(in: .whitespaces) } == ["3000000", "shut"] && end.value?.code == 0)
+        #expect(lines.value.map { $0.trimmingCharacters(in: .whitespaces) } == ["5000000", "shut"] && end.value?.code == 0)
     }
 
     @Test func eachHangsOnALifelineOfItsOwn() async throws {
@@ -77,7 +77,7 @@ struct LiveSpeechTests {
         let feed = LiveFeed(), tap = SoundTap(), gate = DispatchSemaphore(value: 0), hasBegun = Shared(false), sound = try buffer(0.1)
         // Nobody listens yet.
         tap.offer(.them, sound)
-        feed.open { _ in
+        feed.open { _, _ in
             hasBegun.value = true
             gate.wait()
             return true
@@ -96,7 +96,7 @@ struct LiveSpeechTests {
 
     @Test func anySoundBecomesFramesAndThenSilence() async throws {
         let feed = LiveFeed(), frames = Shared<[LiveFrame]>([])
-        feed.open { data in
+        feed.open { data, _ in
             var rest = data
             let frame = try? LiveFrame { count in
                 defer { rest = Data(rest.dropFirst(count)) }
@@ -137,6 +137,23 @@ struct LiveSpeechTests {
         let one: [LiveSpeech.Event] = [.ready, .speech(.me, start: 2), .quiet(.me)]
         #expect(events == one + one + [.failed("no memory")])
         #expect(try String(contentsOf: folder.appendingPathComponent("starts"), encoding: .utf8) == "x\nx\n")
+    }
+
+    @Test func aFlushIsAlwaysAnswered() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // Reads the 16 bytes of the flush and breaks.
+        let live = try speech([.ready], then: "head -c 16 >/dev/null; exit 1", in: folder)
+        var events: [LiveSpeech.Event] = []
+        live.onEvent = { events.append($0) }
+        live.flush(.me)
+        #expect(events == [.quiet(.me)])
+        live.start()
+        try await until { live.isReady }
+        live.flush(.them)
+        try await until { events.count > 2 }
+        #expect(events.prefix(3) == [.quiet(.me), .ready, .quiet(.them)])
+        live.stop()
     }
 
     @Test func aStoppedHelperIsGoneAndSaysNothing() async throws {

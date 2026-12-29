@@ -70,13 +70,14 @@ final class LiveTranscriber {
 
     private func events(_ frame: LiveFrame) throws -> [LiveTrack.Event] {
         let detector = detectors[frame.stream]
-        if frame.kind == .audio {
-            return try tracks[frame.stream].add(frame.samples, start: frame.start, probability: detector.probability)
+        var events: [LiveTrack.Event] = []
+        if frame.kind != .audio || tracks[frame.stream].goesBack(to: frame.start) {
+            events = frame.kind == .reset ? [.quiet] : try tracks[frame.stream].finish(probability: detector.probability)
+            tracks[frame.stream] = LiveTrack()
+            try detector.reset()
         }
-        let events = frame.kind == .flush ? try tracks[frame.stream].finish(probability: detector.probability) : [.quiet]
-        tracks[frame.stream] = LiveTrack()
-        try detector.reset()
-        return events
+        if frame.kind != .audio { return events }
+        return try events + tracks[frame.stream].add(frame.samples, start: frame.start, probability: detector.probability)
     }
 
     private func tell(_ event: LiveTrack.Event, _ stream: Int) throws -> SpeechReport {

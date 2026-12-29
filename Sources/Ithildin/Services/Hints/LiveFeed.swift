@@ -7,8 +7,8 @@ import Synchronization
 /// Takes the sound from the threads that record it, makes it what the speech helper wants and hands it on. Everything but a
 /// copy of the buffer happens on a queue of its own. What nobody takes is given up.
 final class LiveFeed: Sendable {
-    /// Gets a frame and says whether it has been taken.
-    typealias Sink = @Sendable (Data) -> Bool
+    /// Gets a frame and says whether it has been taken. `isUrgent`: no sound, it must not get lost.
+    typealias Sink = @Sendable (_ frame: Data, _ isUrgent: Bool) -> Bool
 
     /// Seconds of sound that may wait here.
     private static let mostWaiting = 5.0
@@ -82,17 +82,12 @@ final class LiveFeed: Sendable {
         }
     }
 
-    /// The owner has finished his question: what he has said until now is a phrase. The helper answers with `quiet` when it
-    /// has told everything.
-    func flush(_ voice: Voice) { tell(.flush, voice) }
-
-    /// What has been said until now is forgotten: the sound comes from somewhere else.
-    func reset(_ voice: Voice) { tell(.reset, voice) }
-
-    private func tell(_ kind: LiveFrame.Kind, _ voice: Voice) {
+    /// A word to the helper, after all sound that has been offered before it. `onLost`: there is nobody to hear it. For
+    /// `LiveSpeech`, which knows what has to be answered then.
+    func tell(_ kind: LiveFrame.Kind, _ voice: Voice, onLost: @escaping @Sendable () -> Void) {
         queue.async { [self] in
             work.sides[voice.rawValue] = Side()
-            _ = work.sink?(LiveFrame(kind, stream: voice.rawValue, start: now).data)
+            if work.sink?(LiveFrame(kind, stream: voice.rawValue, start: now).data, true) != true { onLost() }
         }
     }
 
@@ -116,7 +111,7 @@ final class LiveFeed: Sendable {
             let part = Array(samples[first..<min(first + LiveFrame.mostSamples, samples.count)])
             let frame = LiveFrame(.audio, stream: voice.rawValue, start: start + Double(first) / Double(LiveFrame.sampleRate), samples: part)
             // It stands still. The time of the next frame tells the helper about the gap.
-            if work.sink?(frame.data) != true { lost.add(Int(frame.seconds * 1_000_000), ordering: .relaxed) }
+            if work.sink?(frame.data, false) != true { lost.add(Int(frame.seconds * 1_000_000), ordering: .relaxed) }
         }
     }
 
@@ -172,9 +167,12 @@ final class LiveFeed: Sendable {
         guard let data = buffer.floatChannelData else { return nil }
         let frames = vDSP_Length(buffer.frameLength), channels = Int(buffer.format.channelCount), isInterleaved = buffer.format.isInterleaved
         var part = 1 / Float(channels), mono = [Float](repeating: 0, count: Int(frames))
-        for channel in 0..<channels {
-            let source = isInterleaved ? data[0] + channel : data[channel]
-            vDSP_vsma(source, isInterleaved ? channels : 1, &part, mono, 1, &mono, 1, frames)
+        mono.withUnsafeMutableBufferPointer { sum in
+            guard let sum = sum.baseAddress else { return }
+            for channel in 0..<channels {
+                let source = isInterleaved ? data[0] + channel : data[channel]
+                vDSP_vsma(source, isInterleaved ? channels : 1, &part, sum, 1, sum, 1, frames)
+            }
         }
         return mono
     }

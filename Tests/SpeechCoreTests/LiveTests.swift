@@ -60,7 +60,19 @@ struct LiveTests {
         for second in 0..<16 { queue.add(LiveFrame(.audio, stream: 0, start: Double(second), samples: sound(0, 1))) }
         queue.add(LiveFrame(.flush, stream: 1, start: 16))
         #expect(queue.takeDropped().map(\.seconds) == [11] && queue.takeDropped().isEmpty)
-        // The owner goes first.
+        // A word of the app does not wait for the other side.
         #expect(queue.next()?.kind == .flush && queue.next()?.start == 11)
+    }
+
+    @Test func neitherSideWaitsForTheOther() {
+        var queue = LiveQueue(), order: [String] = []
+        for second in 0..<3 {
+            queue.add(LiveFrame(.audio, stream: 1, start: Double(second) + 0.5, samples: sound(0, 1)))
+            queue.add(LiveFrame(.audio, stream: 0, start: Double(second), samples: sound(0, 1)))
+        }
+        queue.add(LiveFrame(.flush, stream: 1, start: 3))
+        queue.add(LiveFrame(.audio, stream: 0, start: 3, samples: sound(0, 1)))
+        while let frame = queue.next() { order.append(frame.kind == .flush ? "flush" : "\(frame.stream) \(frame.start)") }
+        #expect(order == ["0 0.0", "1 0.5", "0 1.0", "1 1.5", "0 2.0", "1 2.5", "flush", "0 3.0"])
     }
 }

@@ -13,9 +13,9 @@
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSCalendarsFullAccessUsageDescription</key><string>Ithildin shows your next meetings around the notch and, if you ask it to, keeps two calendars in step.</string>
-    <key>NSMicrophoneUsageDescription</key><string>Ithildin records your side of a meeting when you press Record. The recording stays on this Mac.</string>
-    <key>NSAudioCaptureUsageDescription</key><string>Ithildin records the other side of a call when you press Record. The recording stays on this Mac.</string>
-    <key>NSScreenCaptureUsageDescription</key><string>macOS hands over the sound of a call together with the screen. Ithildin keeps only the sound.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Ithildin records your side of a meeting when you press Record, and hears the question you ask for a hint. The sound stays on this Mac.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Ithildin records the other side of a call when you press Record, and listens to it for questions while the hints are on. The sound stays on this Mac.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>macOS hands over the sound of a call together with the screen. Ithildin takes only the sound, for recordings and for the hints.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSExceptionDomains</key>

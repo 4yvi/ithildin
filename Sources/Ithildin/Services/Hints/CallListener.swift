@@ -23,6 +23,8 @@ final class CallListener: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     private let listener: SoundTap.Listener
     private let onEvent: @Sendable (Event) -> Void
     private var stream: SCStream?
+    /// On its way to become that.
+    private var opening: SCStream?
     /// One start of it. What an earlier one still brings is not wanted.
     private var number = 0
     private var isOn = false, isOpening = false
@@ -33,6 +35,8 @@ final class CallListener: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
 
     /// `listener`: gets the sound as `.them`, on a thread of its own. `onEvent` comes on any thread.
     init(listener: @escaping SoundTap.Listener, onEvent: @escaping @Sendable (Event) -> Void) { (self.listener, self.onEvent) = (listener, onEvent) }
+
+    deinit { wake.map(NSWorkspace.shared.notificationCenter.removeObserver) }
 
     /// Returns at once.
     func start() {
@@ -63,7 +67,7 @@ final class CallListener: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
 
     private func close() -> Opened? {
         wake.map(NSWorkspace.shared.notificationCenter.removeObserver)
-        (wake, isOn, isOpening) = (nil, false, false)
+        (wake, isOn, isOpening, opening) = (nil, false, false, nil)
         number += 1
         defer { stream = nil }
         return stream.map { Opened(stream: $0) }
@@ -78,13 +82,13 @@ final class CallListener: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         let number = number
         Task { [weak self] in
             do {
-                guard let new = try await self?.begin() else { return }
+                guard let new = try await self?.begin(number) else { return }
                 self?.queue.async { [weak self] in
                     guard let self, isOn, self.number == number else {
                         Task { try? await new.stream.stopCapture() }
                         return
                     }
-                    (isOpening, stream) = (false, new.stream)
+                    (isOpening, opening, stream) = (false, nil, new.stream)
                     plan.works(at: Self.now)
                     onEvent(.on)
                 }
@@ -97,18 +101,21 @@ final class CallListener: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         }
     }
 
-    private func begin() async throws -> Opened {
+    private func begin(_ number: Int) async throws -> Opened {
         let display = try await SystemTrack.display()
         let stream = SCStream(
             filter: SCContentFilter(display: display, excludingWindows: []), configuration: SystemTrack.settings(), delegate: self
         )
         try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+        let new = Opened(stream: stream)
+        // Before it can tell about any trouble.
+        queue.async { if self.number == number { self.opening = new.stream } }
         try await stream.startCapture()
-        return Opened(stream: stream)
+        return new
     }
 
     private func ended(_ error: any Error) {
-        (stream, isOpening) = (nil, false)
+        (stream, opening, isOpening) = (nil, nil, false)
         number += 1
         let isByOwner = (error as? SCStreamError)?.code == .userStopped
         guard !isByOwner, let pause = plan.pause(at: Self.now) else {
@@ -126,11 +133,10 @@ final class CallListener: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        let id = ObjectIdentifier(stream)
+        let old = Opened(stream: stream)
         queue.async {
-            guard self.isOn else { return }
-            // While it opens there is no other one it could be about.
-            if self.stream.map(ObjectIdentifier.init) == id || self.isOpening { self.ended(error) }
+            // Not one that has been closed or replaced already.
+            if self.isOn, self.stream === old.stream || self.opening === old.stream { self.ended(error) }
         }
     }
 }

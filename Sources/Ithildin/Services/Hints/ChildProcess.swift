@@ -19,7 +19,7 @@ final class ChildProcess: @unchecked Sendable {
     }
 
     struct End: Equatable, Sendable {
-        /// The exit code. Nil when a signal has ended it.
+        /// The exit code. Nil when a signal has ended it, and like the signal when nobody can tell any more.
         var code: Int32?
         var signal: Int32?
         /// The end of what it has said on its standard error.
@@ -73,6 +73,8 @@ final class ChildProcess: @unchecked Sendable {
     private var line = Data(), complaint = Data()
     private var exit: (any DispatchSourceProcess)?
     private var status: Int32?
+    /// Somebody else has waited for the child: how it has ended is not known.
+    private var isUnknown = false
     private var hasEnded = false
 
     /// `onLine`: a line of its standard output without the end of the line. `onEnd` comes once, after the last line. Both
@@ -106,11 +108,11 @@ final class ChildProcess: @unchecked Sendable {
     // MARK: - Its input
 
     /// Leaves the data for the child and returns at once. All of it arrives or nothing: false when too much waits already, or
-    /// when nobody reads any more.
+    /// when nobody reads any more. `isUrgent`: a few bytes that must not get lost, however much waits before them.
     @discardableResult
-    func write(_ data: Data) -> Bool {
+    func write(_ data: Data, isUrgent: Bool = false) -> Bool {
         let isTaken = lock.withLock {
-            guard acceptsInput, waiting + data.count <= mostWaiting else { return false }
+            guard acceptsInput, isUrgent || waiting + data.count <= mostWaiting else { return false }
             waiting += data.count
             return true
         }
@@ -257,12 +259,13 @@ final class ChildProcess: @unchecked Sendable {
         var status: Int32 = 0
         let found = lock.withLock {
             let found = waitpid(identifier, &status, WNOHANG)
-            if found != 0 && !(found < 0 && errno == EINTR) { isReaped = true }
-            return isReaped
+            if found < 0 && errno == EINTR { return pid_t(0) }
+            if found != 0 { isReaped = true }
+            return found
         }
         // The news of the end may come a moment before the end.
-        guard found else { return output.asyncAfter(deadline: .now() + 0.01) { self.reap() } }
-        self.status = status
+        guard found != 0 else { return output.asyncAfter(deadline: .now() + 0.01) { self.reap() } }
+        (self.status, isUnknown) = (status, found < 0)
         exit?.cancel()
         exit = nil
         // The rest of the group goes now.
@@ -288,8 +291,8 @@ final class ChildProcess: @unchecked Sendable {
         // The cut may have gone through the middle of a letter.
         let whole = complaint.drop { $0 & 0xc0 == 0x80 }, signal = status & 0x7f
         onEnd(End(
-            code: signal == 0 ? (status >> 8) & 0xff : nil, signal: signal == 0 ? nil : signal,
-            complaint: String(bytes: whole, encoding: .utf8) ?? ""
+            code: signal == 0 && !isUnknown ? (status >> 8) & 0xff : nil, signal: signal == 0 ? nil : signal,
+            complaint: String(decoding: whole, as: UTF8.self)
         ))
     }
 
