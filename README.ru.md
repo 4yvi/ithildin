@@ -177,7 +177,7 @@ swift run Ithildin --demo --mix 22
 
 ## Автор
 
-<img src="docs/author.gif" width="96" align="left" alt="">
+<img src="docs/author.gif" width="113" align="left" alt="">
 
 Ithildin делает **Alexey Trofimov**.
 
