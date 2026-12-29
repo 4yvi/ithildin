@@ -32,9 +32,8 @@ final class GigaTranscriber {
     }
 
     private func phrase(_ chunk: SpeechChunk, track: Int) throws -> SpeechReport? {
-        let tokens = try model.tokens(chunk.samples), text = model.vocabulary.text(tokens.map(\.id))
-        guard let first = tokens.first, let last = tokens.last, !text.isEmpty else { return nil }
-        let start = Double(chunk.start) / Double(AudioReader.sampleRate), frame = GigaModel.frameDuration
-        return .phrase(track: track, start: start + Double(first.frame) * frame, end: start + Double(last.frame + 1) * frame, text: text)
+        guard let phrase = try model.phrase(chunk.samples) else { return nil }
+        let start = Double(chunk.start) / Double(AudioReader.sampleRate)
+        return .phrase(track: track, start: start + phrase.start, end: start + phrase.end, text: phrase.text)
     }
 }

@@ -28,7 +28,8 @@ struct RecorderWorld {
     /// A debug run records only inside of this folder.
     var onlyInside: URL?
     var signals: any CallSignalling
-    var makeSound: () -> any SoundRecording
+    /// The tap hears what is recorded.
+    var makeSound: (SoundTap) -> any SoundRecording
     var access: SoundAccess
     var engines: any TextEngines
     /// Somebody has recorded here before, or it cannot be told.
@@ -64,7 +65,7 @@ struct RecorderWorld {
             memory: memory,
             usualFolder: isDebug ? home.url.appendingPathComponent("Recordings", isDirectory: true) : movies,
             onlyInside: isDebug ? home.url : nil,
-            signals: CallSignals(), makeSound: { SoundRecorder() }, access: .real,
+            signals: CallSignals(), makeSound: { SoundRecorder(tap: $0) }, access: .real,
             engines: LocalEngines(
                 models: ModelLocator(
                     own: home.url.appendingPathComponent("models", isDirectory: true),

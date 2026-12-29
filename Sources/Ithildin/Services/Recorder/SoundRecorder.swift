@@ -75,7 +75,10 @@ private final class Moment: @unchecked Sendable {
 
 /// The microphone and the sound of the Mac as separate files, so that it is always known who speaks.
 final class SoundRecorder: SoundRecording {
-    private let microphone = MicrophoneTrack(), system = SystemTrack()
+    private let microphone: MicrophoneTrack, system: SystemTrack
+
+    /// `tap` hears what goes into the files, after them.
+    init(tap: SoundTap) { (microphone, system) = (MicrophoneTrack(tap: tap), SystemTrack(tap: tap)) }
 
     func start(in folder: URL, onEvent: @escaping @Sendable (SoundEvent) -> Void) async throws {
         let began = ProcessInfo.processInfo.systemUptime
@@ -130,7 +133,9 @@ private final class MicrophoneTrack: @unchecked Sendable {
     /// Headphones need a moment. A shorter gap is not worth a word.
     private static let quietTries = 2
 
-    private let queue = DispatchQueue(label: "ithildin.microphone")
+    /// Not below the speech of the hints: the recording comes first.
+    private let queue = DispatchQueue(label: "ithildin.microphone", qos: .userInitiated)
+    private let tap: SoundTap
     private var engine: AVAudioEngine?
     private var writer: TrackWriter?
     private var observer: (any NSObjectProtocol)?
@@ -146,6 +151,8 @@ private final class MicrophoneTrack: @unchecked Sendable {
     let loudest = Loudest()
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    init(tap: SoundTap) { self.tap = tap }
 
     func start(to url: URL, began: Double, onEvent: @escaping @Sendable (SoundEvent) -> Void) throws {
         try queue.sync {
@@ -175,6 +182,7 @@ private final class MicrophoneTrack: @unchecked Sendable {
         silence()
         guard let writer else { return }
         let engine = AVAudioEngine(), format = engine.inputNode.outputFormat(forBus: 0), began = began, lastSound = lastSound, loudest = loudest
+        let tap = tap
         // A Mac without a microphone. A tap on nothing would bring the app down.
         guard format.sampleRate > 0, format.channelCount > 0 else { throw Problem.none }
         engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
@@ -182,6 +190,7 @@ private final class MicrophoneTrack: @unchecked Sendable {
             lastSound.value = now
             loudest.add(buffer)
             writer.append(buffer, end: now - began)
+            tap.offer(.me, buffer)
         }
         self.engine = engine
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
@@ -255,7 +264,8 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         var errorDescription: String? { "No display" }
     }
 
-    private let queue = DispatchQueue(label: "ithildin.system-sound")
+    private let queue = DispatchQueue(label: "ithildin.system-sound", qos: .userInitiated)
+    private let tap: SoundTap
     private var stream: SCStream?
     private var display: CGDirectDisplayID?
     private var writer: TrackWriter?
@@ -278,6 +288,8 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     private var observers: [(NotificationCenter, any NSObjectProtocol)] = []
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    init(tap: SoundTap) { self.tap = tap }
 
     func start(to url: URL, began: Double, onEvent: @escaping @Sendable (SoundEvent) -> Void) throws {
         try queue.sync {
@@ -360,10 +372,22 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
     }
 
     private func begin() async throws -> Opened {
+        let display = try await Self.display(), settings = Self.settings()
+        let stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: settings, delegate: self)
+        try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
+        try await stream.startCapture()
+        return Opened(stream: stream, display: display.displayID)
+    }
+
+    /// The one of the Mac itself stays when a cable is pulled out.
+    static func display() async throws -> SCDisplay {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        // The one of the Mac itself stays when a cable is pulled out.
         guard let display = content.displays.first(where: { CGDisplayIsBuiltin($0.displayID) != 0 }) ?? content.displays.first
         else { throw Problem.noDisplay }
+        return display
+    }
+
+    static func settings() -> SCStreamConfiguration {
         let settings = SCStreamConfiguration()
         settings.capturesAudio = true
         settings.excludesCurrentProcessAudio = true
@@ -372,10 +396,7 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         // As little of the picture as possible.
         (settings.width, settings.height) = (2, 2)
         settings.minimumFrameInterval = CMTime(value: 1, timescale: 1)
-        let stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: settings, delegate: self)
-        try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
-        try await stream.startCapture()
-        return Opened(stream: stream, display: display.displayID)
+        return settings
     }
 
     private func opened(_ new: Opened) {
@@ -426,6 +447,7 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         if Self.peak(buffer) > Self.audible { lastLoud.value = Self.now }
         loudest.add(buffer)
         writer.append(buffer, end: ProcessInfo.processInfo.systemUptime - began)
+        tap.offer(.them, buffer)
     }
 
     private static func peak(_ buffer: AVAudioPCMBuffer) -> Float {
@@ -449,7 +471,7 @@ final class SystemTrack: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         }
     }
 
-    private static func buffer(_ sample: CMSampleBuffer) -> AVAudioPCMBuffer? {
+    static func buffer(_ sample: CMSampleBuffer) -> AVAudioPCMBuffer? {
         guard let description = sample.formatDescription, sample.numSamples > 0 else { return nil }
         let format = AVAudioFormat(cmAudioFormatDescription: description), frames = AVAudioFrameCount(sample.numSamples)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }

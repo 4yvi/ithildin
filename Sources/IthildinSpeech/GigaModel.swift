@@ -37,7 +37,20 @@ final class GigaModel {
         decoder = TransducerDecoder(blank: vocabulary.blank, maxTokensPerFrame: Self.maxTokensPerStep)
     }
 
-    func tokens(_ samples: [Float]) throws -> [TransducerDecoder.Token] {
+    /// The times are seconds from the first sample.
+    struct Phrase {
+        var start, end: Double
+        var text: String
+    }
+
+    /// Nil when there are no words in it.
+    func phrase(_ samples: [Float]) throws -> Phrase? {
+        let tokens = try tokens(samples), text = vocabulary.text(tokens.map(\.id))
+        guard let first = tokens.first, let last = tokens.last, !text.isEmpty else { return nil }
+        return Phrase(start: Double(first.frame) * Self.frameDuration, end: Double(last.frame + 1) * Self.frameDuration, text: text)
+    }
+
+    private func tokens(_ samples: [Float]) throws -> [TransducerDecoder.Token] {
         let wave = try OnnxTensor(Float.self, [1, samples.count], runtime)
         let length = try OnnxTensor(Int64.self, [1], runtime)
         try wave.withElements(Float.self) { _ = $0.update(from: samples) }

@@ -1,6 +1,9 @@
 /// Turns speech probabilities into spans of samples. Follows the segmenter of onnx-asr (MIT) with its default settings:
 /// two thresholds, a cut at the longest pause when speech goes on for too long, and a little air on both sides.
 public struct SpeechSegmenter {
+    /// The air on each side of the speech.
+    static let padding = 480
+
     struct Settings {
         var threshold = 0.5
         var silenceThreshold = 0.35
@@ -9,8 +12,11 @@ public struct SpeechSegmenter {
         var maxSpeech = 320_000
         var minSilence = 1_600
         var minSplitSilence = 1_568
-        var padding = 480
+        var padding = SpeechSegmenter.padding
         var step = 512
+
+        /// For a conversation that goes on: a phrase is over after a short pause, and nobody waits long for a long one.
+        static let live = Settings(maxSpeech: 192_000, minSilence: 4_800)
     }
 
     private let settings: Settings
@@ -23,12 +29,15 @@ public struct SpeechSegmenter {
     private var pending: Range<Int>?
     private var lastEnd = 0
 
-    public init() { self.init(Settings()) }
+    public init(isLive: Bool = false) { self.init(isLive ? .live : Settings()) }
 
     init(_ settings: Settings) {
         self.settings = settings
         maxSpeech = settings.maxSpeech - 2 * settings.padding
     }
+
+    /// Where the speech begins that is not handed out yet. Nil while nobody speaks.
+    var speechStart: Int? { pending?.lowerBound ?? start.map { max(lastEnd, $0 - settings.padding) } }
 
     /// Samples before this one will not be asked for again.
     public func earliestNeeded(before sample: Int) -> Int {

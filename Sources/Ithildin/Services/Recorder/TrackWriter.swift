@@ -34,7 +34,7 @@ final class TrackWriter: @unchecked Sendable {
     private let format: AVAudioFormat
     private var converter: AVAudioConverter?
     /// Only here something is put into the file, so the thread of the sound never waits for it.
-    private let queue = DispatchQueue(label: "ithildin.track")
+    private let queue = DispatchQueue(label: "ithildin.track", qos: .userInitiated)
     private var waiting: [Piece] = []
     private var waitingBytes = 0
     private var isPumping = false

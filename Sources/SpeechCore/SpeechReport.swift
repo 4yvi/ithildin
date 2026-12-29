@@ -4,8 +4,17 @@ import Foundation
 public enum SpeechReport: Codable, Equatable, Sendable {
     /// Over all tracks.
     case progress(percent: Int)
-    /// Something said without a longer pause. `track` counts from 0, the times are seconds from its start.
+    /// Something said without a longer pause. `track` counts from 0, the times are seconds from its start,
+    /// or live those of the clock its frames come with.
     case phrase(track: Int, start: Double, end: Double, text: String)
+    /// Only live: the models are loaded.
+    case ready
+    /// Only live, like the two below: somebody has begun to speak. A phrase or `quiet` follows.
+    case speech(track: Int, start: Double)
+    /// Nobody speaks any more, and it was no phrase. Comes after every flush too, when everything before it is told.
+    case quiet(track: Int)
+    /// Seconds of sound that were given up, because the Mac is too slow.
+    case lag(track: Int, dropped: Double)
     /// The last line. Without it the text is not whole, whatever the exit code says.
     case done
 

@@ -11,14 +11,19 @@ public struct SpeechCutter {
     /// How many samples the detector looks at together.
     public static let window = 512
 
-    private var segmenter = SpeechSegmenter()
+    private var segmenter: SpeechSegmenter
     private var samples: [Float] = []
     /// Where `samples` begins in the track.
     private var offset = 0
     /// How much of the track has been looked at. Never more than there is.
     public private(set) var position = 0
 
-    public init() {}
+    public init(isLive: Bool = false) { segmenter = SpeechSegmenter(isLive: isLive) }
+
+    /// All that has come of the track.
+    var length: Int { offset + samples.count }
+    /// Where the speech begins that is not cut out yet.
+    var speechStart: Int? { segmenter.speechStart }
 
     /// `probability`: how likely this window is speech. Asked for every window once, in their order.
     public mutating func add(_ more: some Sequence<Float>, probability: (ArraySlice<Float>) throws -> Double) rethrows -> [SpeechChunk] {
@@ -31,7 +36,7 @@ public struct SpeechCutter {
 
     /// The track is over. Its last window may be a short one.
     public mutating func finish(probability: (ArraySlice<Float>) throws -> Double) rethrows -> [SpeechChunk] {
-        let length = offset + samples.count
+        let length = length
         var chunks = position < length ? try look(probability) : []
         chunks += cut(segmenter.finish(length: length))
         forget()

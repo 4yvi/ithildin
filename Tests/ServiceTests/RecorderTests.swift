@@ -132,7 +132,7 @@ private final class Stage {
         if takeOver { memory.set(.recorderIsOurs) }
         let world = RecorderWorld(
             memory: memory, usualFolder: home.appendingPathComponent("Recordings"), onlyInside: home,
-            signals: signals, makeSound: { [sound] in sound }, access: access, engines: engines,
+            signals: signals, makeSound: { [sound] _ in sound }, access: access, engines: engines,
             hasPredecessor: { hasPredecessor }, isOldAppRunning: { [unowned self] in isOldRunning },
             oldSettings: { [unowned self] in oldSettings }, freeSpace: { [unowned self] _ in free }, dueLog: home.appendingPathComponent("due.json"),
             now: { [unowned self] in now }, open: { [unowned self] in opened.append($0) },
@@ -1060,6 +1060,23 @@ struct RecorderTests {
         #expect(!stage.sound.isRunning && !stage.signals.isOn)
         stage.recorder.start()
         #expect(stage.recorder.recorderNote == .switchRecorderOn && !stage.sound.isRunning)
+    }
+
+    @Test func theHintsNoticeCallsWithoutTheRecorder() throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        stage.model.settings.enabledParts.remove(.meet)
+        #expect(!stage.signals.isOn)
+        stage.recorder.watchesForHints = true
+        stage.call()
+        #expect(stage.signals.isOn && stage.recorder.call != nil && !stage.states.active.contains(.offer))
+        // Switched on in the middle of the call.
+        stage.model.settings.enabledParts.insert(.meet)
+        #expect(stage.states.active.contains(.offer))
+        stage.model.settings.enabledParts.remove(.meet)
+        #expect(stage.recorder.call != nil && !stage.states.active.contains(.offer))
+        stage.recorder.watchesForHints = false
+        #expect(!stage.signals.isOn && stage.recorder.call == nil)
     }
 
     @Test func quittingKeepsTheRecording() async throws {

@@ -13,8 +13,14 @@ protocol TextEngines: Sendable {
     /// `progress`: which stage it is and how far, from 0 to 100.
     func transcribe(_ folder: URL, tracks: [String], with choice: SpeechChoice, progress: @escaping SpeechProgress) async throws -> Speech
     func summarize(_ lines: [String], progress: @escaping SpeechProgress) async throws -> String
+    /// The program that listens for the hints. Its model has to be here already. `isBeside`: a transcript is being written too.
+    func liveSpeech(isBeside: Bool) async throws -> LiveSpeech.Launch
     /// Waits a moment for what has been told to stop. For the end of the app.
     func settle()
+}
+
+extension TextEngines {
+    func liveSpeech(isBeside: Bool) async throws -> LiveSpeech.Launch { throw SpeechProblem.notHere }
 }
 
 /// All models work on this Mac, nothing of a meeting leaves it.
@@ -49,6 +55,8 @@ struct LocalEngines: TextEngines {
         let tracks = tracks.map { SpeechTrack(url: folder.appendingPathComponent($0), speaker: $0 == SessionNaming.micTrack ? .me : .others) }
         return try await engine(choice.model).transcribe(tracks, language: choice.language, progress: progress)
     }
+
+    func liveSpeech(isBeside: Bool) async throws -> LiveSpeech.Launch { try await GigaSpeech(files: files, helper: helper).live(isBeside: isBeside) }
 
     func summarize(_ lines: [String], progress: @escaping SpeechProgress) async throws -> String {
         guard let binary = server else { throw LlamaServer.Problem.missing }

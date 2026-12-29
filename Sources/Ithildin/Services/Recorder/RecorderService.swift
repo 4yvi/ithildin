@@ -20,6 +20,11 @@ final class RecorderService: RecorderProviding {
     /// The recording begins when this is over. Nil: at once.
     var beforeRecording: (() async -> Void)?
 
+    /// The sound of a recording while it runs, for the hints.
+    let tap = SoundTap()
+    /// The hints are on: calls are noticed for them, also when this app does not record. That offers nothing.
+    var watchesForHints = false { didSet { if watchesForHints != oldValue { change { updateActivity() } } } }
+
     private struct Recording {
         var folder: URL
         var manifest: RecordingManifest
@@ -284,6 +289,8 @@ final class RecorderService: RecorderProviding {
                 if problem == .switchRecorderOn { problem = nil }
                 readRows()
                 upkeep(in: Self.firstLook)
+                // The call was noticed for the hints alone. Now it can be recorded.
+                if isListening, watch.isOn, current == nil, handled == nil, settings.offersToRecord { offeredAt = world.now() }
             } else {
                 upkeepTimer?.invalidate()
                 upkeepTimer = nil
@@ -292,7 +299,7 @@ final class RecorderService: RecorderProviding {
             }
         }
         if !isOn { stop() }
-        let listens = isStarted && (isAllowed || recording != nil || starting != nil)
+        let listens = isStarted && (isAllowed || recording != nil || starting != nil || watchesForHints)
         if listens == isListening { return }
         isListening = listens
         if listens { return world.signals.start() }
@@ -613,7 +620,7 @@ final class RecorderService: RecorderProviding {
         )
         do {
             var open = Recording(
-                folder: try SessionStore.create(in: folder, manifest), manifest: manifest, sound: world.makeSound(), app: app, caller: app
+                folder: try SessionStore.create(in: folder, manifest), manifest: manifest, sound: world.makeSound(tap), app: app, caller: app
             )
             if app == nil { open.checkAt = now + Self.checkWithoutCall }
             // The microphone may be on before it is known here, so it is shown from now on.
@@ -855,6 +862,15 @@ final class RecorderService: RecorderProviding {
 
     func bringSpeechFiles() { transcriber.files.keep(settings.speechModel) }
 
+    /// The program that listens for the hints, whatever model writes the recordings down. Brings the files first; `progress`,
+    /// from 0 to 100, is only told when some are missing. An earlier failure does not count.
+    func liveSpeech(progress: (Int) -> Void = { _ in }) async throws -> LiveSpeech.Launch {
+        guard canTranscribe(with: .giga) else { throw SpeechProblem.notHere }
+        transcriber.files.forgive(.giga)
+        try await transcriber.files.wait(for: .giga, progress: progress)
+        return try await world.engines.liveSpeech(isBeside: transcriber.isBusy)
+    }
+
     func transcribe(_ id: String) {
         guard isAllowed, rows.contains(where: { $0.name == id }) else { return }
         let session = folder.appendingPathComponent(id, isDirectory: true)
@@ -1025,6 +1041,10 @@ final class RecorderService: RecorderProviding {
 
     /// The recording that is on, for the calendar.
     var running: OngoingCall? { current.map { OngoingCall(since: $0.manifest.startedAt, eventID: $0.manifest.eventID) } }
+
+    /// Where the recording that is on lies, and since when. Nil until its sound is there.
+    var recordingFolder: URL? { recording?.folder }
+    var recordingSince: Date? { recording?.manifest.startedAt }
 
     /// The call that is on, for the calendar too. As long as something is played it goes on, however long he says nothing.
     var call: OngoingCall? {
