@@ -182,6 +182,10 @@ struct FullPanelView: View {
             CardView(state: state)
             Rule()
         }
+        if let hints = state.hints {
+            HintSection(hints: hints, lang: state.lang)
+            Rule()
+        }
         if let day = state.day {
             DayHeader(day: day)
             DayView(day: day, lang: state.lang)

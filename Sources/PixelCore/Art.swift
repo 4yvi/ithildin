@@ -4,15 +4,18 @@ import IthildinKit
 /// The icons on the left of the notch.
 public enum Art: String, CaseIterable, Codable, Sendable {
     case crab, mic, moff, tel, doc, cal, syn, flag, rock
+    /// The microphone while hints are on: what is not filled in it keeps its colour. And their question mark, only for the panel.
+    case hmic, hint
 
     public var viewBox: ViewBox {
         switch self {
         case .crab: ViewBox(0, -10, 66, 66)
-        case .mic, .moff, .doc: ViewBox(-1, 0, 11, 11)
+        case .mic, .moff, .doc, .hmic: ViewBox(-1, 0, 11, 11)
         case .tel: ViewBox(-1, -1, 13, 13)
         case .cal, .syn: ViewBox(0, 0, 11, 11)
         case .flag: ViewBox(0, 0, 16, 13)
         case .rock: ViewBox(0, 0, 15, 9)
+        case .hint: ViewBox(-1.5, -1, 9, 9)
         }
     }
 
@@ -21,7 +24,9 @@ public enum Art: String, CaseIterable, Codable, Sendable {
     public func frame(mode: String, tick: Int) -> PixelFrame {
         let rects = switch self {
         case .crab: Self.crab(mode, tick)
-        case .mic: Self.mic(mode, tick)
+        case .mic: Self.mic(mode, tick, empty: cells(Self.capsule, .fixed(RGBA(hex: 0x6b2a26))))
+        case .hmic: Self.mic(mode, tick, empty: cells(Self.capsule).map { PixelRect($0.x, $0.y, $0.w, $0.h, opacity: 0.35) })
+        case .hint: cells([".####.", "##..##", "....##", "...##.", "..##..", "......", "..##.."])
         case .moff: Self.mutedMic
         case .tel: Self.phone(tick)
         case .doc: Self.document(mode, tick)
@@ -38,8 +43,8 @@ public enum Art: String, CaseIterable, Codable, Sendable {
         if mode == "still" { return 1 }
         return switch self {
         case .crab: mode == "err" ? 4 : mode == "done" ? 156 : 52
-        case .mic: mode == "rec" ? 12 : mode == "voice" ? VoicePicture.frames : 1
-        case .moff: 1
+        case .mic, .hmic: mode == "rec" ? 12 : mode == "voice" ? VoicePicture.frames : 1
+        case .moff, .hint: 1
         case .tel: 12
         case .doc: mode == "type" ? 16 : 1
         case .cal, .rock: 6
@@ -81,16 +86,16 @@ public enum Art: String, CaseIterable, Codable, Sendable {
     private static let capsule = ["...###...", "..#####..", "..#####..", "..#####..", "..#####..", "..#####..", "...###..."]
     private static let stand = ["#.......#", "#.......#", "#.......#", ".#.....#.", "..#####..", "....#....", "..#####.."]
 
-    private static func mic(_ mode: String, _ f: Int) -> [PixelRect] {
-        if mode == "voice" { return voice(f) }
+    private static func mic(_ mode: String, _ f: Int, empty: [PixelRect]) -> [PixelRect] {
+        if mode == "voice" { return voice(f, empty: empty) }
         guard mode == "rec" else { return cells(stand, y: 4) + cells(capsule) }
         let level = [2, 5, 7, 4, 6, 3][(f / 2) % 6]
         let loud = capsule.enumerated().map { $0 >= 7 - level ? $1 : "" }
-        return cells(stand, y: 4) + cells(capsule, .fixed(RGBA(hex: 0x6b2a26))) + cells(loud)
+        return cells(stand, y: 4) + empty + cells(loud)
     }
 
     /// Only the inside of the capsule moves. The top of the filling leans to one side and then to the other.
-    private static func voice(_ frame: Int) -> [PixelRect] {
+    private static func voice(_ frame: Int, empty: [PixelRect]) -> [PixelRect] {
         let isSilent = frame == 0, (step, crest) = max(0, frame - 1).quotientAndRemainder(dividingBy: VoicePicture.crests)
         let level = isSilent ? 1 : step + 2, top = capsule.count - level
         let filled = capsule.enumerated().map { y, row in
@@ -98,7 +103,7 @@ public enum Art: String, CaseIterable, Codable, Sendable {
             if y > top || isSilent { return row }
             return String(row.enumerated().map { (crest + 2..<crest + 5).contains($0) ? $1 : "." })
         }
-        return cells(stand, y: 4) + cells(capsule, .fixed(RGBA(hex: 0x6b2a26))) + cells(filled)
+        return cells(stand, y: 4) + empty + cells(filled)
     }
 
     private static let mutedMic: [PixelRect] = cells(stand, y: 4) + cells(capsule) + (0..<9).map {

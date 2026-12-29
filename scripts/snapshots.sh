@@ -26,10 +26,11 @@ export APP OUT ITHILDIN_HOME
 # One picture: its name, then the options.
 add() { printf '%s\n' "$*" >> "$JOBS"; }
 
-STATES="idle work ask done err soon last begun offer rec call also stop trans ready sync synced flag"
+STATES="idle work ask done err soon last begun offer rec call also stop trans ready sync synced flag hint hear"
 CALENDARS="list road board tape radio sound city space"
-SECTIONS="gen notch fx sounds cal meet mirror flag claude"
-MIXES=22
+SECTIONS="gen notch fx sounds cal meet hint mirror flag claude"
+MIXES=30
+HINTS="off ready starting meeting hearing searching deeper answer none limit nologin leaving pinned many"
 
 if $README; then
     # A plain backdrop keeps the files small.
@@ -58,7 +59,9 @@ else
             add "$lang/calendar-$calendar" --state idle --mode full --calendar "$calendar" --event 2 $common
         done
         for section in $SECTIONS; do add "$lang/settings-$section" --settings "$section" $common; done
-        for tab in rec ask flag; do add "$lang/settings-fx-$tab" --settings fx --tab "$tab" $common; done
+        for tab in rec ask flag hint; do add "$lang/settings-fx-$tab" --settings fx --tab "$tab" $common; done
+        for hints in $HINTS; do add "$lang/hints-$hints" --hints "$hints" --mode shut $common; done
+        for hints in off ready hearing nologin; do add "$lang/hints-$hints-full" --hints "$hints" --mode full $common; done
         for light in spark crabs wave; do add "$lang/state-rec-$light" --state rec --work "$light" $common; done
         for text in summary transcript; do add "$lang/reader-$text" --reader "$text" $common; done
         add "$lang/reader-narrow" --reader transcript --width 480 --height 420 --no-sound $common

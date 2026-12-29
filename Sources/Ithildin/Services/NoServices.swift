@@ -2,6 +2,7 @@ import CalendarCore
 import ClaudeCore
 import CountryCore
 import Foundation
+import HintCore
 import IthildinKit
 import NotchCore
 import RecorderCore
@@ -22,7 +23,7 @@ final class NoServices {
 
     static func make() -> Services {
         let none = NoServices()
-        return Services(states: none, claude: none, calendar: none, recorder: none, sync: none, country: Country(), login: none)
+        return Services(states: none, claude: none, calendar: none, recorder: none, sync: none, country: Country(), hints: NoHints(), login: none)
     }
 }
 
@@ -102,4 +103,21 @@ extension NoServices: LoginProviding {
     func readLoginState() {}
     func openLoginSettings() {}
     func setLaunchesAtLogin(_ isOn: Bool) {}
+}
+
+/// Until there is a service behind the hints. Without one the panel does not show them.
+@MainActor
+final class NoHints: HintProviding {
+    var onChange: () -> Void = {}
+    let isReady = false
+    let hints = HintState()
+    let cards: [HintCard] = []
+    let projects: [HintProject] = []
+    let indexedFiles: Int? = nil
+    func setOn(_ isOn: Bool) {}
+    func toggleMicrophone() {}
+    func ask(_ text: String) {}
+    func close(_ id: Int) {}
+    func pin(_ id: Int, _ isOn: Bool) {}
+    func hover(_ id: Int, _ isOver: Bool) {}
 }

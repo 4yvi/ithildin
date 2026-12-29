@@ -25,7 +25,7 @@ final class NotchPreview {
     private var lightEnd: Task<Void, Never>?
     var lightSeconds = 6.0
     /// Nothing made up may cover these.
-    private static let important: Set<StateID> = [.rec, .offer, .stop, .ask, .last, .begun]
+    private static let important: Set<StateID> = [.rec, .offer, .stop, .ask, .last, .begun, .hear]
     private var isBusy: Bool {
         !Self.important.isDisjoint(with: Ordering.visible(model.services.states.active, model.settings))
     }
@@ -94,6 +94,7 @@ final class NotchPreview {
         scene.minute = DemoMix.minute(for: states)
         scene.country = country
         let world = DemoWorld(scene)
+        world.hintSettings = model.settings.hints
         world.isRussian = model.settings.language == .ru
         self.world = world
         // The same thing twice in a row is news both times.

@@ -28,7 +28,11 @@ public struct DemoMix: Equatable, Sendable {
         DemoMix([.flag, .rec], 767), DemoMix([.sync, .work], 738), DemoMix([.last, .rec], 794), DemoMix([.last, .work], 749),
         DemoMix([.soon, .sync], 742),
         // Everything
-        DemoMix([.ask, .rec, .soon, .trans, .sync], 785)
+        DemoMix([.ask, .rec, .soon, .trans, .sync], 785),
+        // With hints
+        DemoMix([.hint], 735), DemoMix([.work, .hint], 738), DemoMix([.rec, .hint], 767), DemoMix([.call, .hint], 767),
+        DemoMix([.ask, .rec, .hint], 767), DemoMix([.soon, .rec, .hint], 785), DemoMix([.trans, .hint], 830, 2),
+        DemoMix([.ask, .rec, .soon, .trans, .sync, .hint], 785)
     ]
 
     /// The most telling moment for a set of states.

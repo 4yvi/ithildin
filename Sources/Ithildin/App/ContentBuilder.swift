@@ -52,9 +52,10 @@ struct ContentBuilder {
         switch id.spec.part {
         case .claude: claude(id)
         case .cal: calendar(id)
-        case .meet: meeting(id)
+        case .meet: listening(meeting(id), id)
         case .mirror: sync(id)
         case .flag: country()
+        case .hint: hint(id)
         case nil: StateContent()
         }
     }
@@ -313,6 +314,25 @@ struct ContentBuilder {
         var content = StateContent(mark: .bang)
         (content.title, content.detail) = (Phrase.recordingStopped(lang), why(lang))
         content.buttons = [StateButton(Phrase.recordAgain(lang), .record), StateButton(Phrase.dismiss(lang), .dismissCutOff)]
+        return content
+    }
+
+    // MARK: - Hints
+
+    /// While hints are on, the microphone of a meeting has their colour, and the notch their light.
+    private func listening(_ content: StateContent, _ id: StateID) -> StateContent {
+        guard id == .rec || id == .call, settings.enabledParts.contains(.hint), services.hints.hints.isOn else { return content }
+        var content = content
+        (content.iconColor, content.shinesAs) = (settings.hintColor, .hint)
+        return content
+    }
+
+    private func hint(_ id: StateID) -> StateContent {
+        let hints = services.hints.hints
+        var content = StateContent(mark: id == .hear ? .eq : hints.isBusy ? .dots : nil)
+        content.iconColor = settings.hintColor
+        content.title = id == .hear ? Phrase.hearingYou(lang) : Phrase.hints(lang)
+        content.detail = id == .hear ? hints.heard : ""
         return content
     }
 

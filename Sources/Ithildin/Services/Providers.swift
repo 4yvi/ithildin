@@ -2,6 +2,7 @@ import CalendarCore
 import ClaudeCore
 import CountryCore
 import Foundation
+import HintCore
 import IthildinKit
 import NotchCore
 import PixelCore
@@ -294,6 +295,44 @@ protocol LoginProviding: Provider {
     func setLaunchesAtLogin(_ isOn: Bool)
 }
 
+/// A folder where Claude Code has been started, for the page of the settings.
+struct HintProject: Equatable, Identifiable {
+    /// In full.
+    var path: String
+    /// Other projects lie in it, or half of the home folder: it is not looked into until the owner switches it on.
+    var isTooWide = false
+    /// Whether answers are looked for in it.
+    var isOn = true
+
+    var id: String { path }
+}
+
+/// Short answers to questions, in a meeting and when the owner asks himself.
+@MainActor
+protocol HintProviding: Provider {
+    var hints: HintState { get }
+    /// The oldest first.
+    var cards: [HintCard] { get }
+    func setOn(_ isOn: Bool)
+    /// Begins the question of the owner, or ends it.
+    func toggleMicrophone()
+    func ask(_ text: String)
+    /// Closed by the owner, or the stack has no more room for it.
+    func close(_ id: Int)
+    func pin(_ id: Int, _ isOn: Bool)
+    /// The pointer has come to the card or has left it.
+    func hover(_ id: Int, _ isOver: Bool)
+    /// How loud the owner is while he asks. Only `me` counts, and only for the picture.
+    func voices() -> Voices
+    var projects: [HintProject] { get }
+    /// Nil while nobody knows.
+    var indexedFiles: Int? { get }
+}
+
+extension HintProviding {
+    func voices() -> Voices { Voices() }
+}
+
 /// Which states are on, the newest first. The real one works them out of the other providers.
 @MainActor
 protocol StateProviding: Provider {
@@ -315,9 +354,10 @@ struct Services {
     var recorder: any RecorderProviding
     var sync: any SyncProviding
     var country: any CountryProviding
+    var hints: any HintProviding
     var login: any LoginProviding
     /// Everything is made up.
     var isDemo = false
 
-    var all: [any Provider] { [states, claude, calendar, recorder, sync, country, login] }
+    var all: [any Provider] { [states, claude, calendar, recorder, sync, country, hints, login] }
 }

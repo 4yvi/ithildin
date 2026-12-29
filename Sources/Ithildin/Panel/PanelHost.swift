@@ -14,6 +14,9 @@ final class PanelActions {
     @ObservationIgnored var selectEvent: (String) -> Void = { _ in }
     /// Five more recordings, or only the latest ones again.
     @ObservationIgnored var toggleRecordings: () -> Void = {}
+    @ObservationIgnored var hint: (HintAction) -> Void = { _ in }
+    /// The field of the hints has been clicked.
+    @ObservationIgnored var beginTyping: () -> Void = {}
 
     func select(day: Int) { selectDay(day) }
     func select(event: String) { selectEvent(event) }
@@ -36,6 +39,7 @@ final class PanelHost: IslandPanel {
     private let scroll = PanelScroll()
     let list = RecordingsScroll()
     let voice = PanelVoice()
+    let draft = HintDraft()
     private var state = PanelState()
     private(set) var dayOffset: Int
     private(set) var selected: String?
@@ -87,6 +91,11 @@ final class PanelHost: IslandPanel {
             self.selected = self.selected == event ? nil : event
             onInteraction()
         }
+        actions.hint = { [weak self, weak model] action in
+            self?.onInteraction()
+            model?.perform(action)
+        }
+        actions.beginTyping = { [weak self] in self?.onInteraction() }
         actions.toggleRecordings = { [weak self] in self?.toggleRecordings() }
     }
 
@@ -187,7 +196,7 @@ final class PanelHost: IslandPanel {
         if state.mode == .shut || shownWidth == 0 { return }
         hosting.rootView = AnyView(
             ScrolledPanel(content: PanelRoot(state: state, width: shownWidth, listHeight: listHeight))
-                .environment(actions).environment(strip).environment(scroll).environment(list).environment(voice)
+                .environment(actions).environment(strip).environment(scroll).environment(list).environment(voice).environment(draft)
                 .environment(\.displayScale, hosting.pixelsPerPoint).environment(\.frozenMs, frozenMs)
         )
     }

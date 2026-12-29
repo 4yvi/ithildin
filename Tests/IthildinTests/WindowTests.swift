@@ -116,3 +116,59 @@ import Testing
     #expect(reader.window == nil && defaults.string(forKey: "reader.frame").map(NSRectFromString) == usual)
     #expect(reader.makeWindow().frame == usual)
 }
+
+/// The cards of the hints: whoever is writing goes on, and a click beside them gets to what is under them.
+@MainActor
+@Test func theCardsTakeNoMoreThanTheirPlace() throws {
+    _ = NSApplication.shared
+    var scene = DemoWorld.Scene()
+    (scene.hints, scene.states, scene.isFrozen) = (.many, [.rec, .hint], true)
+    let world = DemoWorld(scene)
+    world.isRussian = true
+    let model = IslandModel(services: world.services, settings: DemoWorld.settings)
+    let metrics = NotchMetrics(screenWidth: 1440, cameraWidth: 190, barHeight: 33, scale: 2), stack = HintStackController(model: model, metrics: { metrics }, stillness: true)
+    stack.update()
+    let window = try #require(stack.window), column = CardMetrics.column(metrics)
+    #expect(!window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
+    #expect(stack.views.count == 4 && window.frame.height == stack.layout.height.rounded(.up) && window.frame.width == column.width)
+    #expect(window.frame.maxY == column.maxY && window.frame.maxX == column.maxX)
+    let hints = model.services.hints
+    hints.cards.map(\.id).forEach(hints.close)
+    stack.close()
+    #expect(stack.window == nil && stack.views.isEmpty)
+}
+
+/// What is typed into the panel outlives the panel, and is gone once it is asked.
+@MainActor
+@Test func aQuestionIsTypedIntoThePanel() throws {
+    _ = NSApplication.shared
+    var scene = DemoWorld.Scene()
+    (scene.hints, scene.states) = (.ready, [.hint])
+    let world = DemoWorld(scene)
+    world.isRussian = true
+    let model = IslandModel(services: world.services, settings: DemoWorld.settings), panel = PanelHost(model: model)
+    var machine = NotchMachine(), isTyping = false
+    _ = machine.handle(.activity([.hint], byUser: false), settings: model.settings)
+    _ = machine.handle(.present(.full), settings: model.settings)
+    panel.update(machine.presentation, visible: machine.visible)
+    panel.draft.onTyping = { isTyping = $0 }
+    _ = panel.height(mode: .full, width: 590, limit: 700)
+    let window = SettingsWindow(size: CGSize(width: 590, height: 700))
+    window.contentView = panel.view
+    func settle() {
+        panel.view.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    }
+    func fields(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+    settle()
+    let field = try #require(fields(panel.view).first { $0.isEditable })
+    window.makeFirstResponder(field)
+    field.currentEditor()?.insertText("Что такое CAP?")
+    settle()
+    #expect(panel.draft.text == "Что такое CAP?" && isTyping)
+    panel.actions.hint(.mode(.work))
+    #expect(model.settings.hints.mode == .work && panel.draft.text == "Что такое CAP?")
+    field.currentEditor()?.doCommand(by: #selector(NSResponder.insertNewline))
+    settle()
+    #expect(panel.draft.text.isEmpty && !isTyping && model.services.hints.cards.map(\.question) == ["Что такое CAP?"])
+}

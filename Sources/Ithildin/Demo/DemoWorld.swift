@@ -2,6 +2,7 @@ import CalendarCore
 import ClaudeCore
 import CountryCore
 import Foundation
+import HintCore
 import IthildinKit
 import NotchCore
 import PixelCore
@@ -59,6 +60,8 @@ final class DemoWorld {
         var gigaFiles: SpeechFilesState?
         /// How loud somebody speaks all the time, 0…1. Without both of them they take turns.
         var myVoice, theirVoice: Double?
+        /// What the hints are doing. Nil: whatever the states say.
+        var hints: DemoHints.Look?
         /// Pictures stand still.
         var isFrozen = false
 
@@ -72,7 +75,8 @@ final class DemoWorld {
     }
 
     var onChange: () -> Void = {}
-    var isRussian = false
+    var isRussian = false { didSet { demoHints.begin() } }
+    var hintSettings = HintSettings() { didSet { if scene.isFrozen { demoHints.begin() } } }
     private(set) var active: [StateID]
     private(set) var access: AccessState
     let calendar: Calendar
@@ -130,9 +134,15 @@ final class DemoWorld {
         return stage.map { AnotherStatus(model: .apple, stage: $0) }
     }
 
+    private(set) lazy var demoHints: DemoHints = {
+        let hints = DemoHints(world: self, look: scene.hints)
+        hints.onStates = { [weak self] in self?.setHint($0) }
+        return hints
+    }()
+
     lazy var services = Services(
         states: self, claude: self, calendar: self, recorder: self, sync: self, country: DemoCountry(code: scene.country),
-        login: self, isDemo: true
+        hints: demoHints, login: self, isDemo: true
     )
 
     /// The settings of someone who has made the first choices already.
@@ -140,6 +150,7 @@ final class DemoWorld {
         var settings = Settings()
         (settings.personalCalendarID, settings.workCalendarID) = ("personal", "work")
         settings.enabledParts.insert(.mirror)
+        settings.hints.mainFolder = NSHomeDirectory() + "/Work/work-hub"
         return settings
     }
 
@@ -161,6 +172,14 @@ final class DemoWorld {
 
     /// Other states at once, for the measurements.
     func set(_ states: [StateID]) { active = states }
+
+    /// Quietly: `DemoHints` tells about it.
+    private func setHint(_ state: StateID?) {
+        active = (state.map { [$0] } ?? []) + active.filter { $0.spec.part != .hint && $0 != .idle }
+        if active.isEmpty { active = [.idle] }
+    }
+
+    func moment(minute: Int) -> Date { midnight.addingTimeInterval(Double(minute * 60)) }
 
     // MARK: - Events
 

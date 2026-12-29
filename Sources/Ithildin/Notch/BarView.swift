@@ -93,12 +93,14 @@ final class BarView: NSView {
         texts = []
 
         var x = Self.padding
-        if layout.overflow > 0 {
-            x += addText("+\(layout.overflow)", size: 12, weight: .medium, color: Palette.dim, to: left, x: x) + Self.gap
-        }
-        for icon in layout.icons {
+        // The microphone of the hints stands before those that had no room.
+        let first = layout.icons.firstIndex { $0.state.spec.part != .hint }
+        for (index, icon) in layout.icons.enumerated() {
+            if index == first && layout.overflow > 0 {
+                x += addText("+\(layout.overflow)", size: 12, weight: .medium, color: Palette.dim, to: left, x: x) + Self.gap
+            }
             var key = PixelImages.Key(art: icon.art, mode: icon.mode, size: icon.size, color: icon.color, scale: iconScale)
-            if icon.state == .rec && !reduceMotion {
+            if (icon.state == .rec || icon.state == .hear) && !reduceMotion {
                 key.mode = "voice"
                 microphones.append(addLayer(key, to: left, x: x))
             } else {

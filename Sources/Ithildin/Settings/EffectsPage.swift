@@ -88,6 +88,16 @@ struct EffectsPage: View {
 
     @ViewBuilder private func choices(_ state: StateID) -> some View {
         NoticeLine(text: model.whyDark(state)?(lang))
+        if state == .hint {
+            // They are never news, and their colour is that of the microphone and of the cards too.
+            words(.hintLightNote).padding(.top, 4).padding(.bottom, 10)
+            Cards { hintLights }
+        } else {
+            all(of: state)
+        }
+    }
+
+    @ViewBuilder private func all(of state: StateID) -> some View {
         if state.lasts {
             Heading(Phrase.whileItLasts(lang)).padding(.top, -12)
             if state == .begun { words(.calmLightNote).padding(.bottom, 10) }
@@ -107,6 +117,18 @@ struct EffectsPage: View {
             ) { model.setBurstColor($0, of: state, tries: $1) }
         }
         Cards { flashes(of: state) }
+    }
+
+    private var hintLights: some View {
+        let chosen = model.settings.effects[.hint].light ?? Settings.usualHintLight, colors = [model.settings.hintColor]
+        // They have no progress to show.
+        return ForEach(WorkEffect.allCases.filter { $0 != .meter }, id: \.self) { effect in
+            PictureCard(title: effect.title(lang), isOn: chosen == .work(effect)) {
+                model.setLight(.work(effect) == Settings.usualHintLight ? nil : .work(effect), of: .hint)
+            } picture: {
+                EffectPreview(subject: .lasting(.run, effect, hasProgress: false), index: 0, colors: colors)
+            }
+        }
     }
 
     @ViewBuilder private func lights(of state: StateID) -> some View {

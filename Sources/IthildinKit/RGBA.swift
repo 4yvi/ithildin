@@ -56,6 +56,8 @@ public enum Palette {
     public static let blue = RGBA(hex: 0x5aaaff)
     public static let teal = RGBA(hex: 0x35c9a5)
     public static let yellow = RGBA(hex: 0xffc14d)
+    /// The hints: brighter than that of a question.
+    public static let hint = RGBA(hex: 0xffd23f)
     public static let coral = RGBA(hex: 0xff8f6b)
     public static let orange = RGBA(hex: 0xff9d2e)
     public static let lime = RGBA(hex: 0xc3e64e)

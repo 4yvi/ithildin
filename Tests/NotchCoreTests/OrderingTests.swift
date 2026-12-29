@@ -12,10 +12,10 @@ private func fixture(_ name: String) throws -> Any {
 
 @Test func statesMatchTheMockup() throws {
     let states = try #require(try fixture("states") as? [String: [String: Any]])
-    // The mock-up knows nothing of the first minutes of a meeting.
-    #expect(states.count == StateID.allCases.count - 1 && states["begun"] == nil)
+    // This mock-up knows nothing of the first minutes of a meeting, nor of the hints.
+    #expect(states.count == StateID.allCases.count - 3 && states["begun"] == nil)
     #expect(StateID.begun.spec == StateSpec(.cal, 87, .cal, "now", .steady, StateID.last.spec.color, bursts: 1))
-    for id in StateID.allCases where id != .begun {
+    for id in StateID.allCases where id != .begun && id.spec.part != .hint {
         let golden = try #require(states[id.rawValue]), spec = id.spec
         #expect(spec.part?.rawValue == golden["part"] as? String, "\(id)")
         #expect(spec.order == golden["order"] as? Int, "\(id)")
@@ -64,13 +64,37 @@ func newsDoWhatTheMockupDoes(file: String) throws {
 
 @Test func demoMixesAreThoseOfTheMockup() throws {
     let items = try #require(try fixture("mix") as? [[String: Any]])
-    #expect(DemoMix.all.map { $0.states.map(\.rawValue) } == items.map { $0["states"] as? [String] })
-    #expect(DemoMix.all.map(\.minute) == items.map { $0["now"] as? Int })
-    #expect(DemoMix.all.map(\.meeting) == items.map { $0["meeting"] as? Int })
+    let mixes = DemoMix.all.prefix(items.count)
+    #expect(mixes.map { $0.states.map(\.rawValue) } == items.map { $0["states"] as? [String] })
+    #expect(mixes.map(\.minute) == items.map { $0["now"] as? Int })
+    #expect(mixes.map(\.meeting) == items.map { $0["meeting"] as? Int })
 }
 
 @Test func partsCanBeSwitchedOff() {
     var settings = Settings()
     settings.enabledParts.remove(.claude)
     #expect(Ordering.visible([.work, .rec], settings) == [.rec])
+}
+
+/// The microphone of a meeting takes the colour of the hints. Without a meeting they have their own, at the very edge.
+@Test func hintsShareTheMicrophone() {
+    let bar = { (states: [StateID]) in
+        Ordering.bar(Ordering.visible(states, Settings())) { id in
+            var content = StateContent(text: id == .rec ? "17:14" : "")
+            if id == .rec || id.spec.part == .hint { content.iconColor = Palette.hint }
+            return content
+        }
+    }
+    let meeting = bar([.ask, .rec, .hint])
+    #expect(meeting.icons.map(\.state) == [.rec, .ask] && meeting.icons[0].art == .hmic && meeting.icons[0].color == Palette.hint)
+    // The time of a recording stays red.
+    #expect(meeting.values.map(\.state) == [.ask, .rec] && meeting.values[1].color == Palette.red)
+    #expect(bar([.work, .hint]).icons.map(\.state) == [.hint, .work])
+    let crowd = bar([.ask, .soon, .trans, .sync, .hint])
+    #expect(crowd.icons.map(\.state).first == .hint && crowd.icons.count == 4 && crowd.overflow == 0)
+}
+
+@Test func aQuestionOfTheOwnerDoesNotHideOthers() {
+    #expect(Ordering.visible([.hear, .stop], Settings()).first == .stop)
+    #expect(Ordering.visible([.hear, .last], Settings()).first == .hear)
 }

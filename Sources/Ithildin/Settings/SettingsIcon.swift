@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The thin icons of the settings, drawn in a box of 18 by 18.
 enum SettingsIcon {
-    case gear, notch, spark, calendar, microphone, sync, globe, terminal, sound, folder, copy, tick
+    case gear, notch, spark, calendar, microphone, sync, globe, terminal, sound, folder, copy, tick, question
 
     fileprivate var path: Path {
         switch self {
@@ -18,6 +18,7 @@ enum SettingsIcon {
         case .folder: Self.folderPath
         case .copy: Self.copyPath
         case .tick: Self.tickPath
+        case .question: Self.questionPath
         }
     }
 
@@ -115,6 +116,12 @@ enum SettingsIcon {
     private static let copyPath = Path { path in
         path.addBox(6.2, 6.2, 9.4, 9.4, radius: 2)
         path.addLines([CGPoint(x: 3.6, y: 11.6), CGPoint(x: 2.6, y: 10.6), CGPoint(x: 2.6, y: 4.2), CGPoint(x: 4.2, y: 2.6), CGPoint(x: 10.6, y: 2.6), CGPoint(x: 11.6, y: 3.6)])
+    }
+
+    private static let questionPath = Path { path in
+        path.addArc(center: CGPoint(x: 9, y: 6.2), radius: 3.4, startAngle: .degrees(180), endAngle: .degrees(59), clockwise: false)
+        path.addCurve(to: CGPoint(x: 9, y: 11.8), control1: CGPoint(x: 9.6, y: 9.9), control2: CGPoint(x: 9, y: 10.5))
+        path.addLine(9, 15, 9, 15.2)
     }
 
     private static let tickPath = Path { $0.addLines([CGPoint(x: 3.4, y: 9.6), CGPoint(x: 7.2, y: 13.2), CGPoint(x: 14.6, y: 5)]) }

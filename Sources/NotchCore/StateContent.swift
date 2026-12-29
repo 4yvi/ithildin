@@ -60,6 +60,10 @@ public struct StateContent: Equatable, Sendable {
     public var markIsForMain: Bool
     /// The mode of the icon when it depends on data, as the country of a flag does.
     public var artMode: String?
+    /// The colour of the icon, when it is not that of the state.
+    public var iconColor: RGBA?
+    /// The state whose light it has instead of its own.
+    public var shinesAs: StateID?
     /// The colours of the light, when they are not those of the state.
     public var lightColors: [RGBA]?
     public var progress: Double?

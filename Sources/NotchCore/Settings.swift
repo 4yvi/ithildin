@@ -1,3 +1,4 @@
+import HintCore
 import IthildinKit
 import LightCore
 import SoundCore
@@ -86,6 +87,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var excludedWords = ""
     public var isSyncPaused = false
 
+    // Hints. Their light and colour are among the effects.
+    public var hints = HintSettings()
+
     // Country
     public var tellsAboutCountry = true
     public var lightsInFlagColors = true
@@ -118,6 +122,8 @@ public struct Settings: Codable, Equatable, Sendable {
         (personalCalendarID, workCalendarID, isSyncPaused) = (old.personalCalendarID, old.workCalendarID, old.isSyncPaused)
         (mirrorsPersonalToWork, mirrorsWorkToPersonal) = (old.mirrorsPersonalToWork, old.mirrorsWorkToPersonal)
         (skipsAllDay, skipsFree, excludedWords) = (old.skipsAllDay, old.skipsFree, old.excludedWords)
+        (hints.mainFolder, hints.folders, hints.knowsProjects) = (old.hints.mainFolder, old.hints.folders, old.hints.knowsProjects)
+        (hints.excludedProjects, hints.includedProjects) = (old.hints.excludedProjects, old.hints.includedProjects)
         if old.enabledParts.contains(.mirror) { enabledParts.insert(.mirror) }
         keepsBlockTitle = old.keepsBlockTitle
         if keepsBlockTitle || old.blockName != Phrase.busy(old.language) { blockTitle = old.blockName }
@@ -152,6 +158,7 @@ public struct Settings: Codable, Equatable, Sendable {
         case burst = "fx_all", picksRandomBurst = "rnd", effects = "fx_states"
         case reach, speed, hasShade = "under", sounds
         case hasClaude = "on_claude", hasCalendar = "on_cal", hasMeeting = "on_meet", hasMirror = "on_mirror", hasFlag = "on_flag"
+        case hasHints = "on_hint", hints
         case opensWhenAsked = "askopen", quiet, lightsUpWhenDone = "donefx"
         case calendarStyle = "cal", showsWork = "job", showsPersonal = "own", warnMinutes = "warn", keepsLastMinuteLit = "last"
         case offersToRecord = "offer", asksWhenCallEnds = "askstop", writesSummary = "summ"
@@ -162,7 +169,8 @@ public struct Settings: Codable, Equatable, Sendable {
     }
 
     private static let partKeys: [(part: Part, isOn: CodingKeys)] = [
-        (.claude, .hasClaude), (.cal, .hasCalendar), (.meet, .hasMeeting), (.mirror, .hasMirror), (.flag, .hasFlag)
+        (.claude, .hasClaude), (.cal, .hasCalendar), (.meet, .hasMeeting), (.mirror, .hasMirror), (.flag, .hasFlag),
+        (.hint, .hasHints)
     ]
 
     public init(from decoder: any Decoder) throws {
@@ -220,6 +228,7 @@ public struct Settings: Codable, Equatable, Sendable {
         blockTitle = blockName
         read(.excludedWords, &excludedWords)
         read(.isSyncPaused, &isSyncPaused)
+        read(.hints, &hints)
         read(.tellsAboutCountry, &tellsAboutCountry)
         read(.lightsInFlagColors, &lightsInFlagColors)
         read(.showsFlagInMenuBar, &showsFlagInMenuBar)
@@ -270,6 +279,7 @@ public struct Settings: Codable, Equatable, Sendable {
         try box.encode(keepsBlockTitle, forKey: .keepsBlockTitle)
         try box.encode(excludedWords, forKey: .excludedWords)
         try box.encode(isSyncPaused, forKey: .isSyncPaused)
+        try box.encode(hints, forKey: .hints)
         try box.encode(tellsAboutCountry, forKey: .tellsAboutCountry)
         try box.encode(lightsInFlagColors, forKey: .lightsInFlagColors)
         try box.encode(showsFlagInMenuBar, forKey: .showsFlagInMenuBar)

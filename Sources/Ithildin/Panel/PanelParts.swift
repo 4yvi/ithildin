@@ -165,14 +165,16 @@ struct StateIcon: View {
 
     var body: some View {
         let spec = item.id.spec
-        PixelView(content: content(spec), size: size, color: spec.iconColor ?? spec.color, isStill: item.id == .rec)
+        PixelView(content: content(spec), size: size, color: item.content.iconColor ?? spec.iconColor ?? spec.color, isStill: item.id == .rec)
             .accessibilityHidden(true)
     }
 
     private func content(_ spec: StateSpec) -> PixelView.Content {
-        if item.id == .rec, let frame = voice.frame { return .voice(frame) }
-        return .art(spec.art, mode: item.content.artMode ?? spec.artMode)
+        if item.id == .rec, let frame = voice.frame { return .voice(frame, art(spec)) }
+        return .art(art(spec), mode: item.content.artMode ?? spec.artMode)
     }
+
+    private func art(_ spec: StateSpec) -> Art { spec.art == .mic && item.content.iconColor != nil ? .hmic : spec.art }
 }
 
 struct PanelButtonStyle: ButtonStyle {

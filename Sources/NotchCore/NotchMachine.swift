@@ -33,6 +33,8 @@ public enum NotchInput: Equatable, Sendable {
     case activity([StateID], byUser: Bool)
     /// A state that is on already has come once more from somebody else.
     case repeated(StateID)
+    /// The owner has a question of his own in the field of the panel: no card may take it away.
+    case typing(Bool)
     /// Another second has passed. Needed only while `wantsSeconds`.
     case second
     /// Opened or closed by a command, for the demo and the settings.
@@ -61,7 +63,7 @@ public struct NotchMachine: Sendable {
     public private(set) var active: [StateID] = [.idle]
     /// The states to show, the main one first.
     public private(set) var visible: [StateID] = []
-    private var isPointerInside = false
+    private var isPointerInside = false, isTyping = false
     private var secondsAsMain = 0
 
     public init() {}
@@ -90,6 +92,9 @@ public struct NotchMachine: Sendable {
         case .present, .showHint: return obey(input)
         case .activity(let states, let byUser): return show(states, byUser: byUser, settings: settings)
         case .repeated(let state): return welcome(again: state, settings: settings)
+        case .typing(let isOn):
+            isTyping = isOn
+            return []
         case .second: return passSecond()
         }
     }
@@ -161,7 +166,7 @@ public struct NotchMachine: Sendable {
         if main != mainBefore || byUser {
             secondsAsMain = 0
             presentation.cardSecondsLeft = main.spec.cardSeconds ?? 0
-            if main.spec.opensCard && (main != .ask || settings.opensWhenAsked) {
+            if main.spec.opensCard && !(isTyping && presentation.mode == .full) && (main != .ask || settings.opensWhenAsked) {
                 open(.card)
                 effects += [.cancel(.hover), .cancel(.leave)]
             } else if byUser {
