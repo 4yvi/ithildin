@@ -8,7 +8,7 @@ public struct CardDeck: Equatable, Sendable {
     /// Seconds a card stays after its answer is written, 0 for as long as it is not closed. Holds for the next timers.
     public var life: Int
     private var count = 0
-    private var asked: [(id: Int, stems: Set<String>, at: Date)] = []
+    private var asked: [(id: Int, stems: Set<String>, wantsMore: Bool, at: Date)] = []
     /// They have a number, but are not on the screen yet.
     private var expected: Set<Int> = []
     private var lastTurn = Date.distantPast
@@ -29,10 +29,16 @@ public struct CardDeck: Equatable, Sendable {
         let stems = Set(Stemmer.terms(question))
         if stems.isEmpty { return nil }
         asked = asked.filter { now.timeIntervalSince($0.at) <= Self.repeatSeconds && isGood($0.id) }
-        let same = asked.last { Double($0.stems.intersection(stems).count) >= Self.alike * Double($0.stems.union(stems).count) }
+        let wantsMore = Self.wantsMore(question)
+        // "What else did you like?" is not "What did you like?".
+        let same = asked.last { $0.wantsMore == wantsMore && Double($0.stems.intersection(stems).count) >= Self.alike * Double($0.stems.union(stems).count) }
         guard let same else { return nil }
         if let at = index(same.id), Self.isFinished(cards[at].status) { startTimer(at, now: now) }
         return same.id
+    }
+
+    private static func wantsMore(_ question: String) -> Bool {
+        question.lowercased().split { !$0.isLetter }.contains { ["ещё", "еще", "кроме", "else", "more", "besides"].contains($0) }
     }
 
     /// When the next card of the meeting may come up: not more often than one in four seconds, and never later than four
@@ -46,7 +52,7 @@ public struct CardDeck: Equatable, Sendable {
     /// The number of a card that will be shown later.
     public mutating func expect(_ question: String, now: Date) -> Int {
         count += 1
-        asked.append((count, Set(Stemmer.terms(question)), now))
+        asked.append((count, Set(Stemmer.terms(question)), Self.wantsMore(question), now))
         expected.insert(count)
         return count
     }

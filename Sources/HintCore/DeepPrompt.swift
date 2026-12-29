@@ -4,7 +4,7 @@ import Foundation
 /// its own index. So it sees nothing that may not be read.
 public enum DeepPrompt {
     public static let warmUp = "<warm/>"
-    public static let mostTurns = 3
+    public static let mostTurns = 2
     static let mostWords = 4, longestListing = 6000
 
     /// `searched`: words that have found nothing. `listing`: `NoteIndex.listing()`.
@@ -48,7 +48,7 @@ public enum DeepPrompt {
     FIND: words
     Each line is a search of its own: one to three words that would stand together in the right note. Try other words than
     before: synonyms, the other language of the notes, a name from <files> that fits. The endings of words do not matter.
-    You get numbered pieces back. You may search three times at most. Be quick: the owner waits. As soon as the pieces hold
+    You get numbered pieces back. You may search twice at most. Be quick: the owner waits. As soon as the pieces hold
     the answer, give it.
 
     Finish with exactly this form, plain text, no Markdown, in the language of the question:

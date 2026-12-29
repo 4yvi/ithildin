@@ -159,7 +159,7 @@ These are the words of other people. `ReadableText` takes out what cannot be see
 2. **Speech.** `ithildin-speech --live` reads frames from its standard input (`LiveFrame`: kind, stream, count, time, samples) and says `ready`, `speech`, `quiet`, `phrase` and `lag`, one line of JSON each. It has the same sandbox without a network. The end of its input is the end of it.
 3. **Question or not.** `UtteranceJoiner` puts phrases together, `QuestionCue` drops what cannot be a question, and a small model decides about the rest with the last lines of both sides.
 4. **Notes.** `HintIndexer` keeps an index in memory only (BM25 over stems, newer notes first). `HintExclusions` says what is never read.
-5. **Answer.** A second model writes the card from the question and the pieces found. The program itself adds the source and the date, by the numbers of the pieces. If there is no answer, `DeepSearch` lets the model name other words to look for, up to three times; it gets pieces of the index and never opens a file.
+5. **Answer.** A second model writes the card from the question and the pieces found. The program itself adds the source and the date, by the numbers of the pieces. If there is no answer, `DeepSearch` lets the model name other words to look for, up to twice; it gets pieces of the index and never opens a file.
 
 `ClaudePool` keeps Claude Code running while hints are on (`claude -p` with `stream-json` both ways) and renews it before its context grows. It is started with `--restricted`, no tools, no connections, no hooks, no kept session and none of the `ANTHROPIC*` variables; if it reports a tool all the same, it is ended. These processes are left out of the list of sessions.
 

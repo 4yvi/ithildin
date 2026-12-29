@@ -96,14 +96,14 @@ struct HintClaudeTests {
         try await claude.end(pool)
     }
 
-    @Test(.timeLimit(.minutes(1))) func aDeepSearchEndsAfterThreeTurns() async throws {
+    @Test(.timeLimit(.minutes(1))) func aDeepSearchEndsAfterTwoTurns() async throws {
         let claude = try FakeClaude(answer: "say 'FIND: more'")
         let pool = ClaudePool()
         pool.start(claude.binary)
         var turns = 0
         let answer = await pool.lookDeeper(request("When?"), searched: [], listing: "", search: { _ in [] }, onFind: { _ in turns += 1 }, onBody: { _ in })
         guard case .answer(let parser, _) = answer else { return #expect(Bool(false), "\(answer)") }
-        #expect(parser.isNone && parser.body.isEmpty && turns == 3 && claude.lines("heard").count == 4)
+        #expect(parser.isNone && parser.body.isEmpty && turns == 2 && claude.lines("heard").count == 3)
         try await claude.end(pool)
     }
 
