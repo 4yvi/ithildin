@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="350" viewBox="0 0 880 350" role="img" aria-label="Four speech models on the same recordings" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="880" height="350" rx="14" fill="#0a2540"/>
+<text x="32" y="48" fill="#fff" font-size="24" font-weight="600">Four speech models on the same recordings</text>
+<text x="32" y="74" fill="#b9cde0" font-size="15">Shorter is better in both charts</text>
+<text x="176" y="116" fill="#8fd3ff" font-size="15" font-weight="600">Disagrees with the majority</text>
+<text x="544" y="116" fill="#8fd3ff" font-size="15" font-weight="600">Time for 50 minutes of sound</text>
+<text x="32" y="149" fill="#fff" font-size="16" font-weight="600">GigaAM v4</text>
+<text x="32" y="167" fill="#5fd38a" font-size="13">best</text>
+<rect x="176" y="134" width="62" height="30" rx="3" fill="#5fd38a"/>
+<text x="248" y="155" fill="#fff" font-size="16">6.1%</text>
+<rect x="544" y="134" width="56" height="30" rx="3" fill="#5fd38a"/>
+<text x="610" y="155" fill="#fff" font-size="16">40 s</text>
+<text x="32" y="201" fill="#fff" font-size="16" font-weight="600">TinyASR</text>
+<text x="32" y="219" fill="#ffd24a" font-size="13">fair</text>
+<rect x="176" y="186" width="113" height="30" rx="3" fill="#ffd24a"/>
+<text x="299" y="207" fill="#fff" font-size="16">11.0%</text>
+<rect x="544" y="186" width="48" height="30" rx="3" fill="#ffd24a"/>
+<text x="602" y="207" fill="#fff" font-size="16">34 s</text>
+<text x="32" y="253" fill="#fff" font-size="16" font-weight="600">Whisper</text>
+<text x="32" y="271" fill="#ffd24a" font-size="13">fair</text>
+<rect x="176" y="238" width="135" height="30" rx="3" fill="#ffd24a"/>
+<text x="321" y="259" fill="#fff" font-size="16">13.2%</text>
+<rect x="544" y="238" width="190" height="30" rx="3" fill="#ffd24a"/>
+<text x="744" y="259" fill="#fff" font-size="16">2 min 15 s</text>
+<text x="32" y="305" fill="#fff" font-size="16" font-weight="600">Apple</text>
+<text x="32" y="323" fill="#ff7b6b" font-size="13">poor</text>
+<rect x="176" y="290" width="250" height="30" rx="3" fill="#ff7b6b"/>
+<text x="436" y="311" fill="#fff" font-size="16">24.4%</text>
+<rect x="544" y="290" width="124" height="30" rx="3" fill="#ff7b6b"/>
+<text x="678" y="311" fill="#fff" font-size="16">1 min 28 s</text>
+</svg>

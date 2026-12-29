@@ -115,6 +115,41 @@ The first transcript needs about 3 GB of models, which are downloaded once: Whis
 
 > **Recording consent.** Many countries and companies require everyone on the call to agree to being recorded. Tell people you are recording. You are responsible for complying with the law.
 
+## Why GigaAM
+
+Ithildin turns the sound of a meeting into text on your Mac, with a model you choose in Settings > Meeting Recorder: **GigaAM** (the default), **Whisper** or **Apple**. Before choosing the default, we ran four models on the same recordings.
+
+![GigaAM disagrees with the majority least, TinyASR is the fastest, Whisper the slowest, Apple disagrees most](docs/speech.svg)
+
+| | GigaAM v4 | TinyASR | Whisper large-v3-turbo | Apple dictation |
+| --- | --- | --- | --- | --- |
+| Disagrees with the majority, 5 calls | **6.1%** | 11.0% | 13.2% | 24.4% |
+| Disagrees with the majority, a whole call of 68 minutes | **5.4%** | 11.5% | 13.6% | 22.0% |
+| Time for 50 minutes of sound | 40 s | **34 s** | 2 min 15 s | 1 min 28 s |
+| Time for the whole call, both tracks | 1 min 52 s | **1 min 24 s** | 4 min 13 s | 3 min 52 s |
+| Size of the model | 253 MB | **38 MB** | 574 MB | part of macOS |
+| Languages | Russian, English | 75, in packs | about 100 | over 30, one at a time |
+| Licence | MIT | GPL-3.0 | MIT | part of macOS |
+| In Ithildin | default | no | yes | yes |
+
+**What we saw**
+
+- **GigaAM** (Sber) loses the fewest words and is over twice as fast as Whisper. It sometimes adds an "Mm-hmm" nobody said, breaks sentences at pauses and spells out web addresses.
+- **TinyASR** (Telegram) is the fastest and gives the cleanest text. We left it out for two reasons: its GPL-3.0 licence would extend to the whole app we hand out, while Ithildin is MIT, and it drops short replies.
+- **Whisper** writes English terms and abbreviations well and knows the most languages, so it stays for calls in other languages. It loses words when the other side is hard to hear.
+- **Apple** needs no download. In Russian it often puts a similar-sounding word and no punctuation.
+
+<details>
+<summary>How we compared</summary>
+
+- **Recordings.** Five real work calls in Russian with English terms: five minutes of each, microphone and call audio as separate tracks, 50 minutes in all. Then one whole call of 68 minutes, 136 minutes of sound. The calls are confidential, so neither the sound nor the texts are published.
+- **Where.** A MacBook Pro with M1 Pro and 16 GB, one model at a time, nothing sent anywhere. Whisper ran on the GPU, GigaAM and TinyASR on six processor threads; Apple's model decides for itself.
+- **Versions.** GigaAM v4 e2e RNN-T int8 through onnx-asr 0.13; TinyASR, the `en-ru-uk` pack, beam 4; Whisper large-v3-turbo q5_0 through whisper.cpp with the Silero voice detector, set up as in Ithildin; Apple's `DictationTranscriber` for ru-RU on macOS 27.3. Apple's newer `SpeechTranscriber` does not know Russian.
+- **Score.** Nobody has typed these calls by hand, so there is no true error rate. We lined the four texts up word by word. Where at least two of the other three models heard the same word, we counted how often this one had another word or none. Case, punctuation, fillers such as "um" and a few tiny words such as "well" and "and" do not count.
+- **Limits.** The score shows agreement, not truth: one model can be right against three. Five calls are few. GigaAM's lead over the others is larger than chance would explain, the gap between TinyASR and Whisper is not. Other languages, voices and microphones may give another order.
+
+</details>
+
 ## Privacy
 
 No accounts, no analytics, no server of ours. Ithildin goes online for two things only:
