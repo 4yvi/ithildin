@@ -74,3 +74,12 @@ private func meeting(_ id: String, _ start: Date, minutes: Double = 30) -> Meeti
     #expect(begun(first, since: first.addingTimeInterval(-30), except: "a") == nil && begun(first, since: first.addingTimeInterval(-30)) == "a")
     #expect(try agenda.meeting(at: second)?.id == "b" && agenda.meeting(at: first)?.id == "a" && agenda.meeting(at: utc(5, 6, 9)) == nil)
 }
+
+@Test func aCallEnteredALittleEarlyBelongsToTheMeetingAhead() throws {
+    let start = try utc(5, 6, 10), alone = Agenda([meeting("a", start)])
+    func found(_ agenda: Agenda, _ before: Double) -> String? { agenda.meeting(at: start.addingTimeInterval(-before))?.id }
+    #expect(found(alone, 38) == "a" && found(alone, 180) == "a" && found(alone, 181) == nil)
+    // The one before is still on.
+    let busy = Agenda([meeting("on", try utc(5, 6, 9, 30), minutes: 45), meeting("a", start)])
+    #expect(found(busy, 120) == "a" && found(busy, 600) == "on")
+}

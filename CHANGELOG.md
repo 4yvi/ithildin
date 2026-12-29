@@ -18,6 +18,16 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 - The first phrase after a long pause in a transcript has the time when it was said, not one from the middle of the pause.
 
+## [0.2.5]
+
+### Changed
+
+- **Open** leads to the very tab of the session in Narsil 0.7.0 and later. When copies of a terminal run from different folders, the one with the session comes to the front, not just any.
+
+### Fixed
+
+- A call or a recording that begins up to 3 minutes before a meeting takes its name from that meeting, not from the program of the call.
+
 ## [0.2.4]
 
 ### Added

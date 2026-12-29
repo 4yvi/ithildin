@@ -165,12 +165,10 @@ final class ClaudeService: ClaudeProviding {
         }
     }
 
-    /// Brings the program with the session to the front. Which of its windows it was, the hooks do not say.
+    /// Brings the program with the session to the front, and in Narsil its tab.
     func openHost(session: String) {
-        let host = sessions.first { $0.id == session }?.host
-        if let host, let app = NSRunningApplication.runningApplications(withBundleIdentifier: host).first, let url = app.bundleURL {
-            // An app that is not in front may not push another one there by `activate`. Opening it again is allowed.
-            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        if let session = sessions.first(where: { $0.id == session }) {
+            HostTarget(session, around: folder.processes.program, named: RunningProgram.named)?.open()
         }
         change { tracker.settle(session, now: Date()) }
     }

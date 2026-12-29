@@ -6,7 +6,7 @@ struct Processes: Sendable {
     /// When it has begun. Nil when it is gone or belongs to somebody else.
     var begun: @Sendable (Int32) -> Date?
     /// The program with windows it runs in.
-    var host: @Sendable (Int32) -> String?
+    var program: @Sendable (Int32) -> RunningProgram?
 
     static let live = Processes(
         begun: { pid in
@@ -15,14 +15,14 @@ struct Processes: Sendable {
             guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_uid == getuid(), info.pbi_status != SZOMB else { return nil }
             return Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1e6)
         },
-        host: { pid in
+        program: { pid in
             var pid = pid
             for _ in 0..<20 {
                 var info = proc_bsdshortinfo()
                 let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
                 guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size, info.pbsi_ppid > 1 else { return nil }
                 pid = Int32(info.pbsi_ppid)
-                if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular { return app.bundleIdentifier }
+                if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular { return RunningProgram(app) }
             }
             return nil
         }
@@ -46,7 +46,7 @@ struct SessionFolder: Sendable {
             guard let begun = processes.begun(pid) else { continue }
             var reading = Self.read(pid, begun: begun, in: folder)
             if case .file(var file) = reading {
-                file.host = processes.host(pid)
+                file.host = processes.program(pid)?.id
                 reading = .file(file)
             }
             readings[pid] = reading

@@ -306,10 +306,10 @@ private func file(_ more: String, pid: Int32 = 100, session: String = "a") throw
     story.time = begun + 1000
     let old = try #require(try file(#","name":"Star map","status":"busy","statusUpdatedAt":1800000600000"#))
     story.tracker.learn([100: .file(old)], isAll: true)
-    #expect(story.first?.isSilent == true && story.first?.status == .working && story.tracker.pids == [100])
+    #expect(story.first?.isSilent == true && story.first?.status == .working && story.first?.pid == 100 && story.tracker.pids == [100])
     // The events know better what it does, the file what it is called.
     story.tell(try event("Notification", #","notification_type":"idle_prompt""#))
-    #expect(story.tracker.sessions.count == 1 && story.first?.isSilent == false && story.first?.status == .idle)
+    #expect(story.tracker.sessions.count == 1 && story.first?.isSilent == false && story.first?.status == .idle && story.first?.pid == 100)
     #expect(story.first?.name == "Star map" && story.first?.workedAt == at(begun + 600))
     story.tell(try event("UserPromptSubmit"))
     story.tell(try event("Stop"))

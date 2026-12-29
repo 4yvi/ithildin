@@ -80,6 +80,8 @@ app → helper   <text>         what the helper prints for Claude Code
 
 Claude Code also keeps `sessions/<pid>.json` beside its settings. Its form is not documented, so `SessionFile` takes what it understands and leaves out the rest. `SessionFolder` reads the files away from the main thread, only those of living processes of the same user, and compares the start of the process with what the file says, because process numbers are used again. `SessionTracker` puts both together: the events are right about what a session does, the file knows its name and when it worked before we came. A session known only from its file (`isSilent`) stands in the list and nowhere else: no state, no light, no card. Its program is looked for among the parents of the process. The files are read at the start, when the notch opens, after the events of a session, and every 10 seconds while the open panel shows a silent session. At rest nothing is read.
 
+**Open** looks for the program among the parents of the process too, so that of copies in different folders the right one comes to the front; under tmux it is found by its bundle identifier. Narsil gets a link, `narsil://tab?pid=<Claude Code>`, addressed to that copy, and finds the tab itself (0.7.0 and later; an older one only comes to the front). `HostTarget` makes the choice.
+
 The list has those that ask first, then errors, work, and the finished ones by the time of their last work. Whoever has done nothing since its start is left out. In the open panel "done" is told by the list alone. During a call and a recording `ContentBuilder.name(of:)` gives the folder instead of the name.
 
 ## Calendar and sync
