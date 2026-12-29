@@ -62,6 +62,8 @@ public enum Palette {
     public static let violet = RGBA(hex: 0xa584ff)
     public static let pink = RGBA(hex: 0xff7ac8)
     public static let grey = RGBA(hex: 0x8a8a96)
+    /// A block that is not lit.
+    public static let off = RGBA(hex: 0x2a2a31)
     public static let dim = RGBA(hex: 0xa0a0ab)
     public static let ice = RGBA(hex: 0xbcd9ff)
     public static let white = RGBA(hex: 0xffffff)

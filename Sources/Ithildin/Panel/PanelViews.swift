@@ -57,7 +57,8 @@ struct CardView: View {
                     .padding(.top, 2)
                     if let progress = main.content.progress {
                         HStack(spacing: 10) {
-                            Blocks(progress: progress, count: 24, color: color).frame(height: 18.85).offset(y: 1.5)
+                            Blocks(progress: progress, count: 24, color: color, isGathering: main.id == .trans)
+                                .frame(height: 18.85).offset(y: 1.5)
                             // The bar already tells VoiceOver the percentage.
                             if main.id == .trans { Line(Blocks.percent(progress)).foregroundStyle(Ink.dim).accessibilityHidden(true) }
                         }
