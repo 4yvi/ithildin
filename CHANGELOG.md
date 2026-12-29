@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- While a recording is being transcribed, pixels fly in and build the next block of the progress bar, on the card and in the open notch. With reduced motion the bar stands still as before.
+
 ### Changed
 
 - The notch tells about **Transcribe again** as it does about a new recording: the percentage while the other model works, and a card when the transcript is ready, whose **Open** leads to that very transcript. When it fails, the recording says so in the panel and keeps its texts. If a recording and another transcript are ready at the same time, one card comes after the other.

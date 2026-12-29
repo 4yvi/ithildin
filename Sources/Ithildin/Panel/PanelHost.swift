@@ -29,6 +29,8 @@ final class PanelHost: IslandPanel {
     var onInteraction: () -> Void = {}
 
     private let model: IslandModel
+    /// For pictures: what moves in the panel stands still at this moment.
+    private let frozenMs: Double?
     private let hosting: PanelHostingView
     let strip = StripModel()
     private let scroll = PanelScroll()
@@ -61,8 +63,11 @@ final class PanelHost: IslandPanel {
         var width = 0.0, height = 0.0
     }
 
-    init(model: IslandModel, dayOffset: Int = 0, selected: String? = nil, recordingsShown: Int = ContentBuilder.recordingLimit) {
+    init(
+        model: IslandModel, dayOffset: Int = 0, selected: String? = nil, recordingsShown: Int = ContentBuilder.recordingLimit, frozenMs: Double? = nil
+    ) {
         self.model = model
+        self.frozenMs = frozenMs
         self.dayOffset = dayOffset
         self.selected = selected
         self.recordingsShown = recordingsShown
@@ -183,7 +188,7 @@ final class PanelHost: IslandPanel {
         hosting.rootView = AnyView(
             ScrolledPanel(content: PanelRoot(state: state, width: shownWidth, listHeight: listHeight))
                 .environment(actions).environment(strip).environment(scroll).environment(list).environment(voice)
-                .environment(\.displayScale, hosting.pixelsPerPoint)
+                .environment(\.displayScale, hosting.pixelsPerPoint).environment(\.frozenMs, frozenMs)
         )
     }
 }

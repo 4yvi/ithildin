@@ -12,7 +12,7 @@ extension Color {
 /// The greys of the panel, from the mock-up.
 enum Ink {
     static let text = Color(hex: 0xf1f1f3), dim = Color(Palette.dim), past = Color(hex: 0x85858f), time = Color(hex: 0xb9b9c4)
-    static let faint = Color(hex: 0x7c7c88), line = Color(hex: 0x26262c), off = Color(hex: 0x2a2a31), chip = Color(hex: 0x232329)
+    static let faint = Color(hex: 0x7c7c88), line = Color(hex: 0x26262c), off = Color(Palette.off), chip = Color(hex: 0x232329)
     static let button = Color.white.opacity(23.0 / 255), link = Color(hex: 0x7dbdff), red = Color(Palette.red)
     static let linkHover = Color(hex: 0xb5d9ff), linkPressed = Color(hex: 0xdcedff)
 }
@@ -112,6 +112,8 @@ struct Blocks: View {
     var progress: Double
     var count: Int
     var color: Color
+    /// Pixels fly in and build the next one.
+    var isGathering = false
 
     static func percent(_ progress: Double) -> String { "\(Int((progress * 100).rounded()))%" }
 
@@ -121,7 +123,8 @@ struct Blocks: View {
             BlockShape(range: 0..<lit).fill(color)
             BlockShape(range: lit..<count).fill(Ink.off)
         }
-        .frame(width: Double(count) * 7 - 2, height: 8)
+        .frame(width: BlockGathering.width(count), height: 8)
+        .overlay { if isGathering { GatheringPixels(gathering: BlockGathering(lit: lit, count: count)).allowsHitTesting(false) } }
         .accessibilityElement()
         .accessibilityLabel(Self.percent(progress))
     }
@@ -131,7 +134,7 @@ struct Blocks: View {
 
         func path(in rect: CGRect) -> Path {
             Path { path in
-                for index in range { path.addRect(CGRect(x: Double(index) * 7, y: 0, width: 5, height: rect.height)) }
+                for index in range { path.addRect(CGRect(x: Double(index) * BlockGathering.step, y: 0, width: BlockGathering.block, height: rect.height)) }
             }
         }
     }

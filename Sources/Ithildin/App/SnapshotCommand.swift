@@ -24,7 +24,8 @@ enum SnapshotCommand {
         world.isRussian = options.settings.language == .ru
         let model = IslandModel(services: world.services, settings: options.settings), builder = model.builder
         let panel = PanelHost(
-            model: model, dayOffset: options.dayOffset(model), selected: options.selectedEvent(model), recordingsShown: options.recordingsShown
+            model: model, dayOffset: options.dayOffset(model), selected: options.selectedEvent(model), recordingsShown: options.recordingsShown,
+            frozenMs: Double(options.tick) * PixelClock.tickMs
         )
         // The same rules as on the screen, only without the clock.
         var machine = NotchMachine()
