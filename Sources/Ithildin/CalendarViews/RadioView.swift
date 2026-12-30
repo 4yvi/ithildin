@@ -53,7 +53,7 @@ struct RadioView: View {
                 .background(isPast ? Color(hex: 0x3a3a43) : context.color(event), in: shape)
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(radius: 6))
         .ring(context.isSelected(event), shape)
         .compositingGroup().opacity(context.opacity(event))
     }

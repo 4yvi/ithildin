@@ -40,7 +40,7 @@ struct SpaceView: View {
                 }
                 .contentShape(.circle)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(radius: 200))
         .scaleEffect(context.isSelected(event) ? 1.15 : 1)
         .fixedSize()
         .opacity(context.opacity(event))

@@ -40,6 +40,8 @@ final class PanelHost: IslandPanel {
     let list = RecordingsScroll()
     let voice = PanelVoice()
     let draft = HintDraft()
+    /// What the buttons say under the pointer.
+    let tips = HoverTips()
     private var state = PanelState()
     private(set) var dayOffset: Int
     private(set) var selected: String?
@@ -49,7 +51,11 @@ final class PanelHost: IslandPanel {
     private var listHeight = 0.0
     private var shownWidth = 0.0, shownHeight = 0.0
     private var layout = Layout() {
-        didSet { if layout != oldValue { model.buttonsMoved() } }
+        didSet {
+            if layout == oldValue { return }
+            model.buttonsMoved()
+            tips.contentChanged()
+        }
     }
 
     /// Everything that decides where the buttons are and what they do, but not the seconds that go by.
@@ -80,7 +86,10 @@ final class PanelHost: IslandPanel {
         let container = PanelContainer(hosting: hosting, strip: strip, scroll: scroll, list: list)
         view = container
         actions.perform = { [weak model] in model?.perform($0) }
-        scroll.onMove = { [weak model] in model?.buttonsMoved() }
+        scroll.onMove = { [weak model, tips] in
+            model?.buttonsMoved()
+            tips.close()
+        }
         actions.selectDay = { [weak self] day in
             self?.dayOffset = day
             self?.selected = nil
@@ -126,7 +135,7 @@ final class PanelHost: IslandPanel {
         guard state.mode != .shut, let place = scroll.request, let item = state.items.first(where: { $0.id == .ask }) else { return false }
         // In a card under something else it has no buttons.
         let hasButtons = item.content.quote != nil && (state.mode == .full || item == state.items.first)
-        return hasButtons && place.minY >= 0 && place.maxY <= shownHeight
+        return hasButtons && place.minY >= 0 && place.maxY <= shownHeight && !tips.covers(place)
     }
 
     /// Which meeting the panel opens on the next time.
@@ -152,9 +161,11 @@ final class PanelHost: IslandPanel {
             draft.panelClosed()
             state.mode = .shut
             layout = Layout()
+            tips.isAsleep = true
             return
         }
         if presentation.mode == .shut { return }
+        if state.mode == .shut { tips.isAsleep = false }
         let new = model.builder.panel(presentation, visible: visible, dayOffset: dayOffset, selected: selected, recordings: recordingsShown)
         if new == state { return }
         let isNewChoice = new.day?.selected != state.day?.selected
@@ -185,6 +196,7 @@ final class PanelHost: IslandPanel {
         scroll.offset = min(scroll.offset, scroll.limit)
         (layout.width, layout.height) = (width, content)
         shownHeight = min(content, limit)
+        tips.room = CGSize(width: width, height: shownHeight)
         return shownHeight
     }
 
@@ -217,7 +229,7 @@ final class PanelHost: IslandPanel {
         if state.mode == .shut || shownWidth == 0 { return }
         hosting.rootView = AnyView(
             ScrolledPanel(content: PanelRoot(state: state, width: shownWidth, listHeight: listHeight))
-                .environment(actions).environment(strip).environment(scroll).environment(list).environment(voice).environment(draft)
+                .environment(actions).environment(strip).environment(scroll).environment(list).environment(voice).environment(draft).environment(tips)
                 .environment(\.displayScale, hosting.pixelsPerPoint).environment(\.frozenMs, frozenMs)
         )
     }
@@ -245,8 +257,12 @@ final class PanelScroll {
 private struct ScrolledPanel: View {
     var content: PanelRoot
     @Environment(PanelScroll.self) private var scroll
+    @Environment(HoverTips.self) private var tips
 
-    var body: some View { WholePoints { content }.offset(y: -scroll.offset).coordinateSpace(.named(RecordingsScroll.space)) }
+    var body: some View {
+        WholePoints { content }.offset(y: -scroll.offset).overlay(alignment: .topLeading) { HoverTipLayer(tips: tips) }
+            .coordinateSpace(.named(RecordingsScroll.space))
+    }
 }
 
 /// Makes its content as high as the nearest whole point, as browsers do, and keeps it at the top. Otherwise the window

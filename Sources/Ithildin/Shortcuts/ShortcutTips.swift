@@ -1,49 +1,35 @@
 import AppKit
+import IthildinKit
 import NotchCore
 import SwiftUI
 
-/// "⌃⌥R" for everything that has a shortcut.
+/// The shortcuts the plates beside the buttons tell of.
 struct ShortcutTips: Equatable {
+    var lang = Lang.en
     var keys: [ShortcutAction: HotKey] = [:]
-    /// Of several buttons of a kind the very one the shortcut would press now.
+    /// Of several buttons of a kind the very one the shortcut would press now, and those of the recording if it would.
     var buttons: [StateAction: ShortcutAction] = [:]
 
-    func key(of action: StateAction) -> HotKey? { (buttons[action] ?? action.shortcut).flatMap { keys[$0] } }
+    func shortcut(of action: StateAction) -> ShortcutAction? { buttons[action] ?? action.shortcut }
 }
 
 private extension StateAction {
-    /// When there is never more than one such button.
+    /// When there is never more than one such button, and it is there only while the shortcut works.
     var shortcut: ShortcutAction? {
         switch self {
-        case .record, .stopRecording: .record
         case .keepRecording: .keep
-        case .notNow: .decline
         case .dismissCutOff: .cutOff
         case .later: .later
         case .alreadyHere: .here
         case .allow: .allow
         case .deny: .deny
-        case .always, .openHost, .openSummary, .openTranscript, .openVersion, .transcribe, .openLink, .askForCalendarAccess: nil
+        case .record, .stopRecording, .notNow, .always, .openHost, .openSummary, .openTranscript, .openVersion, .transcribe, .openLink, .askForCalendarAccess: nil
         }
     }
 }
 
 extension EnvironmentValues {
     @Entry var shortcutTips = ShortcutTips()
-}
-
-extension View {
-    /// What the pointer finds out about a button. Without a title and a shortcut there is nothing to say.
-    func tip(_ title: String? = nil, of action: ShortcutAction) -> some View { modifier(ShortcutTip(title: title) { $0.keys[action] }) }
-    func tip(button action: StateAction) -> some View { modifier(ShortcutTip { $0.key(of: action) }) }
-}
-
-private struct ShortcutTip: ViewModifier {
-    var title: String?
-    var key: (ShortcutTips) -> HotKey?
-    @Environment(\.shortcutTips) private var tips
-
-    func body(content: Content) -> some View { content.help([title, key(tips)?.title].compactMap(\.self).joined(separator: " ")) }
 }
 
 extension NSMenu {

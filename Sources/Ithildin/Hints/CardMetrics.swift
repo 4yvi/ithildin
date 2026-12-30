@@ -42,14 +42,14 @@ struct CardStyle: Equatable {
     /// A recording runs: the owner wants to know that it is not touched.
     var isRecorded = false
     /// The shortcuts of the pin and of all the crosses at once.
-    var pinKey, clearKey: String?
+    var pinKey, clearKey: HotKey?
 
     @MainActor
     init(settings: Settings, services: Services) {
         (color, glow, lifeSeconds, lang) = (settings.hintColor, settings.hints.glow, settings.hints.lifeSeconds, settings.language)
         calendar = services.states.calendar
         if case .recording = services.recorder.phase { isRecorded = true }
-        (pinKey, clearKey) = (settings.shortcuts[.pin]?.title, settings.shortcuts[.clear]?.title)
+        (pinKey, clearKey) = (settings.shortcuts[.pin], settings.shortcuts[.clear])
     }
 
     init(color: RGBA, glow: Int, lang: Lang) { (self.color, self.glow, self.lang) = (color, glow, lang) }

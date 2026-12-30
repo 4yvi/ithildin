@@ -48,7 +48,7 @@ struct RoadView: View {
             .background(alignment: .leading) { Color(Palette.grey).frame(width: 2) }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(radius: 5))
         .compositingGroup().opacity(context.opacity(event))
     }
 }

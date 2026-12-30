@@ -217,7 +217,10 @@ private final class Stage {
     // In half an hour, in a quarter of an hour, one is on and the next one begins, and in the evening without a link.
     #expect([720, 735, 755, 790, 1130].map { builder($0).nearestCall?.id } == [nil, "1", "1", "2", nil])
     let link = StateAction.openLink("https://zoom.example/architecture")
-    #expect(builder(738).target(of: .join) == link && builder(738).shortcutTips.key(of: link) == ShortcutAction.join.usual)
+    #expect(builder(738).target(of: .join) == link && builder(738).shortcutTips.shortcut(of: link) == .join)
     #expect(builder(738) { $0.enabledParts.remove(.cal) }.target(of: .join) == nil)
     #expect(builder(738).target(of: .keep) == nil && builder(738).target(of: .allow) == nil)
+    // The recording has a key only while it would work.
+    #expect(builder(738).shortcutTips.shortcut(of: .record) == .record && builder(738).shortcutTips.shortcut(of: .stopRecording) == nil)
+    #expect(builder(738) { $0.enabledParts.remove(.meet) }.shortcutTips.shortcut(of: .record) == nil)
 }

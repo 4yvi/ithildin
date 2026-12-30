@@ -45,7 +45,7 @@ struct CityView: View {
                 .overlay(alignment: .top) { wall.frame(width: 2, height: 9).offset(y: -9) }
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(radius: 3))
         .ring(context.isSelected(event), shape)
         .accessibilityLabel(event.title)
     }

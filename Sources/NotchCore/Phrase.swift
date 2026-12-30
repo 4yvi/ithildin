@@ -98,7 +98,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case hintColorNote, lightOfTheNotch, openEffects, hotKey, hotKeyNote, hotKeyNone, hotKeyPress, hotKeyTooCommon, hotKeyTaken
     case hintLightNote
     // The shortcuts.
-    case shortcuts, shortcutsNote, openShortcuts, usualShortcuts, hotKeyUsed, hotKeyOfSystem, partsOnAndOff
+    case shortcuts, shortcutsNote, openShortcuts, usualShortcuts, hotKeyUsed, hotKeyOfSystem, partsOnAndOff, turnHintsOn, turnHintsOff
     case keyPart, keyPartNote, keyHints, keyHintsNote, keyMicrophone, keyAsk, keyAskNote, keyMode
     case keyModeNote, keyClear, keyClearNote, keyPin, keyPinNote, keyRecord, keyRecordNote, keyKeep
     case keyKeepNote, keyDecline, keyDeclineNote, keySummary, keySummaryNote, keyTranscript
@@ -720,6 +720,8 @@ public enum Phrase: String, CaseIterable, Sendable {
     hotKeyUsed|Already used in Ithildin:|Уже занято в Ithildin:
     hotKeyOfSystem|macOS uses this shortcut itself. Choose another one, or switch it off in System Settings > Keyboard.|Это сочетание использует сама macOS. Выбери другое или выключи его в Системных настройках, раздел «Клавиатура».
     partsOnAndOff|Parts on and off|Включение и выключение частей
+    turnHintsOn|Turn hints on|Включить подсказки
+    turnHintsOff|Turn hints off|Выключить подсказки
     keyPart|Part|Часть
     keyPartNote|Switches it on or off, as its own page does|Включает или выключает её, как на её странице
     keyHints|Hints on or off|Включить или выключить подсказки

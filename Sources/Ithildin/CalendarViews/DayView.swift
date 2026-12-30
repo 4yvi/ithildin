@@ -131,6 +131,7 @@ struct EventDetail: View {
                     Line(Phrase.openSummary(lang), lineHeight: 19.5)
                 }
                 .buttonStyle(LinkButtonStyle())
+                .tip(button: .openSummary(summary), Phrase.openSummary(lang))
             }
         }
         .padding(insets)

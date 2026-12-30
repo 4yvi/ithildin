@@ -95,7 +95,7 @@ struct TapeView: View {
             .clipShape(shape)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(radius: 7))
         .ring(context.isSelected(event), shape)
         .compositingGroup().opacity(context.opacity(event))
     }
@@ -142,6 +142,7 @@ private struct DayMap: View {
             })
         }
         .frame(height: 22)
+        .modifier(HoverLight(radius: 5))
         .clipShape(.rect(cornerRadius: 5))
         .accessibilityElement()
         .accessibilityLabel(Phrase.wholeDay(context.lang))

@@ -160,7 +160,7 @@ They work in every program and are changed or removed in Settings > Keyboard Sho
 | ⌃⌥O | **o**pens the session of Claude that waits for an answer, otherwise the one that has finished last |
 | ⌃⌥⇧A, ⌃⌥⇧D | **a**llows or **d**enies the request of Claude, only when its buttons have been on the screen for a second. There is none for *Always* |
 
-More actions, such as switching a part on or off, have no shortcut until you choose one. If a part is off or there is nothing to do, a shortcut does nothing.
+Rest the pointer on a button of the panel, and its shortcut appears beside it. More actions, such as switching a part on or off, have no shortcut until you choose one. If a part is off or there is nothing to do, a shortcut does nothing.
 
 The page says when a shortcut is used by another action or by macOS. Of other programs it can only find those that keep a shortcut to themselves: if one shares it, both react, so choose another one. VoiceOver uses ⌃⌥ for its own commands; if you work with it, choose others here or set VoiceOver to Caps Lock.
 

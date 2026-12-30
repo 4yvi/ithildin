@@ -73,7 +73,9 @@ struct CardView: View {
                 HStack(spacing: 8) {
                     if !isBeside { ButtonRow(item: main) }
                     Spacer(minLength: 0)
-                    if isCard { Button(Phrase.dismiss(state.lang)) { actions.dismiss() }.buttonStyle(PanelButtonStyle()) }
+                    if isCard {
+                        Button(Phrase.dismiss(state.lang)) { actions.dismiss() }.buttonStyle(PanelButtonStyle()).tip(of: .panel, Phrase.dismiss(state.lang))
+                    }
                 }
                 .padding(.top, 14)
             }
@@ -104,7 +106,9 @@ struct QuoteView: View {
 
     private var isPlain: Bool { quote.hidden == 0 && quote.rules == nil && !quote.text.contains("\n") }
 
-    var body: some View {
+    var body: some View { words.keptClearOfTips() }
+
+    @ViewBuilder private var words: some View {
         if isPlain {
             ViewThatFits(in: .horizontal) {
                 Self.line(source, quote).fixedSize().foregroundStyle(Ink.dim)
@@ -223,8 +227,8 @@ struct DayHeader: View {
                         .background(isOn ? Ink.chip : .clear, in: .rect(cornerRadius: 6))
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
-                .modifier(DayTip(tab: tab.id, day: day))
+                .buttonStyle(HoverButtonStyle(radius: 6))
+                .tip(of: shortcut(tab.id))
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
@@ -232,16 +236,9 @@ struct DayHeader: View {
     }
 
     /// The days beside this one have a shortcut, and so has today.
-    private struct DayTip: ViewModifier {
-        var tab: Int
-        var day: PanelState.Day
-
-        private var shortcut: ShortcutAction? {
-            guard let place = day.tabs.firstIndex(where: { $0.id == tab }), let now = day.tabs.firstIndex(where: { $0.id == day.offset }) else { return nil }
-            return place == now + 1 ? .dayForward : place == now - 1 ? .dayBack : place == 0 && now > 0 ? .today : nil
-        }
-
-        func body(content: Content) -> some View { if let shortcut { content.tip(of: shortcut) } else { content } }
+    private func shortcut(_ tab: Int) -> ShortcutAction? {
+        guard let place = day.tabs.firstIndex(where: { $0.id == tab }), let now = day.tabs.firstIndex(where: { $0.id == day.offset }) else { return nil }
+        return place == now + 1 ? .dayForward : place == now - 1 ? .dayBack : place == 0 && now > 0 ? .today : nil
     }
 }
 
@@ -266,7 +263,7 @@ struct SessionsList: View {
                 if let button = session.button {
                     Button(button.title) { actions.perform(button.action) }
                         .buttonStyle(PanelButtonStyle(isSmall: true))
-                        .tip(button: button.action)
+                        .tip(button: button.action, button.title)
                         .accessibilityLabel(button.title + ", " + session.name)
                 }
             }
@@ -310,7 +307,7 @@ struct RecorderHeader: View {
                 }
             }
             .buttonStyle(PanelButtonStyle(isSmall: true))
-            .tip(button: recorder.button.action)
+            .tip(button: recorder.button.action, recorder.button.title)
         }
         .frame(height: 34)
         if let problem = recorder.problem { Line(problem, limit: 2).foregroundStyle(Ink.red).padding(.bottom, 6) }
@@ -343,8 +340,8 @@ struct FooterView: View {
             Button { actions.openSettings() } label: {
                 Line(Phrase.settings(state.lang)).fixedSize().foregroundStyle(.white).frame(height: 30).contentShape(.rect)
             }
-            .buttonStyle(.plain)
-            .tip(of: .settings)
+            .buttonStyle(HoverButtonStyle(radius: 8, spread: 8))
+            .tip(of: .settings, Phrase.openSettings(state.lang))
         }
         .foregroundStyle(Ink.dim)
         .padding(.top, 6)

@@ -192,7 +192,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.voices = { [weak model] in model?.voices ?? Voices() }
         controller.hearsRoom = { [weak model] in model?.hearsRoom == true }
         controller.onSecond = { [weak model] in model?.secondPassed() }
-        controller.onPress = { [weak model] in if let ago = $0 { model?.pressBegan(ago: ago) } else { model?.pressEnded() } }
+        controller.onPress = { [weak model, tips = panel.tips] in
+            if let ago = $0 {
+                model?.pressBegan(ago: ago)
+                tips.close()
+            } else {
+                model?.pressEnded()
+            }
+        }
         controller.onWake = { [weak model] in model?.buttonsMoved() }
         controller.onTimeout = { [weak model] in model?.timedOut($0) }
         panel.draft.onTyping = { [weak controller] in controller?.send(.typing($0)) }

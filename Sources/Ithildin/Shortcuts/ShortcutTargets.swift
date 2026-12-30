@@ -2,7 +2,7 @@ import CalendarCore
 import Foundation
 import NotchCore
 
-/// What the shortcuts would press right now. The tooltips of the buttons say the same.
+/// What the shortcuts would press right now. The plates beside the buttons say the same.
 extension ContentBuilder {
     /// The button in the notch a shortcut stands for. Nil when there is none now, or it is no such button.
     func target(of shortcut: ShortcutAction) -> StateAction? {
@@ -64,13 +64,14 @@ extension ContentBuilder {
         return (own.first { Self.state(of: $0.status) == .ask } ?? finished).flatMap(open)?.action
     }
 
-    /// The shortcuts as they are written beside the buttons. Looked for is only what several buttons may stand for.
+    /// The shortcuts as they are written beside the buttons. Looked for is only what several buttons may stand for,
+    /// and the recording: its buttons may be there when the shortcut has nothing to do.
     var shortcutTips: ShortcutTips {
         let keys = settings.shortcuts.active
         var buttons: [StateAction: ShortcutAction] = [:]
-        for action in [ShortcutAction.session, .join, .summary, .transcript, .transcribe] where keys[action] != nil {
+        for action in [ShortcutAction.record, .decline, .session, .join, .summary, .transcript, .transcribe] where keys[action] != nil {
             if let target = target(of: action) { buttons[target] = action }
         }
-        return ShortcutTips(keys: keys, buttons: buttons)
+        return ShortcutTips(lang: settings.language, keys: keys, buttons: buttons)
     }
 }

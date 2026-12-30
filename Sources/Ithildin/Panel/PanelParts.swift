@@ -73,6 +73,7 @@ struct LinkLine: View {
             Line(Self.text(link), lineHeight: lineHeight)
         }
         .buttonStyle(LinkButtonStyle())
+        .tip(button: .openLink(link), link)
         .accessibilityAddTraits(.isLink)
     }
 }
@@ -199,7 +200,7 @@ struct PanelButtonStyle: ButtonStyle {
                 .padding(.horizontal, isSmall ? 10 : 12)
                 .frame(height: isSmall ? 28 : 32)
                 .background(fill ?? Ink.button, in: .rect(cornerRadius: 8))
-                .overlay { if isHovering || configuration.isPressed { Color.white.opacity(0.15).clipShape(.rect(cornerRadius: 8)) } }
+                .overlay { if isHovering || configuration.isPressed { Color.white.opacity(configuration.isPressed ? 0.28 : 0.15).clipShape(.rect(cornerRadius: 8)) } }
                 .contentShape(.rect)
                 .onHover { isHovering = $0 }
         }
@@ -217,7 +218,7 @@ struct ButtonRow: View {
         ForEach(Array(item.content.buttons.prefix(isSmall && item.content.quote == nil ? 2 : 9).enumerated()), id: \.offset) { index, button in
             Button(button.title) { actions.perform(button.action) }
                 .buttonStyle(PanelButtonStyle(fill: index == 0 && !Self.isQuiet(button) ? Color(item.id.spec.color) : nil, isSmall: isSmall))
-                .tip(button: button.action)
+                .tip(button: button.action, button.title)
                 .background { if case .allow = button.action { place } }
                 .accessibilityLabel(button.label ?? button.title)
         }

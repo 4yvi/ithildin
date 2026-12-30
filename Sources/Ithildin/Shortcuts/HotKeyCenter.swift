@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import IthildinKit
 import NotchCore
 
 /// "Ithd"
@@ -160,6 +161,22 @@ extension HotKey {
     /// "⌃⌥H", with the letters of the Latin layout: they are what is printed on the keys.
     var title: String {
         Self.signs.map { mods & $0.carbon == 0 ? "" : $0.text }.joined() + key
+    }
+
+    private static let words: [String: (en: String, ru: String)] = [
+        "␣": ("Space", "пробел"), "↩": ("Return", "Return"), "⇥": ("Tab", "Tab"), "⌫": ("Delete", "Delete"), "⌦": ("Forward Delete", "Forward Delete"),
+        "⎋": ("Escape", "Escape"), "←": ("Left Arrow", "стрелка влево"), "→": ("Right Arrow", "стрелка вправо"), "↑": ("Up Arrow", "стрелка вверх"),
+        "↓": ("Down Arrow", "стрелка вниз"), "↖": ("Home", "Home"), "↘": ("End", "End"), "⇞": ("Page Up", "Page Up"), "⇟": ("Page Down", "Page Down"),
+        ",": ("Comma", "запятая"), ".": ("Period", "точка"), "[": ("Left Bracket", "левая скобка"), "]": ("Right Bracket", "правая скобка"),
+        ";": ("Semicolon", "точка с запятой"), "'": ("Apostrophe", "апостроф"), "/": ("Slash", "косая черта"), "\\": ("Backslash", "обратная косая черта"),
+        "-": ("Minus", "минус"), "=": ("Equals", "равно"), "`": ("Grave Accent", "обратный апостроф")
+    ]
+
+    /// "Control Option H" for VoiceOver, which reads the signs in its own way or not at all.
+    func spoken(_ lang: Lang) -> String {
+        let names = [(controlKey, "Control"), (optionKey, "Option"), (shiftKey, "Shift"), (cmdKey, "Command")]
+        let word = Self.words[key].map { lang == .ru ? $0.ru : $0.en } ?? key
+        return (names.filter { mods & $0.0 != 0 }.map(\.1) + [word]).joined(separator: " ")
     }
 
     private var key: String {

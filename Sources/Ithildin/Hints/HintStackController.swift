@@ -72,7 +72,8 @@ final class HintStackController {
             }
             return makeView(card, style, width: column.width, in: window)
         }
-        for view in views { view.isLatest = view === views.last }
+        let loose = cards.filter { !$0.isPinned }
+        for view in views { (view.isLatest, view.isOnlyLoose) = (view === views.last, loose.map(\.id) == [view.card.id]) }
         let new = StackLayout.arrange(
             heights: views.map(\.height), folded: views.map(\.foldedHeight), available: column.height, hovered: cards.firstIndex(where: \.isHovered),
             pinned: Set(cards.indices.filter { cards[$0].isPinned }), minor: Set(cards.indices.filter { cards[$0].isTopic })
@@ -144,12 +145,15 @@ final class HintStackController {
         if isStill { return view.alphaValue = 1 }
         if isNew { animate(CardMetrics.fadeSeconds) { view.animator().alphaValue = 1 } }
         if view.frame.origin != origin {
+            // The buttons go away from under the pointer.
+            view.tips.close()
             animate(CardMetrics.moveSeconds, CAMediaTimingFunction(controlPoints: 0.3, 1, 0.4, 1)) { view.animator().setFrameOrigin(origin) }
         }
     }
 
     private func fadeOut(_ view: HintCardView) {
         (view.onHover, view.onPin, view.onClose) = ({ _ in }, { _ in }, {})
+        view.tips.close()
         if isStill { return view.removeFromSuperview() }
         animate(CardMetrics.fadeSeconds) { view.animator().alphaValue = 0 }
         Task { [weak self] in

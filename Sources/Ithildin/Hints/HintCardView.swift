@@ -2,6 +2,7 @@ import AppKit
 import HintCore
 import IthildinKit
 import NotchCore
+import SwiftUI
 
 /// One card: a question and its answer, as in a terminal.
 @MainActor
@@ -16,10 +17,15 @@ final class HintCardView: NSView {
     private let timer = HintTimerLayer()
     private let pin = CardButton(.pin), cross = CardButton(.close)
     private let isStill: Bool
+    /// What the buttons say under the pointer. A window of its own would be seen in a captured screen, unlike the card.
+    let tips = HoverTips()
+    private var plate: PlateView?
     var isFolded = false { didSet { if isFolded != oldValue { needsDisplay = true } } }
 
     /// The shortcut of the pin is about this one.
     var isLatest = false { didSet { if isLatest != oldValue { describe() } } }
+    /// Of the cards that are not pinned there is no other: the shortcut that puts them all away does what the cross does.
+    var isOnlyLoose = false { didSet { if isOnlyLoose != oldValue { describe() } } }
 
     var height: Double { text.height }
     var foldedHeight: Double { text.foldedHeight }
@@ -42,6 +48,15 @@ final class HintCardView: NSView {
             cross.onPress = { [weak self] in self?.onClose() }
             addSubview(pin)
             addSubview(cross)
+            for button in [pin, cross] {
+                button.onHover = { [tips, id = button.id] in if $0 { tips.entered(id) } else { tips.exited(id) } }
+                button.onDown = { [tips] in tips.close() }
+            }
+            tips.isStill = { isStill || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+            let plate = PlateView(rootView: HoverTipLayer(tips: tips))
+            plate.sizingOptions = []
+            addSubview(plate)
+            self.plate = plate
             addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect], owner: self))
         }
         setAccessibilityElement(true)
@@ -88,10 +103,11 @@ final class HintCardView: NSView {
         pin.isOn = card.isPinned
         (pin.color, cross.color) = (style.color, style.color)
         let pinTitle = (card.isPinned ? Phrase.unpinCard : .pinCard)(style.lang)
-        pin.setAccessibilityLabel(pinTitle)
-        cross.setAccessibilityLabel(Phrase.closeCard(style.lang))
-        pin.toolTip = [pinTitle, isLatest ? style.pinKey : nil].compactMap(\.self).joined(separator: " ")
-        cross.toolTip = Phrase.closeCard(style.lang) + (style.clearKey.map { ". " + Phrase.keyClear(style.lang) + " " + $0 } ?? "")
+        for (button, title, key) in [(pin, pinTitle, isLatest ? style.pinKey : nil), (cross, Phrase.closeCard(style.lang), isOnlyLoose ? style.clearKey : nil)] {
+            button.setAccessibilityLabel(title)
+            button.setAccessibilityHelp(key?.spoken(style.lang))
+            tips.set(button.id, HoverTip(title: title, key: key))
+        }
         setAccessibilityLabel(text.spoken)
     }
 
@@ -100,6 +116,9 @@ final class HintCardView: NSView {
         let button = CardMetrics.button, y = CardMetrics.border + CardMetrics.buttonTop, right = bounds.width - CardMetrics.border - CardMetrics.buttonSide
         cross.frame = CGRect(x: right - button, y: y, width: button, height: button)
         pin.frame = CGRect(x: right - 2 * button, y: y, width: button, height: button)
+        tips.room = bounds.size
+        for button in [pin, cross] { tips.place(button.id, button.frame) }
+        plate?.frame = bounds
         let left = CardMetrics.border + CardMetrics.side
         timer.layer.position = CGPoint(x: left, y: bounds.height - CardMetrics.border - CardMetrics.timerBottom - CardMetrics.timerHeight)
         let isWaiting = CardText.body(of: card, style).isWaiting
@@ -115,15 +134,23 @@ final class HintCardView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// Clicks go through it to the buttons.
+private final class PlateView: NSHostingView<HoverTipLayer> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// The pin and the cross in the corner of a card.
 private final class CardButton: NSView {
     enum Sign { case pin, close }
 
-    var onPress: () -> Void = {}
+    let id = UUID()
+    var onPress: () -> Void = {}, onDown: () -> Void = {}
+    var onHover: (Bool) -> Void = { _ in }
     var isOn = false { didSet { if isOn != oldValue { needsDisplay = true } } }
     var color = Palette.hint { didSet { if color != oldValue { needsDisplay = true } } }
     private let sign: Sign
     private var isHovering = false { didSet { needsDisplay = true } }
+    private var isDown = false { didSet { needsDisplay = true } }
 
     init(_ sign: Sign) {
         self.sign = sign
@@ -141,7 +168,7 @@ private final class CardButton: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if isHovering {
-            NSColor(RGBA(hex: 0xffffff, alpha: 28.0 / 255)).setFill()
+            NSColor(RGBA(hex: 0xffffff, alpha: (isDown ? 56.0 : 28) / 255)).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: CardMetrics.radius, yRadius: CardMetrics.radius).fill()
         }
         let path = NSBezierPath(), (size, box) = sign == .pin ? (14.0, 16.0) : (12.0, 14.0), scale = size / box
@@ -165,11 +192,26 @@ private final class CardButton: NSView {
         path.stroke()
     }
 
-    override func mouseEntered(with event: NSEvent) { isHovering = true }
-    override func mouseExited(with event: NSEvent) { isHovering = false }
+    override func mouseEntered(with event: NSEvent) {
+        isHovering = true
+        onHover(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovering = false
+        onHover(false)
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) {}
-    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress() } }
+    override func mouseDown(with event: NSEvent) {
+        isDown = true
+        onDown()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        isDown = false
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress() }
+    }
 
     override func accessibilityPerformPress() -> Bool {
         onPress()

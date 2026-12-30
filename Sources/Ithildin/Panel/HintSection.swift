@@ -59,9 +59,10 @@ struct HintSection: View {
                 if let title = hints.remedy {
                     Button(title) { if hints.leadsToSettings { actions.openSettings() } else { actions.hint(.allowSound) } }
                         .buttonStyle(PanelButtonStyle(isSmall: true))
+                        .tip(of: hints.leadsToSettings ? .settings : nil)
                 }
                 HintSwitch(name: Phrase.hints(lang), isOn: hints.isOn, color: Color(hints.color)) { actions.hint(.toggle) }
-                    .tip(of: .hints)
+                    .tip(of: .hints, (hints.isOn ? Phrase.turnHintsOff : .turnHintsOn)(lang))
             }
             .frame(minHeight: 32)
             if hints.isOn {
@@ -90,8 +91,9 @@ struct HintSection: View {
                         .background(isOn ? Color(hex: 0x34343c) : .clear, in: .rect(cornerRadius: 8))
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
-                .tip(of: .mode)
+                .buttonStyle(HoverButtonStyle(radius: 8))
+                // The shortcut goes to the other one.
+                .tip(of: isOn ? nil : .mode, title(lang))
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
@@ -101,8 +103,8 @@ struct HintSection: View {
 
     private var microphone: some View {
         Button { actions.hint(.microphone) } label: { MicrophoneIcon(hints: hints, frame: voice.frame) }
-            .buttonStyle(.plain)
-            .tip(hints.microphone, of: .microphone)
+            .buttonStyle(HoverButtonStyle(radius: 8))
+            .tip(of: .microphone, hints.microphone, isIcon: true)
             .accessibilityLabel(hints.microphone)
             .accessibilityAddTraits(hints.isListening ? .isSelected : [])
     }
@@ -149,7 +151,7 @@ private struct HintSwitch: View {
                 .contentShape(.rect)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isOn)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HoverButtonStyle(radius: 11))
         .accessibilityLabel(name)
         .accessibilityValue(isOn ? "1" : "0")
         .accessibilityAddTraits(.isToggle)
@@ -163,6 +165,7 @@ private struct HintField: View {
     @Environment(PanelActions.self) private var actions
     @Environment(HintDraft.self) private var draft
     @FocusState private var isFocused: Bool
+    @State private var isHovering = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8)
@@ -171,12 +174,14 @@ private struct HintField: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 36)
             .background(Color(hex: 0x101013), in: shape)
-            .overlay { shape.strokeBorder(Color(hex: 0x2e2e35), lineWidth: 1).allowsHitTesting(false) }
+            .overlay { shape.strokeBorder(Color(hex: isHovering ? 0x55555f : 0x2e2e35), lineWidth: 1).allowsHitTesting(false) }
             .contentShape(.rect)
             .simultaneousGesture(TapGesture().onEnded(take))
             .onChange(of: isFocused) { draft.isFocused = isFocused }
             .onDisappear { draft.isFocused = false }
-            .tip(of: .ask)
+            .onHover { isHovering = $0 }
+            // Whoever is typing is there already.
+            .tip(of: isFocused || hints.isHearing ? nil : .ask)
             .onChange(of: draft.isWanted, initial: true) {
                 if !draft.isWanted { return }
                 // Once the panel is laid out and its window has the keyboard.
