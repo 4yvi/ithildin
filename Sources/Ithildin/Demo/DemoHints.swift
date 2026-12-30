@@ -27,6 +27,8 @@ final class DemoHints: HintProviding {
     private var isStarting: Bool
     private var heard = ""
     private var isHearing: Bool
+    /// The microphone is off outside a meeting.
+    private var isMuted = false
     private var trouble: HintTrouble?
     private var lastID = 0
     private var hearing: Task<Void, Never>?
@@ -79,15 +81,21 @@ final class DemoHints: HintProviding {
     // MARK: - What the owner does
 
     var hints: HintState {
-        let states = world.active
+        let hearsRoom = isOn && !isHearing && !isMuted && !isInMeeting
         let phase: HintPhase = !isOn ? .off : isStarting ? .starting : isHearing ? .hearing
-            : states.contains(.rec) ? .meeting(isRecorded: true) : states.contains(.call) ? .meeting(isRecorded: false) : .ready
+            : isInMeeting ? .meeting(isRecorded: world.active.contains(.rec)) : hearsRoom ? .room : .ready
         let isBusy = cards.contains { if case .waiting = $0.status { true } else { $0.status == .writing } }
-        return HintState(phase: phase, trouble: isOn ? trouble : nil, isBusy: isBusy, heard: heard)
+        return HintState(
+            phase: phase, trouble: isOn ? trouble : nil, isBusy: isBusy, heard: heard,
+            microphone: isHearing ? .finish : isInMeeting ? .ask : isMuted ? .listen : .mute, hearsRoom: hearsRoom
+        )
     }
+
+    private var isInMeeting: Bool { world.active.contains { $0 == .rec || $0 == .call } }
 
     func setOn(_ isOn: Bool) {
         (self.isOn, isStarting, isHearing, heard, trouble) = (isOn, isOn, false, "", nil)
+        isMuted = false
         hearing?.cancel()
         if !isOn {
             answers.values.forEach { $0.cancel() }
@@ -100,6 +108,10 @@ final class DemoHints: HintProviding {
 
     func toggleMicrophone() {
         if !isOn { return }
+        if !isHearing && !isInMeeting {
+            isMuted.toggle()
+            return onChange()
+        }
         hearing?.cancel()
         if isHearing { return finish() }
         (isStarting, isHearing, heard) = (false, true, "")

@@ -8,7 +8,7 @@ import SwiftUI
 enum HintAction: Equatable {
     case toggle
     case mode(HintMode)
-    /// Begins the question, or ends it.
+    /// In a meeting it begins the question or ends it, otherwise it turns the microphone on or off.
     case microphone
     case ask(String)
     case allowSound
@@ -91,12 +91,11 @@ struct HintSection: View {
     }
 
     private var microphone: some View {
-        let title = (hints.isHearing ? Phrase.finishQuestion : .askByVoice)(lang)
-        return Button { actions.hint(.microphone) } label: { MicrophoneIcon(hints: hints, frame: voice.frame) }
+        Button { actions.hint(.microphone) } label: { MicrophoneIcon(hints: hints, frame: voice.frame) }
             .buttonStyle(.plain)
-            .help(title)
-            .accessibilityLabel(title)
-            .accessibilityAddTraits(hints.isHearing ? .isSelected : [])
+            .help(hints.microphone)
+            .accessibilityLabel(hints.microphone)
+            .accessibilityAddTraits(hints.isListening ? .isSelected : [])
     }
 }
 
@@ -110,7 +109,7 @@ private struct MicrophoneIcon: View {
 
     var body: some View {
         PixelView(content: content, size: 18, color: hints.color, isStill: true)
-            .shadow(color: Color(hints.color).opacity(hints.isHearing ? 0.6 : 0), radius: 4)
+            .shadow(color: Color(hints.color).opacity(hints.isListening ? 0.6 : 0), radius: 4)
             .scaleEffect(isHovering && !reduceMotion ? 1.1 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovering)
             .frame(width: 38, height: 34)
@@ -119,8 +118,8 @@ private struct MicrophoneIcon: View {
     }
 
     private var content: PixelView.Content {
-        if hints.isHearing, let frame { return .voice(frame, .hmic) }
-        return .art(.hmic, mode: hints.isHearing ? "rec" : "still")
+        if hints.isListening, let frame { return .voice(frame, .hmic) }
+        return .art(.hmic, mode: hints.isListening ? "rec" : "still")
     }
 }
 

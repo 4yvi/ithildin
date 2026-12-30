@@ -169,6 +169,20 @@ public struct GateQueue: Sendable {
     /// The owner has asked something himself.
     public mutating func remember(_ question: String, now: Double) { previous = (question, now) }
 
+    /// Whether the answer to this one is still waited for.
+    public func isAsking(_ id: Int) -> Bool { asked?.id == id }
+
+    /// What the others have said since then was for somebody else. An answer that is on its way comes to nobody.
+    public mutating func forget(since: Double) {
+        func isGone(_ said: Utterance) -> Bool { said.voice == .them && said.end >= since }
+        lines.removeAll { isGone($0.said) }
+        waiting.removeAll { isGone($0.said) }
+        heard.removeAll { $0.end >= since }
+        if let asked, isGone(asked.what.said) { self.asked = nil }
+        if let unfinished, isGone(unfinished.what.said) { self.unfinished = nil }
+        if let previous, previous.at >= since { self.previous = nil }
+    }
+
     // MARK: -
 
     /// What came next may be here already.

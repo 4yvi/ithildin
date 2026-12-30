@@ -36,6 +36,7 @@ final class IslandModel {
     var onChange: () -> Void = {}
 
     private var active: [StateID] = []
+    private var hadHints = false
     /// Why the owner is asked whether to stop the recording.
     private var question: StopReason?
     /// Another transcript the notch says is ready.
@@ -77,6 +78,10 @@ final class IslandModel {
     /// Also has to be called once at the start.
     func servicesChanged() {
         defer { onChange() }
+        // What kind of talk it is was chosen for this one time.
+        let hasHints = services.hints.hints.isOn, isOver = hadHints && !hasHints
+        hadHints = hasHints
+        if isOver && settings.hints.mode != HintSettings().mode { settings.hints.mode = HintSettings().mode }
         // Real news are more important than a trial.
         if guest != nil {
             let real = Self.news(services)
@@ -197,13 +202,17 @@ final class IslandModel {
         }
     }
 
-    /// The question of the owner moves the microphone and the columns beside it. Otherwise it is the recording.
+    /// The question of the owner moves the microphone and the columns beside it, and outside a meeting whoever is heard the
+    /// microphone in the panel. Otherwise it is the recording.
     var voices: Voices {
         let recorded = shown.recorder.voices()
-        if shown.hints.hints.phase != .hearing { return recorded }
+        if shown.hints.hints.phase != .hearing && !hearsRoom { return recorded }
         let own = shown.hints.voices().me ?? recorded.me
         return Voices(me: own, others: own, isOnHeadphones: true)
     }
+
+    /// The hints listen outside a meeting. The shut notch says nothing of it.
+    var hearsRoom: Bool { shown.hints.hints.hearsRoom }
 
     private func perform(_ action: StateAction, with recorder: any RecorderProviding) {
         switch action {

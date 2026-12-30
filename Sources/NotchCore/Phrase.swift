@@ -84,7 +84,9 @@ public enum Phrase: String, CaseIterable, Sendable {
     // The window about the app.
     case version, developmentBuild, aboutSummary, madeBy, sourceCode, reportBug, freeAndOpen, thirdParty
     // The hints: the panel, the cards, their page.
-    case hints, hearingYou, hintsOff, hintsReady, hintsHearOthers, hintsHearCall, hintsHearYou, interview
+    case hints, hearingYou, hintsOff, hintsReady, hintsPaused, hintsHearOthers, hintsHearCall, hintsHearYou, interview
+    case hintsChecking, hintsNeedHeadphones, hintsResting
+    case listenToMe, doNotListen
     case workMeeting, askByVoice, finishQuestion, question, typeQuestion, pinCard, unpinCard, closeCard, startingClaude
     case thinking, searchingDeeper, noAnswerFound, foldersChecked, claudeAtLimit, recordingGoesOn, questionKept
     case noClaudeCode, oldClaudeCode, claudeNeedsLogin, claudeIsSilent, noSpeechModel, noMicrophoneAccess
@@ -622,12 +624,18 @@ public enum Phrase: String, CaseIterable, Sendable {
     hearingYou|Listening to you|Слушает тебя
     hintsOff|off|выключены
     hintsReady|ready, the microphone is off|наготове, микрофон выключен
+    hintsPaused|another program uses the microphone|микрофон занят другой программой
+    hintsChecking|checking whether the microphone is free|проверяю, свободен ли микрофон
+    hintsNeedHeadphones|headphones sound worse with their microphone on, press it to allow that|с микрофоном наушники звучат хуже, нажми его, чтобы включить
+    hintsResting|the microphone changes too often, trying again in a minute|микрофон слишком часто меняется, попробую через минуту
     hintsHearOthers|listening to the meeting|слушаю встречу
     hintsHearCall|listening to the others, without a recording|слушаю собеседников, без записи
     hintsHearYou|listening to you|слушаю тебя
     interview|Interview|Интервью
     workMeeting|Work meeting|Рабочая встреча
     askByVoice|Ask by voice|Спросить голосом
+    listenToMe|Turn the microphone on|Включить микрофон
+    doNotListen|Turn the microphone off|Выключить микрофон
     finishQuestion|Finish the question|Закончить вопрос
     question|Question|Вопрос
     typeQuestion|Or type a question and press Return|Или напечатай вопрос и нажми Enter
@@ -668,7 +676,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     add|Add|Добавить
     lookDeeper|Look deeper if the folders have no answer|Искать глубже, если в папках ответа нет
     lookDeeperNote|One more, longer search through the files of the same folders|Ещё один поиск, подольше, по файлам этих же папок
-    hintsPrivacy|The recognized text of the talk and the pieces found in the folders go to Claude. The sound stays on this Mac.|Распознанный текст разговора и найденные в папках куски уходят в Claude. Звук остаётся на этом Mac.
+    hintsPrivacy|Outside a call the microphone listens until you turn it off. What sounds like a question, with the lines before it, and the pieces found in the folders go to Claude as text. The sound stays on this Mac.|Вне звонка микрофон слушает, пока его не выключишь. То, что похоже на вопрос, вместе с репликами перед ним и найденными в папках кусками уходит текстом в Claude. Звук остаётся на этом Mac.
     hintsInRussian|Live speech is understood only in Russian for now. A typed question may be in any language.|Живая речь пока распознаётся только русская. Напечатать вопрос можно на любом языке.
     hintCard|Card|Карточка
     answerLength|Answer|Ответ
@@ -687,7 +695,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     lightOfTheNotch|Light of the notch|Подсветка выреза
     openEffects|Open “Effects”|Открыть «Эффекты»
     hotKey|Keyboard shortcut|Сочетание клавиш
-    hotKeyNote|Begins and ends a question from any program|Начать и закончить вопрос из любой программы
+    hotKeyNote|In a call it begins and ends a question, at other times it turns the microphone off and on|На звонке начинает и заканчивает вопрос, в остальное время выключает и включает микрофон
     hotKeyNone|Not set|Не задано
     hotKeyPress|Press the keys|Нажми клавиши
     hotKeyTooCommon|⌘ and ⌘⇧ with a letter or a digit belong to the programs. Add ⌃ or ⌥.|⌘ и ⌘⇧ с буквой или цифрой нужны самим программам. Добавь ⌃ или ⌥.

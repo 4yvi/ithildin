@@ -11,6 +11,8 @@ final class RecorderService: RecorderProviding {
     var onChange: () -> Void = {}
     /// A call or a recording has begun or ended. Comes before `onChange`.
     var onCall: () -> Void = {}
+    /// Another program has begun to use the microphone, or does not any more. For the hints. Comes after `onCall`.
+    var onMicrophone: () -> Void = {}
     /// The settings of the owner. They have to be passed on whenever they change.
     var settings: Settings { didSet { settingsChanged(from: oldValue) } }
     /// Without it a call goes by the name of its program.
@@ -23,6 +25,7 @@ final class RecorderService: RecorderProviding {
     /// The sound of a recording while it runs, for the hints.
     let tap = SoundTap()
     /// The hints are on: calls are noticed for them, also when this app does not record. That offers nothing.
+    var hintsWantMicrophone = false { didSet { if hintsWantMicrophone != oldValue { scheduleLook() } } }
     var watchesForHints = false { didSet { if watchesForHints != oldValue { change { updateActivity() } } } }
 
     /// `isTranscribing` is different now: the hints may take more or less of the Mac, see `LiveSpeech.refresh`.
@@ -316,6 +319,7 @@ final class RecorderService: RecorderProviding {
         isListening = listens
         if listens { return world.signals.start() }
         world.signals.stop()
+        isSoundKnown = false
         watch = CallWatch()
         (callSince, callMeeting, handled, attended) = (nil, nil, nil, nil)
         scheduleLook()
@@ -375,6 +379,8 @@ final class RecorderService: RecorderProviding {
         var wait: TimeInterval? = watch.deadline.map { $0 > now ? $0.timeIntervalSince(now) + 0.05 : 5 }
         // Our own recording keeps the microphone running, so the device does not tell when the call lets go of it.
         if watch.candidate != nil || current != nil && watch.app != nil { wait = min(wait ?? Self.pause, Self.pause) }
+        // The hints may keep it running too.
+        if hintsWantMicrophone && isListening { wait = min(wait ?? Self.pause, Self.pause) }
         if let attended, attended.quietSince != nil, attended.letGoAt == nil { wait = min(wait ?? Self.mutedLook, Self.mutedLook) }
         watchTimer = wait.map { wait in timer(in: wait) { $0.world.signals.look() } }
     }
@@ -1092,6 +1098,9 @@ final class RecorderService: RecorderProviding {
     /// A call or a recording is on, also while the owner has muted himself: his program still plays then.
     var isOnCall: Bool { current != nil || watch.isOn || watch.candidate != nil || call != nil }
 
+    /// Another program, also one that is not for calls. Nil while nobody looks or the sound system does not answer.
+    var othersUseMicrophone: Bool? { isListening && isSoundKnown ? lastSnapshot?.isMicrophoneTaken : nil }
+
     /// It cannot record, or has stopped by itself.
     var hasFailed: Bool {
         cutOff != nil || problem.map { [.cannotRecord, .diskIsFull, .diskIsFullStopped, .recordingCutOff].contains($0) } == true
@@ -1150,6 +1159,7 @@ final class RecorderService: RecorderProviding {
     private var depth = 0
     private var lastShown: Shown?
     private var lastCalls: [OngoingCall?] = [nil, nil]
+    private var lastMicrophone: (isOnCall: Bool, others: Bool?) = (false, nil)
 
     /// Tells the others once, when everything is in its place, and only if there is something to tell.
     private func change(_ edit: () -> Void) {
@@ -1161,6 +1171,11 @@ final class RecorderService: RecorderProviding {
         if calls != lastCalls {
             lastCalls = calls
             onCall()
+        }
+        let microphone = (isOnCall: isOnCall, others: othersUseMicrophone)
+        if microphone != lastMicrophone {
+            lastMicrophone = microphone
+            onMicrophone()
         }
         let now = shown
         if now == lastShown { return }

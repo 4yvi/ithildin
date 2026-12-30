@@ -46,10 +46,25 @@ struct ProjectList: Sendable {
         return HintIndexer.Plan(places: places, closed: closed + off.filter { path in !places.contains { $0.path == path } })
     }
 
-    /// The beginning of the `CLAUDE.md` of the main folder.
-    static func map(_ settings: HintSettings, longest: Int = 6000) -> String {
-        guard !settings.mainFolder.isEmpty,
-              let file = try? FileHandle(forReadingFrom: URL(fileURLWithPath: settings.mainFolder).appendingPathComponent("CLAUDE.md")),
+    /// The beginning of the `CLAUDE.md` of the main folder. Without one, those of all places share the room.
+    static func map(_ settings: HintSettings, _ plan: HintIndexer.Plan, longest: Int = 6000) -> String {
+        if !settings.mainFolder.isEmpty { return beginning(of: settings.mainFolder, longest) }
+        let texts = plan.places.map { place in
+            let text = beginning(of: place.path, longest)
+            return text.isEmpty ? "" : "\((place.path as NSString).lastPathComponent)/CLAUDE.md:\n\(text)\n\n"
+        }
+        var parts = texts, room = longest, count = texts.count { !$0.isEmpty }
+        // What a short one leaves is for the longer ones.
+        for index in texts.indices.sorted(by: { texts[$0].count < texts[$1].count }) where !texts[index].isEmpty {
+            parts[index] = String(texts[index].prefix(room / count))
+            room -= parts[index].count
+            count -= 1
+        }
+        return parts.joined()
+    }
+
+    private static func beginning(of folder: String, _ longest: Int) -> String {
+        guard let file = try? FileHandle(forReadingFrom: URL(fileURLWithPath: folder).appendingPathComponent("CLAUDE.md")),
               // Four bytes are the longest letter.
               let data = try? file.read(upToCount: longest * 4) else { return "" }
         return String(String(decoding: data, as: UTF8.self).prefix(longest))

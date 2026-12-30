@@ -35,6 +35,12 @@ public struct AudioSnapshot: Equatable, Sendable {
         self.runningApps = runningApps
     }
 
+    /// Whether a program, one for calls or not, takes sound from a microphone.
+    public var isMicrophoneTaken: Bool { processes.contains { $0.usesInput && !Self.attendants.contains($0.bundleID?.lowercased() ?? "") } }
+
+    /// "Hey Siri". It goes along with whoever has opened the microphone, us too, so it is no sign of somebody else.
+    private static let attendants: Set = ["com.apple.corespeech", "com.apple.corespeechd"]
+
     /// Whether the call of a program may still be heard, though the owner says nothing.
     public func plays(_ app: String) -> Bool { apps { $0.usesOutput }.contains(app) }
 

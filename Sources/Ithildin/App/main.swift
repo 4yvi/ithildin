@@ -18,6 +18,25 @@ if CommandLine.arguments.contains(HintsReplayOptions.name) {
     } catch { leave("\((error as? LaunchOptions.Problem)?.message ?? error.localizedDescription)\n\(HintsReplayOptions.usage)", 64) }
     RunLoop.main.run()
 }
+// Neither the services nor the lock of the one that runs.
+if let place = CommandLine.arguments.firstIndex(of: CaptureProbeCommand.name) {
+    let paths = CommandLine.arguments[(place + 1)...]
+    guard let path = paths.first, paths.count == 1 else {
+        FileHandle.standardError.write(Data((CaptureProbeCommand.usage + "\n").utf8))
+        exit(64)
+    }
+    NSApplication.shared.setActivationPolicy(.accessory)
+    Task {
+        do { try await CaptureProbeCommand.run(to: path) } catch {
+            NSLog("Ithildin cannot write what the capture has shown: %@", error.localizedDescription)
+            exit(1)
+        }
+        exit(0)
+    }
+    // The system may never answer.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 15) { exit(2) }
+    NSApplication.shared.run()
+}
 let options: LaunchOptions
 var instance: SingleInstance?
 do {

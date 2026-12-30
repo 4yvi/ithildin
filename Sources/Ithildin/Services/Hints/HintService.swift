@@ -3,6 +3,7 @@ import Foundation
 import HintCore
 import NotchCore
 import PixelCore
+import Synchronization
 
 /// Listens for questions and writes short answers. What it decides is in `HintMachine`, `GateQueue` and `CardDeck`; here is
 /// what they need: ears, the speech helper, the notes and Claude Code.
@@ -48,6 +49,16 @@ final class HintService: HintProviding {
         }
     }
 
+    /// Shut at once, however long the microphone takes to close: the sound of two sources must not meet in one stream.
+    private final class Gate: Sendable {
+        private let state = Atomic(0)
+        /// Which opening this is, 0 while it is shut.
+        var opening: Int {
+            get { state.load(ordering: .acquiring) }
+            set { state.store(newValue, ordering: .releasing) }
+        }
+    }
+
     private struct Shown: Equatable {
         var hints: HintState, cards: [HintCard], projects: [HintProject], indexedFiles: Int?
     }
@@ -74,7 +85,16 @@ final class HintService: HintProviding {
     private lazy var microphone = world.microphone(sink()) { [weak self] event in
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.microphone(event) } }
     }
-    private let loudest = Loudest()
+    private lazy var room = world.room(roomSink()) { [weak self, roomGate] event in
+        let opening = roomGate.opening
+        DispatchQueue.main.async { MainActor.assumeIsolated { self?.room(event, of: opening) } }
+    }
+    private let loudest = Loudest(), roomGate = Gate()
+    /// By the clock of the sound. What was said before is not for the hints.
+    private var roomSince = 0.0
+    private var roomOpenings = 0, usesHeadphones = false
+    /// A dictation is noticed this late at worst, see `RecorderService.hintsWantMicrophone`.
+    private static let lateNotice = 2.5
     /// In a minute, and how many may be asked too early for one question.
     private static let mostDirect = 30, mostWasted = 2
 
@@ -137,7 +157,7 @@ final class HintService: HintProviding {
         if isEnabled { readFolders() }
     }
 
-    func voices() -> Voices { Voices(me: machine.hearingSince == nil ? nil : loudest.take()) }
+    func voices() -> Voices { Voices(me: machine.hearingSince == nil && !machine.hearsRoom ? nil : loudest.take()) }
 
     func setOn(_ isOn: Bool) { if isEnabled || !isOn { take(.setOn(isOn)) } }
 
@@ -168,11 +188,15 @@ final class HintService: HintProviding {
 
     // MARK: - From the other services
 
-    /// A call or a recording has begun or ended.
+    /// A call or a recording has begun or ended, or another program uses the microphone now or does not any more.
     func recorderChanged() {
         let isRecorded = recorder.running != nil
         take(.meeting(isOn: isRecorded || recorder.call != nil, isRecorded: isRecorded))
+        take(.others(useMicrophone: othersUseMicrophone))
     }
+
+    /// Also when a call may be about to begin.
+    private var othersUseMicrophone: Bool? { recorder.isOnCall ? true : recorder.othersUseMicrophone }
 
     /// The recorder is about to open the sound of the Mac itself. Two at once would disturb each other.
     func beforeRecording() async {
@@ -191,6 +215,7 @@ final class HintService: HintProviding {
     /// The owner has answered the question of the system.
     func accessChanged() {
         microphoneTrouble = nil
+        take(.microphoneBack)
         if callTrouble != nil {
             callTrouble = nil
             if listening.others == .own { hear(others: true) }
@@ -238,6 +263,8 @@ final class HintService: HintProviding {
         // An effect may bring the next one at once.
         if isTaking { return }
         isTaking = true
+        // What was known when the hints were on the last time is old.
+        if !machine.isOn { inputs.insert(.others(useMicrophone: othersUseMicrophone), at: 0) }
         while !inputs.isEmpty {
             let wasHearing = machine.hearingSince != nil
             let effects = machine.take(inputs.removeFirst(), now: world.now())
@@ -246,6 +273,7 @@ final class HintService: HintProviding {
             effects.forEach(perform)
         }
         isTaking = false
+        recorder.hintsWantMicrophone = machine.wantsRoom
         update()
     }
 
@@ -255,6 +283,10 @@ final class HintService: HintProviding {
         case .stop: end()
         case .listen(let listening): listen(listening)
         case .flush: flush()
+        case .forgetTheLast: forgetTheLast()
+        case .useHeadphones:
+            usesHeadphones = true
+            openRoom()
         case .ask(let text):
             let previous = lastQuestion.flatMap { world.now().timeIntervalSince($0.at) <= 180 ? $0.text : nil } ?? ""
             gate.remember(text, now: speech.feed.now)
@@ -267,6 +299,7 @@ final class HintService: HintProviding {
         // Nobody has looked for calls until now, or one is just beginning: whether this is a meeting is not known yet.
         if !recorder.isListening || recorder.isOnCall { inputs.append(.unsure) }
         recorder.watchesForHints = true
+        inputs.append(.others(useMicrophone: othersUseMicrophone))
         pool.stop()
         pool.start(world.claude())
         readFolders()
@@ -281,7 +314,7 @@ final class HintService: HintProviding {
         Array(jobs.keys).forEach(drop)
         deck.dropUnfinished()
         (joiner, gate, earlier, directAt, lastQuestion, speechEnds) = (UtteranceJoiner(), GateQueue(), [], [], nil, nil)
-        (early, wasted) = (nil, (0, 0))
+        (early, wasted, usesHeadphones) = (nil, (0, 0), false)
         (speechTrouble, callTrouble, microphoneTrouble, isSpeechBroken) = (nil, nil, nil, false)
         recorder.watchesForHints = false
     }
@@ -313,6 +346,14 @@ final class HintService: HintProviding {
         }
     }
 
+    private func roomSink() -> SoundTap.Listener {
+        { [feed = speech.feed, loudest, roomGate] _, buffer in
+            if roomGate.opening == 0 { return }
+            loudest.add(buffer)
+            feed.offer(.them, buffer)
+        }
+    }
+
     private func listen(_ new: HintMachine.Listening) {
         let old = listening
         listening = new
@@ -322,9 +363,18 @@ final class HintService: HintProviding {
         }
         if new.others != old.others {
             if old.others == .own { hear(others: false) }
-            if old.others != nil { speech.reset(.them) }
-            endUtterance(.them)
+            // Before anything else opens.
+            if old.others == .room { closeRoom() } else if old.others != nil { speech.reset(.them) }
+            if old.others == .room && new.others == nil {
+                // Switched off, or the owner talks to another program: the beginning of that is not for the hints either.
+                _ = joiner.flush(.them)
+                dropEarly("not for the hints")
+            } else {
+                endUtterance(.them)
+            }
             if new.others == .own { hear(others: true) } else { callTrouble = nil }
+            // In a meeting nobody misses it.
+            if new.others == .own || new.others == .recording, old.others == nil || old.others == .room { microphoneTrouble = nil }
         }
         if new.me != old.me {
             endUtterance(.me)
@@ -332,19 +382,58 @@ final class HintService: HintProviding {
             if old.me != nil { inOrder(&microphoneSteps) { $0.speech.reset(.me) } }
             if new.me == .own { inOrder(&microphoneSteps) { if $0.listening.me == .own { $0.microphone.start() } } }
         }
+        if new.others == .room && old.others != .room { openRoom() }
         if [new.others, new.me].contains(.recording) { recorder.tap.connect(sink()) } else { recorder.tap.disconnect() }
         if new == .nothing {
             // Another question may follow soon, and loading the model again would take its time.
-            if old.me == .own && machine.isOn { speechEnds = world.now().addingTimeInterval(world.speechLife) } else { speech.stop() }
+            if old.me == .own || old.others == .room, machine.isOn { speechEnds = world.now().addingTimeInterval(world.speechLife) } else { speech.stop() }
+        }
+    }
+
+    /// After the sound of the call has gone.
+    private func openRoom() {
+        let before = callSteps
+        roomOpenings += 1
+        let opening = roomOpenings
+        inOrder(&microphoneSteps) { service in
+            await before?.value
+            // It was closed meanwhile, and perhaps is to be opened anew after that.
+            if opening != service.roomOpenings { return }
+            service.roomSince = service.speech.feed.now
+            service.roomGate.opening = opening
+            service.room.start(withHeadphones: service.usesHeadphones)
+        }
+    }
+
+    private func closeRoom() {
+        roomGate.opening = 0
+        roomOpenings += 1
+        inOrder(&microphoneSteps) { service in
+            await service.room.stop()
+            service.speech.reset(.them)
+        }
+    }
+
+    /// Of what the room has asked in the last moments nothing comes any more. A card that is there already stays.
+    private func forgetTheLast() {
+        let since = max(speech.feed.now - Self.lateNotice, roomSince)
+        gate.forget(since: since)
+        lastQuestion = nil
+        for (id, job) in jobs where !job.isOwn && !job.isAsked && !job.isShown && job.end >= since {
+            journal?("dropped", ["card": id, "why": "not for the hints"])
+            drop(id)
         }
     }
 
     private func hear(others isOn: Bool) {
+        // It may still be listening to the room.
+        let before = microphoneSteps
         inOrder(&callSteps) { service in
             if !isOn { return await service.callEar.stop() }
             // A recording that has just ended may still hold the sound of the Mac. Its files may take much longer than that.
             let closed = Task { await service.recorder.soundClosed() }
             _ = await SystemTrack.wait(atMost: 5) { await closed.value }
+            await before?.value
             if service.listening.others == .own { service.callEar.start() }
         }
     }
@@ -368,7 +457,7 @@ final class HintService: HintProviding {
         if case .failed(let why) = event { NSLog("Ithildin does not hear the call for the hints: %@", why) }
         guard listening.others == .own else { return }
         callTrouble = switch event {
-        case .on: nil
+        case .on, .silent: nil
         case .notAllowed: .needsCallAudio
         case .failed: .callIsLost
         case .endedByOwner: .callEndedByOwner
@@ -383,7 +472,26 @@ final class HintService: HintProviding {
         if event == .on { update() } else { take(.deaf) }
     }
 
+    /// `opening`: what an earlier one tells late says nothing about this one.
+    private func room(_ event: HintEarEvent, of opening: Int) {
+        if case .failed(let why) = event { NSLog("Ithildin cannot listen outside a meeting: %@", why) }
+        guard opening != 0, opening == roomGate.opening else { return }
+        microphoneTrouble = nil
+        switch event {
+        case .on: take(.room(nil))
+        case .silent(let why): take(.room(why))
+        case .notAllowed, .failed, .endedByOwner:
+            microphoneTrouble = .needsMicrophone
+            take(.deaf)
+        }
+    }
+
     // MARK: - What is heard
+
+    /// What comes from the helper late: nobody listens to that side any more, or it was said before the room was listened to.
+    private func isOver(_ voice: Voice, _ end: Double) -> Bool {
+        voice == .them && (listening.others == nil || listening.others == .room && end < roomSince)
+    }
 
     private func makeSpeech() -> any HintSpeech {
         let speech = world.speech { [weak self, recorder] in
@@ -414,7 +522,9 @@ final class HintService: HintProviding {
             journal?("mark", ["what": mark.kind.rawValue, "end": mark.at, "heard": mark.heard, "text": mark.text, "ms": milliseconds(since: mark.at)])
             if mark.kind == .dropped { dropEarly("dropped") }
             return
-        case .draft(let phrase): return foresee(phrase)
+        case .draft(let phrase): return isOver(phrase.voice, phrase.end) ? () : foresee(phrase)
+        case .speech(let voice, let at) where isOver(voice, at), .asked(let voice, let at) where isOver(voice, at): return
+        case .phrase(let phrase) where isOver(phrase.voice, phrase.end): return
         case .lostQuickEar(let why):
             NSLog("Ithildin goes on without TinyASR: %@", why)
             journal?("error", ["what": "tinyasr", "text": why])
@@ -588,7 +698,7 @@ final class HintService: HintProviding {
         let verdict: GateVerdict
         switch head {
         case .unknown:
-            askGate(request)
+            if gate.isAsking(request.id) { askGate(request) }
             return nil
         case .nothing: verdict = .nothing
         case .unfinished: verdict = .unfinished
@@ -813,8 +923,8 @@ final class HintService: HintProviding {
         let recordings = URL(fileURLWithPath: settings.recordingsFolder.isEmpty ? recorder.usualFolder : settings.recordingsFolder, isDirectory: true)
         folders = Task {
             let (found, plan, map) = await Task.detached {
-                let list = make(recordings)
-                return (hints.knowsProjects ? list.folders(hints) : [], list.plan(hints), ProjectList.map(hints))
+                let list = make(recordings), plan = list.plan(hints)
+                return (hints.knowsProjects ? list.folders(hints) : [], plan, ProjectList.map(hints, plan))
             }.value
             guard number == foldersNumber else { return }
             (knownProjects, self.map) = (found.map { HintProject(path: $0.path, isTooWide: $0.isWide, isOn: $0.isOn) }, map)

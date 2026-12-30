@@ -129,7 +129,7 @@ import Testing
     let metrics = NotchMetrics(screenWidth: 1440, cameraWidth: 190, barHeight: 33, scale: 2), stack = HintStackController(model: model, metrics: { metrics }, stillness: true)
     stack.update()
     let window = try #require(stack.window), column = CardMetrics.column(metrics)
-    #expect(!window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
+    #expect(window.sharingType == .none && !window.canBecomeKey && !window.canBecomeMain && window.styleMask.contains(.nonactivatingPanel))
     #expect(stack.views.count == 4 && window.frame.height == stack.layout.height.rounded(.up) && window.frame.width == column.width)
     #expect(window.frame.maxY == column.maxY && window.frame.maxX == column.maxX)
     let hints = model.services.hints
@@ -166,9 +166,40 @@ import Testing
     field.currentEditor()?.insertText("Что такое CAP?")
     settle()
     #expect(panel.draft.text == "Что такое CAP?" && isTyping)
-    panel.actions.hint(.mode(.work))
-    #expect(model.settings.hints.mode == .work && panel.draft.text == "Что такое CAP?")
+    panel.actions.hint(.mode(.interview))
+    #expect(model.settings.hints.mode == .interview && panel.draft.text == "Что такое CAP?")
     field.currentEditor()?.doCommand(by: #selector(NSResponder.insertNewline))
     settle()
     #expect(panel.draft.text.isEmpty && !isTyping && model.services.hints.cards.map(\.question) == ["Что такое CAP?"])
+}
+
+/// An interview is chosen for one time, and the microphone of the panel listens outside a meeting.
+@MainActor
+@Test func theHintsAlwaysBeginWithWork() {
+    var scene = DemoWorld.Scene()
+    (scene.hints, scene.states) = (.ready, [.hint])
+    let model = IslandModel(services: DemoWorld(scene).services, settings: DemoWorld.settings), hints = model.services.hints
+    model.servicesChanged()
+    var open = Presentation()
+    open.mode = .full
+    func shown() -> PanelState.Hints? { model.builder.panel(open, visible: [.hint], dayOffset: 0, selected: nil, recordings: 3).hints }
+    #expect(shown()?.isListening == true && shown()?.microphone == Phrase.doNotListen(model.settings.language) && model.hearsRoom)
+    model.perform(.microphone)
+    #expect(shown()?.isListening == false && hints.hints.phase == .ready)
+    model.perform(.mode(.interview))
+    #expect(model.settings.hints.mode == .interview)
+    model.perform(.toggle)
+    #expect(!hints.hints.isOn && model.settings.hints.mode == .work)
+}
+
+/// Blue, green and red of a loud window with a dark card on it, or without.
+@Test func aCapturedCardIsToldFromTheWindowBehindIt() {
+    let card = CGRect(x: 100, y: 0, width: 100, height: 60)
+    func sight(_ color: (Int, Int) -> [UInt8]) -> CaptureProbeCommand.Sight {
+        let bytes = (0..<120).flatMap { y in (0..<200).flatMap { x in color(x, y) } }
+        return CaptureProbeCommand.sight(of: .init(bytes: bytes, width: 200, height: 120), card: card)
+    }
+    let loud: [UInt8] = [255, 0, 255, 255], dark: [UInt8] = [20, 20, 20, 255]
+    #expect(sight { x, y in card.contains(CGPoint(x: x, y: y)) ? dark : loud } == .init(ordinary: true, card: true))
+    #expect(sight { _, _ in loud } == .init(ordinary: true, card: false) && sight { _, _ in dark } == .init(ordinary: false, card: nil))
 }

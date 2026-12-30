@@ -185,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onContent = { [weak controller] in controller?.contentChanged() }
         controller.content = { [weak model] in model?.builder.content(of: $0) ?? StateContent() }
         controller.voices = { [weak model] in model?.voices ?? Voices() }
+        controller.hearsRoom = { [weak model] in model?.hearsRoom == true }
         controller.onSecond = { [weak model] in model?.secondPassed() }
         controller.onPress = { [weak model] in if let ago = $0 { model?.pressBegan(ago: ago) } else { model?.pressEnded() } }
         controller.onTimeout = { [weak model] in model?.timedOut($0) }

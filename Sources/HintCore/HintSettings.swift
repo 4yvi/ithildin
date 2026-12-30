@@ -23,7 +23,8 @@ public struct HotKey: Codable, Equatable, Sendable {
 }
 
 public struct HintSettings: Codable, Equatable, Sendable {
-    public var mode = HintMode.interview
+    /// Not kept: it holds until the hints are switched off, and they always begin with this one.
+    public var mode = HintMode.work
     public var length = HintLength.normal
     /// Seconds a card stays after its answer is written. Zero: until it is closed.
     public var lifeSeconds = 60
@@ -44,7 +45,7 @@ public struct HintSettings: Codable, Equatable, Sendable {
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case mode, length = "long", lifeSeconds = "life", glow, mainFolder = "dir", knowsProjects = "glob"
+        case length = "long", lifeSeconds = "life", glow, mainFolder = "dir", knowsProjects = "glob"
         case excludedProjects = "off", includedProjects = "on", folders = "add", searchesDeeper = "deep", hotKey = "key"
     }
 
@@ -52,7 +53,6 @@ public struct HintSettings: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         func read<T: Decodable>(_ key: CodingKeys, _ usual: T) -> T { (try? box.decode(T.self, forKey: key)) ?? usual }
-        mode = read(.mode, mode)
         length = read(.length, length)
         lifeSeconds = read(.lifeSeconds, lifeSeconds)
         if !Self.lives.contains(lifeSeconds) { lifeSeconds = 60 }

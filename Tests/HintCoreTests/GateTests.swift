@@ -67,7 +67,7 @@ private func next(_ queue: inout GateQueue, _ now: Double) throws -> GateRequest
 struct GateTests {
     @Test func mostOfATalkNeedsNoModel() {
         #expect(["да?", "Ну да, понятно.", "OK, right?", "м"].allSatisfy { QuestionCue.verdict($0) == .filler })
-        #expect(["А CTO кто?", "Расскажите про купол", "Walk me through the launch"].allSatisfy { QuestionCue.verdict($0) == .candidate })
+        #expect(["А CTO кто?", "Расскажите про купол", "Walk me through the launch", "Найди план запуска", "Напомни, что мы решили", "Show me the plan"].allSatisfy { QuestionCue.verdict($0) == .candidate })
         #expect(QuestionCue.verdict("И второй купол тоже") == .context && QuestionCue.verdict("И второй купол тоже", isReply: true) == .candidate)
     }
 

@@ -7,6 +7,9 @@ final class HintWindow: NSPanel {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         floatOverMenuBar()
         hasShadow = true
+        // Whoever sees the screen of the owner need not see his cards. That is a wish: macOS and the programs that capture the
+        // screen may do otherwise, see `CaptureProbeCommand`.
+        sharingType = .none
         becomesKeyOnlyIfNeeded = true
         contentView = HintStackView()
     }

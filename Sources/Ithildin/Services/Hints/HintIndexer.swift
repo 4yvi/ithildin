@@ -19,7 +19,7 @@ final class HintIndexer: @unchecked Sendable {
     }
 
     struct Limits: Sendable {
-        var files = 5000, bytes = 64 << 20, fileBytes = 512 << 10, depth = 12, folders = 20_000
+        var files = 5000, bytes = 64 << 20, fileBytes = 512 << 10, depth = 12, folders = 100_000
         /// Seconds between two looks for changes, and how old the last one may be when a question comes.
         var pause = 300.0, freshness = 30.0
         /// A question that comes while the notes are read for the first time waits this long.
@@ -32,7 +32,11 @@ final class HintIndexer: @unchecked Sendable {
         var read = 0
         /// More than `read` when there are too many.
         var found = 0
+        /// Folders that nobody has looked into, at least: there are too many.
+        var foldersLeft = 0
         var isComplete = false
+        /// Something is not read.
+        var isCut: Bool { found > read || foldersLeft > 0 }
     }
 
     /// Of work in one go. A question gets in between.
@@ -51,6 +55,7 @@ final class HintIndexer: @unchecked Sendable {
     private var isReading = false, hasRead = false
     private var lookedAt = ContinuousClock.now
     private var held: [Int: () -> Void] = [:], heldCount = 0
+    private var told = Count()
     private var clock: (any DispatchSourceTimer)?
 
     /// `onCount` comes on the queue of the index.
@@ -158,12 +163,12 @@ final class HintIndexer: @unchecked Sendable {
         for old in index.allFiles where !known.contains(old.path) { index.remove(path: old.path) }
         let changed = files.filter { file in
             guard let old = index.file(at: file.path) else { return true }
-            return (old.root, old.isMain, old.size, old.modified) != (file.root, file.isMain, file.size, file.modified)
+            return (old.root, old.isMain, old.isAtTop, old.size, old.modified) != (file.root, file.isMain, file.isAtTop, file.size, file.modified)
         }
-        read(changed[...], of: files.count, found: walk.found, run)
+        read(changed[...], Count(read: files.count, found: walk.found, foldersLeft: walk.foldersLeft, isComplete: true), run)
     }
 
-    private func read(_ files: ArraySlice<NoteFile>, of count: Int, found: Int, _ run: Int) {
+    private func read(_ files: ArraySlice<NoteFile>, _ count: Count, _ run: Int) {
         guard isCurrent(run) else { return }
         let end = ContinuousClock.now + Self.slice
         var rest = files
@@ -177,9 +182,13 @@ final class HintIndexer: @unchecked Sendable {
             }
             if ContinuousClock.now > end { break }
         }
-        if !rest.isEmpty { return queue.async { [rest] in self.read(rest, of: count, found: found, run) } }
+        if !rest.isEmpty { return queue.async { [rest] in self.read(rest, count, run) } }
         (isReading, hasRead, lookedAt) = (false, true, .now)
-        onCount(Count(read: count, found: found, isComplete: true))
+        if count.isCut && count != told {
+            NSLog("Ithildin reads %d of %d notes for the hints, and %d folders or more are left out: there are too many", count.read, count.found, count.foldersLeft)
+        }
+        told = count
+        onCount(count)
         release()
     }
 
@@ -213,64 +222,106 @@ final class HintIndexer: @unchecked Sendable {
 }
 
 /// A walk through the folders that can be interrupted. Used on one queue only.
+///
+/// Level by level through all places at once: when there is too much, the deepest is left out, and never the notes at the
+/// top of a place because something before it holds a lot of code.
 private final class NoteWalk: @unchecked Sendable {
+    private struct Folder { var path: String, place: Int, level: Int }
+
     private(set) var files: [NoteFile] = []
-    var found: Int { seen.count }
+    /// Those that are left out too.
+    private(set) var found = 0
+    /// Folders nobody has looked into, at least.
+    private(set) var foldersLeft = 0
 
-    private var places: ArraySlice<HintIndexer.Place>
-    private let closed: Set<String>, limits: HintIndexer.Limits
-    private var place: HintIndexer.Place?, tree: UnsafeMutablePointer<FTS>?
-    private var seen: Set<String> = [], bytes = 0, folders = 0
+    private let places: [HintIndexer.Place], closed: Set<String>, limits: HintIndexer.Limits
+    /// For each place, the ones before it that hold it.
+    private let around: [[Int]]
+    private var devices: [Int: dev_t] = [:]
+    private var folders: [Folder], next = 0
+    private var seen: Set<String> = [], bytes = 0
 
-    init(_ plan: HintIndexer.Plan, _ limits: HintIndexer.Limits) { (places, closed, self.limits) = (plan.places[...], Set(plan.closed), limits) }
-
-    deinit { if let tree { fts_close(tree) } }
+    init(_ plan: HintIndexer.Plan, _ limits: HintIndexer.Limits) {
+        (places, closed, self.limits) = (plan.places, Set(plan.closed), limits)
+        around = plan.places.indices.map { index in (0..<index).filter { ProjectFolder.holds(plan.places[$0].path, plan.places[index].path) } }
+        folders = plan.places.enumerated().map { Folder(path: $1.path, place: $0, level: 0) }
+    }
 
     /// True when it is over.
     func goOn(until end: ContinuousClock.Instant) -> Bool {
-        var steps = 0
-        while true {
-            if tree == nil && !open() { return true }
-            guard let tree, let entry = fts_read(tree) else {
-                tree.map { _ = fts_close($0) }
-                tree = nil
-                continue
+        while next < folders.count {
+            if seen.count >= limits.folders {
+                foldersLeft = folders.count - next
+                return true
             }
-            look(at: entry, in: tree)
-            steps += 1
-            if folders > limits.folders { return true }
-            if steps % 64 == 0 && ContinuousClock.now > end { return false }
+            let folder = folders[next]
+            next += 1
+            // What has been looked at takes no room.
+            if next > 4096 && next * 2 > folders.count {
+                folders.removeFirst(next)
+                next = 0
+            }
+            autoreleasepool { look(into: folder) }
+            if ContinuousClock.now > end { return false }
+        }
+        return true
+    }
+
+    private func look(into folder: Folder) {
+        // A folder in two places is met first where it is nearer to the top, so nothing in it is missed.
+        guard folder.level < limits.depth, seen.insert(folder.path).inserted else { return }
+        var info = stat()
+        // Opening one that lies in the cloud alone would fetch it.
+        guard lstat(folder.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_flags & UInt32(SF_DATALESS) == 0 else { return }
+        if folder.level == 0 { devices[folder.place] = info.st_dev } else if devices[folder.place] != info.st_dev { return }
+        guard let list = opendir(folder.path) else { return }
+        defer { closedir(list) }
+        let owner = owner(of: folder), handle = dirfd(list), front = folder.path.hasSuffix("/") ? folder.path : folder.path + "/"
+        while let entry = readdir(list) {
+            let name = withUnsafePointer(to: &entry.pointee.d_name) { $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) { String(cString: $0) } }
+            var kind = Int32(entry.pointee.d_type), known: stat?
+            // Not every disk tells.
+            if kind == DT_UNKNOWN {
+                known = Self.info(name, in: handle)
+                kind = switch known.map({ $0.st_mode & S_IFMT }) {
+                case S_IFDIR: DT_DIR
+                case S_IFREG: DT_REG
+                default: DT_UNKNOWN
+                }
+            }
+            if kind == DT_DIR {
+                if !HintExclusions.isClosed(folder: name) && !closed.contains(front + name) { folders.append(Folder(path: front + name, place: folder.place, level: folder.level + 1)) }
+            } else if kind == DT_REG, HintExclusions.isOpen(file: name), let info = known ?? Self.info(name, in: handle) {
+                add(front + name, info, to: owner, isAtTop: folder.level == 0)
+            }
         }
     }
 
-    /// The next folder. False when there is none.
-    private func open() -> Bool {
-        while let next = places.popFirst() {
-            guard let root = strdup(next.path) else { continue }
-            defer { free(root) }
-            var roots = [root, nil]
-            tree = fts_open(&roots, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, nil)
-            place = next
-            if tree != nil { return true }
-        }
-        return false
+    private static func info(_ name: String, in folder: Int32) -> stat? {
+        var info = stat()
+        return fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0 ? info : nil
     }
 
-    private func look(at entry: UnsafeMutablePointer<FTSENT>, in tree: UnsafeMutablePointer<FTS>) {
-        let level = Int(entry.pointee.fts_level), kind = Int32(entry.pointee.fts_info)
-        guard kind == FTS_D || kind == FTS_F, let info = entry.pointee.fts_statp?.pointee, let place else { return }
-        let path = String(cString: entry.pointee.fts_path), name = String(path[(path.lastIndex(of: "/").map(path.index(after:)) ?? path.startIndex)...])
-        let isAway = info.st_flags & UInt32(SF_DATALESS) != 0
-        if kind == FTS_D {
-            folders += 1
-            let isClosed = level > 0 && (HintExclusions.isClosed(folder: name) || closed.contains(path))
-            if isClosed || isAway || level >= limits.depth { fts_set(tree, entry, FTS_SKIP) }
-            return
-        }
-        guard !isAway, info.st_size <= limits.fileBytes, HintExclusions.isOpen(file: name), seen.insert(path).inserted else { return }
+    private func add(_ path: String, _ info: stat, to place: HintIndexer.Place, isAtTop: Bool) {
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_flags & UInt32(SF_DATALESS) == 0, info.st_size <= limits.fileBytes else { return }
+        found += 1
         if files.count >= limits.files || bytes + Int(info.st_size) > limits.bytes { return }
         bytes += Int(info.st_size)
         let modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9)
-        files.append(NoteFile(path: path, root: place.path, isMain: place.isMain, size: Int(info.st_size), modified: modified))
+        files.append(NoteFile(path: path, root: place.path, isMain: place.isMain, isAtTop: isAtTop, size: Int(info.st_size), modified: modified))
+    }
+
+    /// What lies in two places belongs to the first one that gets there.
+    private func owner(of folder: Folder) -> HintIndexer.Place {
+        let first = around[folder.place].first { index in
+            guard devices[index] == devices[folder.place] else { return false }
+            var path = places[index].path
+            let inner = folder.path.dropFirst(path.count).split(separator: "/")
+            return inner.count < limits.depth && inner.allSatisfy { name in
+                path += (path.hasSuffix("/") ? "" : "/") + name
+                return !HintExclusions.isClosed(folder: String(name)) && !closed.contains(path)
+            }
+        }
+        return places[first ?? folder.place]
     }
 }

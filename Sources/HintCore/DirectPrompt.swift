@@ -59,7 +59,15 @@ public enum DirectPrompt {
     - Whatever depends on the owner's or his team's own projects, tasks, people, dates, deadlines, statuses, numbers or
       decisions is F: unless <notes> answer it. "When does it arrive?", "Who is responsible?", "Is it ready?" are of this
       kind. Common knowledge is no answer to them, and "it is not known" is none either.
-    - In mode "work" without <notes> the first line is never Q:.
+    - In mode "work" a question that <notes> do not answer gets Q: only if it is common knowledge of the field, the same for
+      everybody, and has nothing to do with the owner's own projects, tasks, people, dates, statuses, numbers, systems or
+      decisions: "What is a mutex?", "How do B-trees and hash indexes differ?". "Why is our queue slow?", "Which database do
+      we use?", "What am I working on?" are F:. When in doubt, F:. A made-up fact about his work is worse than a slow answer.
+    - Requests to a computer count as questions when something is to be known: "Find the plan of the launch", "Show me…",
+      "Remind me what…", "найди", "покажи", "напомни", "подскажи".
+    - Keys of tasks and numbers that were spoken go to the words to look for as they are written, in Latin letters and
+      digits: "эй би си сто двадцать три" is ABC-123.
+    - Outside a meeting "them" is whoever speaks near the owner's Mac, mostly the owner himself.
     - The question: in the language it was asked in, understandable without the context, at most 14 words. A common word
       that was misheard may be put right by its sense. Names of people, products and companies stay exactly as they were
       heard.
@@ -86,10 +94,8 @@ public struct DirectParser: Sendable {
     /// What comes after it.
     public private(set) var rest = ""
     private var line = ""
-    /// Without notes a question about work has no answer here.
-    private let mayAnswer: Bool
 
-    public init(mode: HintMode, hasNotes: Bool) { mayAnswer = mode == .interview || hasNotes }
+    public init() {}
 
     public mutating func feed(_ delta: String) {
         if head != nil { return rest += delta }
@@ -116,6 +122,6 @@ public struct DirectParser: Sendable {
             let terms = parts[1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             if !terms.isEmpty { question.terms = Array(terms.prefix(6)) }
         }
-        return isAnswer && mayAnswer ? .answer(question) : .look(question)
+        return isAnswer ? .answer(question) : .look(question)
     }
 }

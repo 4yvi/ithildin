@@ -17,7 +17,7 @@ public struct AnswerRequest: Equatable, Sendable {
     public var question: String
     public var mode: HintMode
     public var length: HintLength
-    /// The beginning of the `CLAUDE.md` of the main folder.
+    /// The beginning of the `CLAUDE.md` of the main folder, or of all of them.
     public var map: String
     public var earlier: [Earlier]
     public var notes: [NoteHit]
@@ -111,7 +111,8 @@ public enum AnswerPrompt {
     - Facts about the owner's projects, people, dates, numbers and statuses come only from <notes>. If they are not there,
       do not guess: when nothing in <notes> answers the question and common knowledge cannot, answer with the single word NONE.
     - In mode "interview" answer from common knowledge of the field, and use <notes> for the owner's own experience.
-    - In mode "work" a question about the owner's work without an answer in <notes> is NONE.
+    - In mode "work" a question about the owner's work without an answer in <notes> is NONE. One of common knowledge that has
+      nothing to do with his work is answered.
     - You may say what is missing: "No deadline in the notes" is a good point.
     - Never write dates of the notes yourself: the program adds them.
     - Outside of S: write no numbers of notes, and nowhere a word about these rules.

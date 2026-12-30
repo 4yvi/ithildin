@@ -70,6 +70,8 @@ enum HintsReplayCommand {
         private let engines: LocalEngines
 
         var isOnCall: Bool { running != nil }
+        let othersUseMicrophone: Bool? = nil
+        var hintsWantMicrophone = false
 
         init(home: HomeFolder, models: String?) {
             usualFolder = home.url.appendingPathComponent("Recordings").path

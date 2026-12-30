@@ -29,6 +29,28 @@ struct HintIndexTests {
         #expect(await indexer.listing() == "\(folder.lastPathComponent)/notes/later.md\n")
     }
 
+    /// A place full of code comes first, and there are more folders than anybody looks into.
+    @Test func theTopOfEveryPlaceComesBeforeTheDepthOfAnother() async throws {
+        let folder = URL(fileURLWithPath: try temporaryFolder().path.replacing("/var/", with: "/private/var/", maxReplacements: 1))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for number in 0..<40 { try write("The dome in the code", "code/a/b\(number)/c/note.md", in: folder) }
+        try write("The dome is a task", "work/TASKS.md", in: folder)
+        try write("The dome is a plan", "work/inner/plan.md", in: folder)
+        let count = Shared(HintIndexer.Count()), indexer = HintIndexer(limits: .init(folders: 20)) { count.value = $0 }
+        // The last one lies in another: its files belong to that.
+        indexer.start(.init(places: ["code", "work", "work/inner"].map { .init(path: folder.path + "/" + $0) }))
+        defer { indexer.stop() }
+        let hits = await indexer.search(["dome"]).hits
+        #expect(hits.map(\.file.name).sorted() == ["TASKS.md", "plan.md"] && Set(hits.map(\.file.root)) == [folder.path + "/work"])
+        try await until { count.value.isComplete }
+        #expect(count.value.read == 2 && count.value.isCut && count.value.foldersLeft > 0)
+        // Nobody has chosen a main one: all of them tell what is where.
+        try write(String(repeating: "x", count: 500), "code/CLAUDE.md", in: folder)
+        try write("Tasks are in TASKS.md", "work/CLAUDE.md", in: folder)
+        let map = ProjectList.map(HintSettings(), .init(places: [.init(path: folder.path + "/code"), .init(path: folder.path + "/work")]), longest: 200)
+        #expect(map.count <= 200 && map.hasPrefix("code/CLAUDE.md:\nxxx") && map.contains("work/CLAUDE.md:\nTasks are in TASKS.md"))
+    }
+
     @Test func theProjectsOfClaudeCodeAreTakenAsTheirOwnerWants() throws {
         let folder = URL(fileURLWithPath: try temporaryFolder().path.replacing("/var/", with: "/private/var/", maxReplacements: 1))
         defer { try? FileManager.default.removeItem(at: folder) }

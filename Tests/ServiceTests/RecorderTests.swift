@@ -183,7 +183,8 @@ private final class Stage {
 
     func record() async throws {
         recorder.start()
-        try await wait { self.sound.isRunning && self.states.active.contains(.rec) }
+        // The sound runs a moment before the recorder knows of it, and what happens in between would count as before the recording.
+        try await wait { self.recorder.recordingFolder != nil }
     }
 
     func oldApp(isRunning: Bool) {
@@ -362,6 +363,23 @@ struct RecorderTests {
         stage.sound(nil, seconds: 65)
         stage.call()
         #expect(try #require(stage.recorder.call?.since) > next.since)
+    }
+
+    /// The hints have to know about a dictation too, which is no call. "Hey Siri" listens along with everybody.
+    @Test func whoeverUsesTheMicrophoneIsNoticed() throws {
+        let stage = try Stage()
+        defer { stage.end() }
+        var changes = 0
+        stage.recorder.onMicrophone = { changes += 1 }
+        stage.sound(nil, seconds: 1)
+        #expect(stage.recorder.othersUseMicrophone == false && changes == 1)
+        stage.sound("com.apple.CoreSpeech", usesInput: true, plays: false, seconds: 1)
+        #expect(stage.recorder.othersUseMicrophone == false && changes == 1)
+        stage.sound("com.example.dictation", usesInput: true, plays: false, seconds: 1)
+        #expect(stage.recorder.othersUseMicrophone == true && !stage.recorder.isOnCall && changes == 2)
+        // A call that is only beginning.
+        stage.sound(zoom, usesInput: true, seconds: 1)
+        #expect(stage.recorder.isOnCall && stage.recorder.call == nil && changes == 3)
     }
 
     /// The tab with the call is closed, and music plays in another one until the evening.
@@ -644,7 +662,7 @@ struct RecorderTests {
         stage.recorder.start()
         stage.sound(browser, seconds: 12)
         stage.sound.opens = true
-        try await wait { stage.sound.isRunning && stage.states.active.contains(.rec) }
+        try await wait { stage.recorder.recordingFolder != nil }
         stage.sound.silentFor = 7200
         stage.now += 2 * 3600
         stage.recorder.lookAtQuestion()

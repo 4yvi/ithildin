@@ -47,8 +47,8 @@ public enum QuestionCue {
     private static let leads = set("а и ну так вот хорошо тогда and so well ok okay")
     private static let asking = set("""
     сравни кто кого кому кем что чего чему где куда откуда когда почему зачем отчего как какой какая какое какие каких какую каким каком \
-    сколько ли чем чей можете можешь могли what how why when where which who whom whose
+    сколько ли чем чей можете можешь могли найди найдите покажи покажите напомни напомните посмотри посмотрите подскажи подскажите find what how why when where which who whom whose
     """)
     private static let beginnings = ["расскаж", "объясн", "опиш", "подел", "поясни", "назови", "перечисл", "сравните", "скажи", "explain", "describe", "compare"]
-    private static let pairs: Set<String> = ["tell me", "tell us", "walk me", "walk us", "could you", "can you", "would you", "do you", "did you", "have you", "are you"]
+    private static let pairs: Set<String> = ["show me", "remind me", "tell me", "tell us", "walk me", "walk us", "could you", "can you", "would you", "do you", "did you", "have you", "are you"]
 }

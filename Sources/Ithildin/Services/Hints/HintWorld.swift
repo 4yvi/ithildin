@@ -19,6 +19,11 @@ protocol HintRecording: AnyObject {
     var isListening: Bool { get }
     /// A call or a recording is on, or may be about to.
     var isOnCall: Bool { get }
+    /// Another program takes sound from a microphone. Nil while nobody has looked.
+    var othersUseMicrophone: Bool? { get }
+    /// The hints listen outside a meeting, or would if nobody else did. Then it has to look now and then by itself: a
+    /// microphone that is open already does not tell that somebody else has begun to use it.
+    var hintsWantMicrophone: Bool { get set }
     var watchesForHints: Bool { get set }
     /// Returns when the recording that has ended has let go of the sound.
     func soundClosed() async
@@ -44,8 +49,14 @@ extension LiveSpeech: HintSpeech {}
 /// One source of sound that is open only for the hints.
 protocol HintEar: Sendable {
     func start()
+    /// `withHeadphones`: the owner has agreed to the microphone of Bluetooth headphones. Only that of the room asks.
+    func start(withHeadphones: Bool)
     /// Returns when nothing comes any more.
     func stop() async
+}
+
+extension HintEar {
+    func start(withHeadphones: Bool) { start() }
 }
 
 extension CallListener: HintEar {}
@@ -57,6 +68,8 @@ enum HintEarEvent: Equatable, Sendable {
     case failed(String)
     /// In the menu of the system.
     case endedByOwner
+    /// Of the room: it is on, but not open. It goes on by itself when that is over.
+    case silent(RoomSilence)
 }
 
 /// Everything the hints touch outside of themselves. Tests and the replay bring their own.
@@ -81,17 +94,25 @@ struct HintWorld {
             }
         }
     }
-    var microphone: Ear = { listener, onEvent in
-        AskMicrophone(listener: listener) { event in
-            switch event {
-            case .on: onEvent(.on)
-            case .failed(let why): onEvent(.failed(why))
-            case .notAllowed: onEvent(.notAllowed)
+    /// For a question in a meeting.
+    var microphone = HintWorld.microphone(isForRoom: false)
+    /// Outside a meeting. Its sound comes as `.me` too.
+    var room = HintWorld.microphone(isForRoom: true)
+    /// Outside a meeting the speech helper stays for the next question of the owner.
+    var speechLife = 120.0
+
+    private static func microphone(isForRoom: Bool) -> Ear {
+        { listener, onEvent in
+            AskMicrophone(isForRoom: isForRoom, listener: listener) { event in
+                switch event {
+                case .on: onEvent(.on)
+                case .failed(let why): onEvent(.failed(why))
+                case .notAllowed: onEvent(.notAllowed)
+                case .silent(let why): onEvent(.silent(why))
+                }
             }
         }
     }
-    /// Outside a meeting the speech helper stays for the next question of the owner.
-    var speechLife = 120.0
 
     static func live(home: HomeFolder) -> HintWorld {
         let environment = ProcessInfo.processInfo.environment, userHome = FileManager.default.homeDirectoryForCurrentUser

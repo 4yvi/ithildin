@@ -30,6 +30,8 @@ final class NotchController {
     var onSecond: () -> Void = {}
     /// How loud the voices in the recording are. Asked only while it can be seen.
     var voices: () -> Voices = { Voices() }
+    /// The hints listen outside a meeting. Only the open panel shows how loud that is.
+    var hearsRoom: () -> Bool = { false }
     /// A card has not been answered in time.
     var onTimeout: (StateID) -> Void = { _ in }
     var onSettings: () -> Void = {}
@@ -296,7 +298,8 @@ final class NotchController {
     private func refresh() {
         scheduleClockwork()
         guard let stage else { return }
-        voiceBeat.isRunning = !Set(visibleInBar).isDisjoint(with: [.rec, .hear]) && !tracker.isAsleep && !reduceMotion
+        let isHeard = !Set(visibleInBar).isDisjoint(with: [.rec, .hear]) || self.presentation.mode != .shut && hearsRoom()
+        voiceBeat.isRunning = isHeard && !tracker.isAsleep && !reduceMotion
         let presentation = presentation, visible = visible, metrics = stage.metrics, isOpen = presentation.mode != .shut
         stage.bar.show(isHidden ? .empty : Ordering.bar(visibleInBar, content: content))
         stage.bar.describe(visible.map(content), isOpen: isOpen, lang: settings.language)

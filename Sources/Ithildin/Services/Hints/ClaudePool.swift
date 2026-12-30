@@ -181,7 +181,7 @@ final class ClaudePool {
         worker.isTaken = true
         let message = DirectPrompt.message(request, first: worker.notes.count + 1)
         for note in message.notes { worker.notes[worker.notes.count + 1] = note }
-        var parser = DirectParser(mode: request.mode, hasNotes: !message.notes.isEmpty), card = AnswerParser(length: request.length), told: DirectParser.Head?
+        var parser = DirectParser(), card = AnswerParser(length: request.length), told: DirectParser.Head?
         func tell(_ head: DirectParser.Head) {
             if told != nil { return }
             told = head
@@ -204,7 +204,7 @@ final class ClaudePool {
             tell(.unknown)
             return nil
         }
-        parser = DirectParser(mode: request.mode, hasNotes: !message.notes.isEmpty)
+        parser = DirectParser()
         parser.feed(result.text)
         parser.finish()
         tell(parser.head ?? .unknown)

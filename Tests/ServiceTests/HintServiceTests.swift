@@ -1,4 +1,5 @@
 import CalendarCore
+import CoreAudio
 import Foundation
 import HintCore
 import IthildinKit
@@ -12,7 +13,8 @@ import Testing
 private final class FakeRecorder: HintRecording {
     var running: OngoingCall?, call: OngoingCall?, recordingFolder: URL?, recordingSince: Date?
     let usualFolder = "/moon/recordings", tap = SoundTap()
-    var isListening = true, watchesForHints = false
+    var isListening = true, watchesForHints = false, hintsWantMicrophone = false
+    var othersUseMicrophone: Bool? = false
     /// A call may be about to begin, and an ended recording may still hold the sound.
     var mayBeOnCall = false, isClosing = false
     var isOnCall: Bool { mayBeOnCall || call != nil || running != nil }
@@ -43,8 +45,14 @@ private final class FakeSpeech: HintSpeech {
 
 private final class FakeEar: HintEar {
     private let open = Mutex(false)
+    let onEvent = Mutex<@Sendable (HintEarEvent) -> Void>({ _ in })
+    let usesHeadphones = Mutex(false)
     var isOpen: Bool { open.withLock { $0 } }
     func start() { open.withLock { $0 = true } }
+    func start(withHeadphones: Bool) {
+        usesHeadphones.withLock { $0 = withHeadphones }
+        start()
+    }
     func stop() async {
         try? await Task.sleep(for: .milliseconds(100))
         open.withLock { $0 = false }
@@ -53,7 +61,7 @@ private final class FakeEar: HintEar {
 
 @MainActor
 private final class Stage {
-    let folder: URL, claude: FakeClaude, recorder = FakeRecorder(), speech = FakeSpeech(), call = FakeEar(), microphone = FakeEar(), time = Shared(Date())
+    let folder: URL, claude: FakeClaude, recorder = FakeRecorder(), speech = FakeSpeech(), call = FakeEar(), microphone = FakeEar(), room = FakeEar(), time = Shared(Date())
     let service: HintService
 
     /// `direct`: what a script does with a message that asks for both at once. Without it, it does not keep to the form.
@@ -65,14 +73,17 @@ private final class Stage {
         claude = try FakeClaude(answer: #"""
         case "$line" in *"<heard"*) \#(direct);; *utterance*) say '{\"q\":true,\"question\":\"When does the glass arrive?\",\"terms\":[\"glass\"],\"kind\":\"notes\"}';; *) say 'L: On Friday\nS: 1';; esac
         """#)
-        let binary = claude.binary, speech = speech, call = call, microphone = microphone, time = time
+        let binary = claude.binary, speech = speech, call = call, microphone = microphone, room = room, time = time
         let world = HintWorld(
             now: { time.value }, claude: { binary }, limits: limits,
             projects: { ProjectList(home: homeFolder(folder.appendingPathComponent("home")), environment: [:], userHome: folder, recordings: $0) },
             speech: { launch in
                 speech.launch = launch
                 return speech
-            }, call: { _, _ in call }, microphone: { _, _ in microphone }
+            }, call: { _, _ in call }, microphone: { _, _ in microphone }, room: { _, onEvent in
+                room.onEvent.withLock { $0 = onEvent }
+                return room
+            }
         )
         var settings = Settings()
         (settings.hints.mode, settings.hints.mainFolder, settings.hints.knowsProjects) = (.work, notes.path, false)
@@ -168,6 +179,101 @@ struct HintServiceTests {
         service.recorderChanged()
         #expect(service.hints.phase == .off && service.states.isEmpty && !stage.speech.isOn && !stage.recorder.watchesForHints)
         try await until { !stage.call.isOpen && !stage.microphone.isOpen }
+        try await stage.end()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func outsideAMeetingAQuestionIsJustSaid() async throws {
+        let stage = try Stage(direct: #"say 'Q: When does the glass arrive?\nL: On Friday\nS: 1'"#), service = stage.service
+        service.journal = stage.count
+        // Nobody knows yet whether there is a call.
+        stage.recorder.othersUseMicrophone = nil
+        service.setOn(true)
+        try await until { service.indexedFiles != nil && service.hints.phase != .starting && stage.awake >= 3 }
+        #expect(!stage.room.isOpen && stage.recorder.hintsWantMicrophone)
+        stage.recorder.othersUseMicrophone = false
+        service.recorderChanged()
+        try await until { stage.room.isOpen }
+        #expect(service.hints.phase == .room && service.states.keys.elementsEqual([.hint]) && !stage.microphone.isOpen)
+        stage.speech.say("And when does the glass arrive?")
+        try await until { service.cards.first?.status == .done }
+        #expect(service.cards[0].body.lead == "On Friday" && !stage.claude.lines("heard").contains { $0.contains("utterance") })
+        // A dictation: neither its beginning, nor what the helper still has of it.
+        stage.speech.say("Now who has made")
+        stage.recorder.othersUseMicrophone = true
+        service.recorderChanged()
+        stage.speech.say("the dome of the base?")
+        try await until { !stage.room.isOpen }
+        stage.recorder.othersUseMicrophone = false
+        service.recorderChanged()
+        #expect(service.hints.phase == .paused)
+        stage.time.value += 2
+        service.recorderChanged()
+        try await until { stage.room.isOpen }
+        #expect(service.cards.count == 1 && stage.claude.lines("heard").count == 1)
+        // The microphone goes: said once, and tried again when something has changed.
+        stage.room.onEvent.withLock { $0 }(.failed("unplugged"))
+        try await until { service.hints.trouble == .needsMicrophone && !stage.room.isOpen }
+        service.accessChanged()
+        try await until { stage.room.isOpen && service.hints.trouble == nil }
+        // A call begins. The two never sound together.
+        stage.recorder.call = OngoingCall(since: stage.time.value, eventID: nil)
+        service.recorderChanged()
+        while !stage.call.isOpen { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(!stage.room.isOpen)
+        #expect(service.hints.phase == .meeting(isRecorded: false) && !stage.recorder.hintsWantMicrophone)
+        try await stage.end()
+    }
+
+    /// Of Bluetooth headphones the microphone of the Mac is taken, if it hears anything.
+    @Test func headphonesKeepTheirSound() {
+        let own = Microphones.Device(id: 1, transport: kAudioDeviceTransportTypeBuiltIn), ears = Microphones.Device(id: 2, transport: kAudioDeviceTransportTypeBluetooth)
+        let desk = Microphones.Device(id: 3, transport: kAudioDeviceTransportTypeUSB)
+        #expect(Microphones.choice(of: [ears, own, desk], usual: 2, isShut: false) == .own(1))
+        #expect(Microphones.choice(of: [ears, own], usual: 2, isShut: true) == .nothing && Microphones.choice(of: [ears, desk], usual: 2, isShut: false) == .nothing)
+        #expect(Microphones.choice(of: [ears, own], usual: 2, isShut: true, withHeadphones: true) == .usual(2))
+        #expect(Microphones.choice(of: [ears, own, desk], usual: 3, isShut: false) == .usual(3) && Microphones.choice(of: [own], usual: nil, isShut: false) == .usual(nil))
+        // The headphones have gone: the one that is open goes on.
+        #expect(Microphones.Choice.own(1).isFine(for: .usual(1)) && !Microphones.Choice.usual(1).isFine(for: .own(1)))
+    }
+
+    @Test func theMicrophoneIsNotOpenedAllTheTime() {
+        var limit = OpeningLimit()
+        #expect((0..<6).allSatisfy { limit.pause(at: Double($0) * 5) == nil })
+        let first = limit.pause(at: 40), next = limit.pause(at: 70)
+        #expect(first?.seconds == 60 && first?.isNew == true && next?.seconds == 30 && next?.isNew == false)
+        #expect(limit.pause(at: 100) == nil)
+    }
+
+    /// The answer is on its way when it is noticed that he speaks to another program.
+    @Test(.timeLimit(.minutes(1))) func theBeginningOfADictationGetsNoCard() async throws {
+        let stage = try Stage(direct: #"sleep 1; say 'Q: When does the glass arrive?\nL: On Friday\nS: 1'"#), service = stage.service
+        var journal: [String] = []
+        service.journal = { event, fields in
+            journal.append(event)
+            stage.count(event, fields)
+        }
+        service.setOn(true)
+        try await until { stage.room.isOpen && service.indexedFiles != nil && service.hints.phase == .room && stage.awake >= 3 }
+        stage.speech.say("And when does the glass arrive?")
+        try await until { stage.claude.lines("heard").count == 1 }
+        // What this opening tells comes when it is closed already.
+        stage.room.onEvent.withLock { $0 }(.failed("unplugged"))
+        stage.recorder.othersUseMicrophone = true
+        service.recorderChanged()
+        try await until { journal.contains("direct") && !stage.room.isOpen }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(service.cards.isEmpty && !service.hints.isBusy && service.hints.trouble == nil && stage.claude.lines("heard").count == 1)
+        // Now there are only headphones.
+        stage.recorder.othersUseMicrophone = false
+        service.recorderChanged()
+        stage.time.value += 2
+        service.recorderChanged()
+        try await until { stage.room.isOpen }
+        stage.room.onEvent.withLock { $0 }(.silent(.headphones))
+        try await until { service.hints.phase == .headphones }
+        service.toggleMicrophone()
+        try await until { stage.room.usesHeadphones.withLock { $0 } }
+        #expect(service.hints.phase == .room)
         try await stage.end()
     }
 

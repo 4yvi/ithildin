@@ -34,6 +34,17 @@ struct NoteIndexTests {
         #expect(index.search(["dome"], now: now).hits.map(\.file.name) == ["2020-01-02-plan.md"])
     }
 
+    @Test func aNameWrittenByEarIsFoundInLatinLetters() {
+        #expect(LatinLetters.spellings(of: "кафка").first == "kafka" && LatinLetters.spellings(of: "абсде").contains("abcde") && LatinLetters.spellings(of: "dome").isEmpty)
+        var index = NoteIndex()
+        index.replace(file: file("/notes/a.md"), chunks: [NoteChunk(headings: [], line: 1, text: "ABCDE-123: the glass of the dome")])
+        index.replace(file: file("/notes/b.md"), chunks: [NoteChunk(headings: [], line: 1, text: "Склад и телескоп 123")])
+        #expect(index.search(["АБСДЕ", "123"], now: now).hits.first?.file.name == "a.md" && index.search(["склад"], now: now).hits.map(\.file.name) == ["b.md"])
+        // Neither a short word nor the beginning of another one.
+        index.replace(file: file("/notes/c.md"), chunks: [NoteChunk(headings: [], line: 1, text: "The api of mongodb")])
+        #expect(index.search(["апи"], now: now).hits.isEmpty && index.search(["монго"], now: now).hits.isEmpty)
+    }
+
     @Test func aLongPartIsCutAndAShortOneJoined() {
         let long = Array(repeating: "Ten words of nothing much about the moon and Mars.", count: 60).joined(separator: "\n")
         let text = "# Base\nShort.\n## Dome\nAlso short.\n```\n# no heading\n```\n## Long\n\(long)\n"

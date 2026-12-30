@@ -5,15 +5,15 @@ import Testing
 private let now = Date(timeIntervalSince1970: 1_790_000_000)
 
 struct DirectTests {
-    private func head(_ text: String, _ mode: HintMode = .interview, hasNotes: Bool = false) -> DirectParser.Head? {
-        var parser = DirectParser(mode: mode, hasNotes: hasNotes)
+    private func head(_ text: String) -> DirectParser.Head? {
+        var parser = DirectParser()
         parser.feed(text)
         parser.finish()
         return parser.head
     }
 
     @Test func theFirstLineDecidesOnceItIsWhole() {
-        var parser = DirectParser(mode: .interview, hasNotes: false)
+        var parser = DirectParser()
         ["\nQ: What is a mu", "tex?"].forEach { parser.feed($0) }
         #expect(parser.head == nil)
         parser.feed("\nL: A lock")
@@ -24,11 +24,11 @@ struct DirectTests {
         for wrong in ["", "NONE", "L: Glass\nS: general", "- not a question", "Q: ?", "Well, Q: Who?"] { #expect(head(wrong) == .unknown, "\(wrong)") }
     }
 
-    @Test func atWorkOnlyTheNotesAnswer() {
+    @Test func whatIsNotKnownIsLookedForInTheNotes() {
         #expect(head("F: Who pays for the dome? | dome, budget") == .look(GateQuestion(text: "Who pays for the dome?", terms: ["dome", "budget"], kind: .notes)))
-        guard case .look(let question) = head("Q: Who pays for the dome?\nL: Mars", .work) else { return #expect(Bool(false)) }
-        #expect(question.terms.contains("dome"))
-        guard case .answer = head("Q: Who pays for the dome?\nL: Mars", .work, hasNotes: true) else { return #expect(Bool(false)) }
+        // One of common knowledge needs none, at work either.
+        let question = GateQuestion(text: "What is a mutex?", terms: ["mutex"], kind: .general)
+        #expect(HintRoute.first(question, mode: .work, found: NoteSearch(), searchesDeeper: true) == .answer(withNotes: false))
     }
 
     @Test func aQuestionBySoundIsOneWithoutItsMark() {

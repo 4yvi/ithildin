@@ -8,6 +8,8 @@ struct HintMachineTests {
     @Test func onlyWhatWasSwitchedOnInAMeetingEndsWithIt() {
         for isEarly in [true, false] {
             var machine = HintMachine()
+            // Nobody listens to the room.
+            _ = machine.take(.others(useMicrophone: true), now: now)
             if isEarly { #expect(machine.take(.setOn(true), now: now) == [.start]) }
             let begun = machine.take(.meeting(isOn: true, isRecorded: false), now: now)
             if !isEarly { #expect(begun.isEmpty && machine.take(.setOn(true), now: now) == [.start, .listen(.init(others: .own))]) }
@@ -26,22 +28,74 @@ struct HintMachineTests {
 
     @Test func theOwnersQuestionEndsWithAPauseOrTheButton() {
         var machine = HintMachine()
+        _ = machine.take(.meeting(isOn: true, isRecorded: false), now: now)
         // Also when the hints are off.
-        #expect(machine.take(.microphone, now: now) == [.start, .listen(.init(me: .own))] && machine.phase == .hearing)
+        #expect(machine.take(.microphone, now: now) == [.start, .listen(.init(others: .own, me: .own))] && machine.phase == .hearing)
         _ = machine.take(.phrase("When is"), now: now + 2)
         _ = machine.take(.speech, now: now + 3)
         #expect(machine.take(.tick, now: now + 4).isEmpty)
         _ = machine.take(.phrase("the launch?"), now: now + 5)
         #expect(machine.state().heard == "When is the launch?" && machine.nextDeadline == now + 6.2)
-        #expect(machine.take(.tick, now: now + 6.2) == [.ask("When is the launch?"), .listen(.nothing)] && machine.phase == .starting)
+        #expect(machine.take(.tick, now: now + 6.2) == [.ask("When is the launch?"), .listen(.init(others: .own))] && machine.phase == .starting)
 
         _ = machine.take(.microphone, now: now + 10)
         _ = machine.take(.speech, now: now + 11)
         #expect(machine.take(.microphone, now: now + 12) == [.flush])
         #expect(machine.take(.phrase("Who?"), now: now + 12.5).isEmpty)
-        #expect(machine.take(.quiet, now: now + 12.6) == [.ask("Who?"), .listen(.nothing)])
-        #expect(machine.take(.typed("  "), now: now).isEmpty && machine.take(.setOn(false), now: now) == [.stop])
-        #expect(machine.take(.typed("Why?"), now: now) == [.start, .ask("Why?")] && machine.isOn)
+        #expect(machine.take(.quiet, now: now + 12.6) == [.ask("Who?"), .listen(.init(others: .own))])
+        #expect(machine.take(.typed("  "), now: now).isEmpty && machine.take(.setOn(false), now: now) == [.listen(.nothing), .stop])
+        #expect(machine.take(.typed("Why?"), now: now) == [.start, .ask("Why?"), .listen(.init(others: .own))] && machine.isOn)
+    }
+
+    @Test func outsideAMeetingItListensUntilSomebodyElseNeedsTheMicrophone() {
+        let room = HintMachine.Effect.listen(.init(others: .room)), nothing = HintMachine.Effect.listen(.nothing)
+        var machine = HintMachine()
+        // Nobody knows yet whether there is a call.
+        #expect(machine.take(.microphone, now: now) == [.start] && machine.take(.unsure, now: now).isEmpty && machine.nextDeadline == now + 5)
+        _ = machine.take(.warm(true), now: now)
+        #expect(machine.phase == .checking)
+        #expect(machine.take(.others(useMicrophone: false), now: now) == [room] && machine.phase == .room && machine.state().microphone == .mute)
+        // A dictation, and a moment after it.
+        #expect(machine.take(.others(useMicrophone: true), now: now + 5) == [.forgetTheLast, nothing] && machine.phase == .paused)
+        #expect(machine.take(.others(useMicrophone: false), now: now + 9).isEmpty && machine.nextDeadline == now + 10)
+        #expect(machine.take(.tick, now: now + 10) == [room] && machine.nextDeadline == nil)
+        // Off stays off, also after a meeting.
+        #expect(machine.take(.microphone, now: now + 11) == [nothing] && machine.phase == .ready && machine.state().microphone == .listen)
+        #expect(machine.take(.meeting(isOn: true, isRecorded: false), now: now + 20) == [.listen(.init(others: .own))])
+        _ = machine.take(.meeting(isOn: false, isRecorded: false), now: now + 30)
+        #expect(machine.take(.tick, now: now + 40) == [nothing] && machine.take(.microphone, now: now + 41) == [room])
+        // It does not work: one try after each reason to try again.
+        #expect(machine.take(.deaf, now: now + 42) == [nothing] && machine.take(.tick, now: now + 60).isEmpty)
+        #expect(machine.take(.microphoneBack, now: now + 61) == [room] && machine.take(.setOn(false), now: now + 62) == [nothing, .stop])
+    }
+
+    @Test func bluetoothHeadphonesNeedAWordOfTheOwner() {
+        var machine = HintMachine()
+        _ = machine.take(.setOn(true), now: now)
+        _ = machine.take(.warm(true), now: now)
+        // The system does not tell who uses the microphone.
+        #expect(machine.take(.tick, now: now + 4.9).isEmpty && machine.take(.tick, now: now + 5) == [.listen(.init(others: .room))])
+        #expect(machine.take(.room(.headphones), now: now + 6).isEmpty && machine.phase == .headphones && !machine.hearsRoom)
+        #expect(machine.state().microphone == .listen && machine.take(.microphone, now: now + 7) == [.useHeadphones])
+        #expect(machine.phase == .room && machine.state().microphone == .mute && machine.nextDeadline == nil)
+    }
+
+    @Test func aQuestionOutlivesTheMeetingItWasBegunIn() {
+        for isEarly in [true, false] {
+            var machine = HintMachine()
+            _ = machine.take(.others(useMicrophone: false), now: now)
+            if isEarly { _ = machine.take(.setOn(true), now: now) }
+            _ = machine.take(.meeting(isOn: true, isRecorded: false), now: now)
+            _ = machine.take(.setOn(true), now: now)
+            _ = machine.take(.microphone, now: now)
+            _ = machine.take(.meeting(isOn: false, isRecorded: false), now: now + 1)
+            _ = machine.take(.phrase("Who is"), now: now + 10.5)
+            _ = machine.take(.tick, now: now + 11)
+            #expect(machine.phase == .hearing)
+            #expect(machine.take(.tick, now: now + 12).first == .ask("Who is") && machine.isOn)
+            // Then it goes on as it was switched on.
+            #expect(isEarly ? machine.hearsRoom : machine.take(.tick, now: now + 42) == [.listen(.nothing), .stop])
+        }
     }
 }
 

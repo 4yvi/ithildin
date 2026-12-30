@@ -99,7 +99,7 @@ macOS asks when you press **Allow access** in Settings > General, and for the mi
 | Permission | What for |
 | --- | --- |
 | Calendars, full access | shows meetings; calendar sync also writes |
-| Microphone | your side of a recorded meeting, and a question you ask by voice |
+| Microphone | your side of a recorded meeting, a question you ask by voice, and with hints on whatever is said near the Mac outside a call |
 | Screen & System Audio Recording | the other side of the call, for recordings and hints. macOS hands over the sound together with the screen; no picture is kept |
 
 As the app is ad-hoc signed, macOS may ask again after an update.
@@ -122,9 +122,10 @@ The first transcript needs about 3 GB of models, which are downloaded once: Whis
 
 Switch **Hints** on in the panel. It needs [Claude Code](https://code.claude.com) 2.1.248 or later, installed and logged in; there is no API key, and the hints use the limits of your Claude plan.
 
-- **In a call** Ithildin answers every question of substance it hears, whoever is asked, at the right edge of the screen: the point first, up to four details, the source with its date. A recording is not needed. While you record, your own questions are answered too; without a recording your microphone stays off.
-- **At any time** press the yellow microphone in the panel and ask, or type the question.
-- **Interview** answers from general knowledge first, **Work meeting** from your notes. If the notes have no answer, the card says so.
+- **In a call** Ithildin answers every question of substance it hears, whoever is asked, at the right edge of the screen: the point first, up to four details, the source with its date. A recording is not needed. While you record, your own questions are answered too. Without a recording the microphone is off during the call: press the yellow microphone in the panel to ask, and again when you have finished.
+- **Outside a call** the microphone listens by itself: just ask, or say "find", "show me", "remind me". The button in the panel or your keyboard shortcut turns it off and on. While another program uses the microphone, for a dictation or a voice message, Ithildin lets go of it. With Bluetooth headphones it takes the microphone of the Mac, so that the headphones keep their sound. If the lid is shut or the Mac has no microphone, it does not listen until you press the button; then it uses the headphones until you switch hints off. It also hears people beside you and a video from the loudspeakers.
+- You can always type the question.
+- Hints begin with **Work meeting** every time: your notes come first, and only what has nothing to do with your work is answered from general knowledge. **Interview** answers from general knowledge first and holds until you switch hints off. If the notes have no answer, the card says so.
 - A card leaves after a minute. It waits while the pointer is on it, and it can be pinned.
 - Hints switched on during a call switch themselves off after it, others stay on until you switch them off or quit Ithildin.
 
@@ -132,7 +133,7 @@ In Settings > Hints choose a main folder, other folders, or all folders where yo
 
 Live speech is understood **only in Russian** for now, with GigaAM, which is downloaded when you first need it (254 MB). TinyASR (33 MB, downloaded too) listens beside it and notices the end of a question sooner. Names and abbreviations are sometimes misheard, and an answer may be wrong: check what matters.
 
-> Cards are an ordinary window. If you share the whole screen, everyone sees them. Some companies do not allow such help in interviews or do not want the text of their calls sent to an outside service. Ask first; that is your responsibility.
+> Ithildin asks macOS to leave the cards out when the screen is shared, recorded or photographed, so they are missing in your own screenshots too. Neither macOS nor the other programs guarantee it: do not rely on it, share a single window. The notch itself stays visible. Some companies do not allow such help in interviews or do not want the text of their calls sent to an outside service. Ask first; that is your responsibility.
 
 ## Which speech model to choose
 
@@ -178,7 +179,7 @@ No accounts, no analytics, no server of ours. Ithildin itself goes online for tw
 - **Country**: [api.ipify.org](https://www.ipify.org) is asked for your IP address over HTTPS every second and when the network changes; not while the screen is asleep. It sees the address, as any site does. [ip-api.com](https://ip-api.com) is told the address only when it is a new one, to name its country, or is asked instead when ipify does not answer. Its free plan has no HTTPS, so the network you are on can see that request and forge the answer, and it is for non-commercial use. Switch off *Show country* and no requests are made.
 - **Models**: downloaded from huggingface.co before the first transcript, GigaAM when you choose it, TinyASR when you switch hints on. A language for Apple's model comes from Apple.
 
-**While hints are on**, text leaves your Mac through your own Claude Code and goes to Anthropic: what the others have said, as recognized text, your own lines too if a recording runs, the question you ask yourself, the matching pieces of your notes, the names of the files in the chosen folders and the beginning of the `CLAUDE.md` of the main folder. The sound stays on the Mac. This Claude Code runs without tools, hooks and connections, so it cannot open or change anything; its sessions are not kept. With hints off nothing of this happens.
+**While hints are on**, text leaves your Mac through your own Claude Code and goes to Anthropic: what sounds like a question with the lines before it, as recognized text (of the others in a call, your own too if a recording runs, and outside a call of whoever speaks near the Mac), the question you ask yourself, the matching pieces of your notes, the names of the files in the chosen folders and the beginning of the `CLAUDE.md` of the main folder, or of all of them if you have not chosen one. Outside a call everything said near the Mac is recognized on the Mac for this, all the time until you turn the microphone or the hints off. The sound stays on the Mac and is not kept. This Claude Code runs without tools, hooks and connections, so it cannot open or change anything; its sessions are not kept. With hints off nothing of this happens.
 
 GigaAM runs on ONNX Runtime, a library by Microsoft whose official build reports how it is used. Ithildin switches that off and runs GigaAM in a program of its own that has no access to the network; without that protection it does not start.
 

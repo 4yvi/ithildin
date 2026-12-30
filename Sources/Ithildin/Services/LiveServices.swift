@@ -75,6 +75,7 @@ final class LiveServices {
             calendar?.callsChanged()
             hints?.recorderChanged()
         }
+        recorder.onMicrophone = { [weak hints] in hints?.recorderChanged() }
         calendar.onStoreChange = { [weak sync] in sync?.calendarsChanged() }
         programs.onChange = { [weak sync, weak country, weak recorder] in
             sync?.programsChanged()

@@ -8,6 +8,8 @@ public struct NoteFile: Equatable, Sendable {
     public var root: String
     /// Of the main folder.
     public var isMain: Bool
+    /// Right in a chosen folder, where the registers and plans lie.
+    public var isAtTop: Bool
     public var size: Int
     public let modified: Date
     /// The day in its name, such as `2026-12-26-plan.md`, or when it was changed.
@@ -15,12 +17,13 @@ public struct NoteFile: Equatable, Sendable {
     /// Its first heading.
     public var title: String
 
-    public init(path: String, root: String, isMain: Bool = false, size: Int = 0, modified: Date, title: String = "") {
+    public init(path: String, root: String, isMain: Bool = false, isAtTop: Bool = false, size: Int = 0, modified: Date, title: String = "") {
         self.path = path
         name = String(path[(path.lastIndex(of: "/").map { path.index(after: $0) } ?? path.startIndex)...])
         day = Self.day(in: name) ?? modified
         self.root = root
         self.isMain = isMain
+        self.isAtTop = isAtTop
         self.size = size
         self.modified = modified
         self.title = title
@@ -194,16 +197,25 @@ public struct NoteIndex: Sendable {
 
     /// Not a constant function: it puts the words in order when new ones have come.
     public mutating func search(_ terms: [String], limit: Int = 6, now: Date) -> NoteSearch {
-        var asked: [String] = []
-        for stem in terms.flatMap(Stemmer.terms) where !asked.contains(stem) { asked.append(stem) }
-        if asked.isEmpty || living == 0 { return NoteSearch(asked: asked.count) }
+        var asked: [String] = [], spelled: Set<String> = []
         if alphabet.count != stems.count { alphabet = stems.keys.sorted() }
+        for word in terms.flatMap(Stemmer.words) {
+            guard var stem = Stemmer.term(word) else { continue }
+            // A name or a key in Latin letters is often written down in Cyrillic ones.
+            if !isKnown(stem), let latin = (LatinLetters.spellings(of: word) + LatinLetters.spellings(of: stem)).compactMap(Stemmer.term).first(where: isWritten) {
+                stem = latin
+                spelled.insert(latin)
+            }
+            if !asked.contains(stem) { asked.append(stem) }
+        }
+        if asked.isEmpty || living == 0 { return NoteSearch(asked: asked.count) }
 
         let usual = max(Double(length) / Double(living), 1)
         var scores: [UInt32: (score: Double, found: Int)] = [:]
         for word in asked {
             var counts: [UInt32: Int] = [:]
-            for stem in alike(word) {
+            // A spelling is a guess already, so nothing that only begins with it.
+            for stem in spelled.contains(word) ? stems[word].map({ [$0] }) ?? [] : alike(word) {
                 for posting in postings[Int(stem)] where chunks[Int(posting.chunk)] != nil { counts[posting.chunk, default: 0] += Int(posting.count) }
             }
             let rarity = log(1 + (Double(living) - Double(counts.count) + 0.5) / (Double(counts.count) + 0.5))
@@ -233,8 +245,14 @@ public struct NoteIndex: Sendable {
 
     private static func weight(_ file: NoteFile, now: Date) -> Double {
         let days = max(now.timeIntervalSince(file.day) / 86_400, 0)
-        return (1 + 0.5 * exp(-days / 30)) * (file.isMain ? 1.15 : 1)
+        return (1 + 0.5 * exp(-days / 30)) * (file.isMain ? 1.15 : 1) * (file.isAtTop ? 1.3 : 1)
     }
+
+    /// Whether any note has it.
+    private func isKnown(_ stem: String) -> Bool { alike(stem).contains(where: isLiving) }
+    /// Not only as a beginning.
+    private func isWritten(_ stem: String) -> Bool { stems[stem].map(isLiving) == true }
+    private func isLiving(_ stem: Int32) -> Bool { postings[Int(stem)].contains { chunks[Int($0.chunk)] != nil } }
 
     /// The word itself and those that begin with it.
     private func alike(_ word: String) -> [Int32] {

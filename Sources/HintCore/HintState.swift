@@ -1,6 +1,32 @@
 import Foundation
 
-public enum HintPhase: Equatable, Sendable { case off, starting, ready, meeting(isRecorded: Bool), hearing }
+public enum HintPhase: Equatable, Sendable {
+    case off, starting
+    /// Outside a meeting, with the microphone off.
+    case ready
+    /// Outside a meeting, listening to whoever speaks near the Mac.
+    case room
+    /// It would, but another program uses the microphone.
+    case paused
+    /// Whether another program uses it is not known yet.
+    case checking
+    /// It would, but does not, see `RoomSilence`.
+    case headphones, resting
+    case meeting(isRecorded: Bool)
+    /// The owner asks his question in a meeting.
+    case hearing
+}
+
+/// Why nothing is heard outside a meeting although nobody else needs the microphone.
+public enum RoomSilence: Equatable, Sendable {
+    /// Only Bluetooth headphones could listen, and their sound would suffer. The owner has to say so.
+    case headphones
+    /// It was opened too often in a short time. It goes on by itself.
+    case resting
+}
+
+/// What the button of the microphone does now.
+public enum HintMicrophone: Equatable, Sendable { case ask, finish, listen, mute }
 
 public enum HintTrouble: Equatable, Sendable {
     case noClaude, oldClaude, needsLogin, limit(until: Date?)
@@ -22,13 +48,21 @@ public struct HintState: Equatable, Sendable {
     /// What was heard of the owner's own question so far.
     public var heard: String
     public var since: Date?
+    public var microphone: HintMicrophone
+    /// The microphone is open outside a meeting. Also while Claude Code is still starting.
+    public var hearsRoom: Bool
 
-    public init(phase: HintPhase = .off, trouble: HintTrouble? = nil, isBusy: Bool = false, heard: String = "", since: Date? = nil) {
+    public init(
+        phase: HintPhase = .off, trouble: HintTrouble? = nil, isBusy: Bool = false, heard: String = "", since: Date? = nil,
+        microphone: HintMicrophone = .listen, hearsRoom: Bool = false
+    ) {
         self.phase = phase
         self.trouble = trouble
         self.isBusy = isBusy
         self.heard = heard
         self.since = since
+        self.microphone = microphone
+        self.hearsRoom = hearsRoom
     }
 
     public var isOn: Bool { phase != .off }

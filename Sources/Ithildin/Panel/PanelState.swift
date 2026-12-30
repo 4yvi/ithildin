@@ -93,8 +93,13 @@ struct PanelState: Equatable {
     struct Hints: Equatable {
         var isOn = false
         var status = ""
-        var mode = HintMode.interview
+        var mode = HintMode.work
+        /// The owner asks a question by voice.
         var isHearing = false
+        /// The microphone is open, for that or outside a meeting.
+        var isListening = false
+        /// What its button does now.
+        var microphone = ""
         /// What has been understood of the question so far.
         var heard = ""
         /// Instead of the status, with the title of the button that may help.
@@ -155,11 +160,23 @@ extension ContentBuilder {
         case .off: .hintsOff
         case .starting: .startingClaude
         case .ready: .hintsReady
+        case .room: .hintsHearYou
+        case .paused: .hintsPaused
+        case .checking: .hintsChecking
+        case .headphones: .hintsNeedHeadphones
+        case .resting: .hintsResting
         case .meeting(let isRecorded): isRecorded ? .hintsHearOthers : .hintsHearCall
         case .hearing: .hintsHearYou
         }
+        let button: Phrase = switch now.microphone {
+        case .ask: .askByVoice
+        case .finish: .finishQuestion
+        case .listen: .listenToMe
+        case .mute: .doNotListen
+        }
         var hints = PanelState.Hints(
-            isOn: now.isOn, status: status(lang), mode: settings.hints.mode, isHearing: now.phase == .hearing, heard: now.heard,
+            isOn: now.isOn, status: status(lang), mode: settings.hints.mode, isHearing: now.phase == .hearing,
+            isListening: now.phase == .hearing || now.hearsRoom, microphone: button(lang), heard: now.heard,
             problem: now.trouble?.text(lang), color: settings.hintColor
         )
         switch now.trouble {
