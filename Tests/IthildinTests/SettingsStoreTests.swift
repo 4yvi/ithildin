@@ -116,7 +116,7 @@ private func home(_ url: URL) -> HomeFolder {
 @Test func readsArgumentsOfTheSettings() throws {
     let options = try LaunchOptions(arguments: ["--demo", "--settings", "fx", "--tab", "rec", "--lang", "ru", "--zoom", "1.4"])
     #expect(options.section == .effects && options.effectTab == .state(.rec) && options.settings.zoom == 1.4)
-    #expect(SettingsSection.allCases.map(\.rawValue) == ["gen", "notch", "fx", "sounds", "cal", "meet", "hint", "mirror", "flag", "claude"])
+    #expect(SettingsSection.allCases.map(\.rawValue) == ["gen", "notch", "fx", "sounds", "cal", "meet", "hint", "mirror", "flag", "claude", "keys"])
     for arguments in [["--settings", "moon"], ["--settings"], ["--tab", "moon"], ["--zoom", "3"]] {
         #expect(throws: LaunchOptions.Problem.self) { try LaunchOptions(arguments: arguments) }
     }

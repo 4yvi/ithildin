@@ -28,7 +28,7 @@ add() { printf '%s\n' "$*" >> "$JOBS"; }
 
 STATES="idle work ask done err soon last begun offer rec call also stop trans ready sync synced flag hint hear"
 CALENDARS="list road board tape radio sound city space"
-SECTIONS="gen notch fx sounds cal meet hint mirror flag claude"
+SECTIONS="gen notch fx sounds cal meet hint mirror flag claude keys"
 MIXES=30
 HINTS="off ready starting meeting hearing searching deeper answer none limit nologin leaving pinned many"
 

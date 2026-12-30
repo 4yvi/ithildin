@@ -224,7 +224,9 @@ final class CountryItem: NSObject, NSMenuDelegate {
         case .unknown: tell(Phrase.checkingCountry(lang))
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: Phrase.settings(lang), action: #selector(settings), keyEquivalent: "").target = self
+        let item = menu.addItem(withTitle: Phrase.settings(lang), action: #selector(settings), keyEquivalent: "")
+        item.target = self
+        menu.write([(item, model.settings.shortcuts[.settings])])
     }
 
     @objc private func settings() { onSettings() }

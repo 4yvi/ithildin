@@ -61,6 +61,8 @@ final class IslandModel {
     var clock: () -> Date = { Date() }
     /// Nobody reads a request faster. A press that comes sooner was meant for what had been there before.
     static let shortestLook = 0.5
+    /// With a shortcut he may be looking at something else.
+    static let shortestLookForShortcuts = 1.0
 
     private struct News: Hashable {
         var state: StateID
@@ -148,7 +150,7 @@ final class IslandModel {
         if request != front?.request { front = request.map { ($0, clock()) } }
     }
 
-    /// The buttons of the panel have appeared, or others stand in their places now.
+    /// The buttons of the panel have appeared, with the screen too, or others stand in their places now.
     func buttonsMoved() { front?.since = clock() }
 
     /// `ago`: seconds since a mouse button or a key went down. What counts is what was under the finger then, not when it
@@ -164,6 +166,20 @@ final class IslandModel {
             pressedAt = .distantPast
             return
         }
+        shown.claude.answer(decision, request: request)
+    }
+
+    /// An answer to Claude. The keys come from anywhere, so the request has to have been there for longer, in a trial too.
+    func performByShortcut(_ action: StateAction) {
+        guard let front, clock().timeIntervalSince(front.since) >= Self.shortestLookForShortcuts else { return }
+        let decision: PermissionDecision, request: String
+        switch action {
+        case .allow(let id): (decision, request) = (.allow, id)
+        case .deny(let id): (decision, request) = (.deny, id)
+        default: return
+        }
+        if front.request != request { return }
+        pressedAt = Date()
         shown.claude.answer(decision, request: request)
     }
 

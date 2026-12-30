@@ -109,6 +109,26 @@ final class PanelHost: IslandPanel {
 
     private var isAnimated: Bool { view.window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
+    /// The cursor goes into the field of the hints as soon as it is there. While a question is being spoken there is none.
+    func beginTyping() {
+        if model.shown.hints.hints.phase != .hearing { draft.isWanted = true }
+    }
+
+    /// Another of the days at the top of the calendar, by its place among them.
+    func moveDay(_ step: (Int) -> Int) {
+        guard let tabs = state.day?.tabs, let now = tabs.firstIndex(where: { $0.id == state.day?.offset }) else { return }
+        let next = max(0, min(tabs.count - 1, step(now)))
+        if next != now { actions.select(day: tabs[next].id) }
+    }
+
+    /// A request of Claude is on the screen, down to the button that allows it.
+    var showsRequest: Bool {
+        guard state.mode != .shut, let place = scroll.request, let item = state.items.first(where: { $0.id == .ask }) else { return false }
+        // In a card under something else it has no buttons.
+        let hasButtons = item.content.quote != nil && (state.mode == .full || item == state.items.first)
+        return hasButtons && place.minY >= 0 && place.maxY <= shownHeight
+    }
+
     /// Which meeting the panel opens on the next time.
     func look(at event: String?) {
         dayOffset = 0
@@ -218,6 +238,8 @@ final class PanelScroll {
     }
     @ObservationIgnored var onMove: () -> Void = {}
     @ObservationIgnored var limit = 0.0
+    /// Where the button stands that allows what Claude asks for, or where it has stood last.
+    @ObservationIgnored var request: CGRect?
 }
 
 private struct ScrolledPanel: View {

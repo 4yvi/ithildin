@@ -11,7 +11,7 @@ final class NotchController {
         didSet {
             if settings == oldValue { return }
             if settings.zoom != oldValue.zoom { buildStage() }
-            if settings.language != oldValue.language { stage?.islandWindow.island.menu = makeMenu() }
+            if settings.language != oldValue.language || settings.shortcuts != oldValue.shortcuts { stage?.islandWindow.island.menu = makeMenu() }
             // Some states may be hidden or shown by it.
             perform(machine.handle(.activity(states, byUser: false), settings: settings))
             refresh()
@@ -93,6 +93,7 @@ final class NotchController {
         voiceBeat.listen = { [weak self] in self?.voices() ?? Voices() }
         voiceBeat.onPicture = { [weak self] in self?.show($0) }
         tracker.onChange = { [weak self] in self?.screenChanged() }
+        tracker.onWake = { [weak self] in self?.onWake() }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -166,6 +167,21 @@ final class NotchController {
         send(.panelInteraction)
         refresh()
     }
+
+    /// Open until it is closed by hand, as after a click.
+    func openPanel() {
+        if !hasNotch { return }
+        if presentation.mode != .full { send(.present(.full)) }
+        panelInteraction()
+    }
+
+    func togglePanel() { if presentation.mode == .shut { openPanel() } else { send(.dismiss) } }
+
+    /// The screen is on again: whatever is there has not been seen yet.
+    var onWake: () -> Void = {}
+
+    /// Something is open, and the screen is on.
+    var isSeenOpen: Bool { hasNotch && presentation.mode != .shut && !tracker.isAsleep }
 
     /// The same state has news of its own: another session asks while the first one is still waiting.
     func repeated(_ state: StateID) {
@@ -433,6 +449,7 @@ final class NotchController {
             item.target = menuTarget
             menu.addItem(item)
         }
+        menu.write(zip(menu.items, [ShortcutAction.settings, .quit]).map { ($0, settings.shortcuts[$1]) })
         return menu
     }
 

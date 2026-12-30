@@ -1,36 +1,31 @@
 import AppKit
-import HintCore
 import IthildinKit
 import NotchCore
 import SwiftUI
 
 /// Shows a shortcut and takes another one: a click, and then the keys. Escape leaves it as it was.
 struct HotKeyField: View {
+    /// Whose shortcut it is.
+    var name: String
     var hotKey: HotKey?
     var lang: Lang
-    /// The old shortcut must not work meanwhile.
-    var isRecording: (Bool) -> Void
+    /// It waits for the keys. No shortcut must work meanwhile.
+    var isRecording: Bool
+    var record: (Bool) -> Void
     /// These keys belong to the programs.
     var refuse: () -> Void
     var set: (HotKey) -> Void
-    @State private var records = false
 
     var body: some View {
-        let title = records ? Phrase.hotKeyPress(lang) : hotKey?.title ?? Phrase.hotKeyNone(lang)
-        Press(name: Phrase.hotKey(lang), value: title) { record(!records) } label: {
+        let title = isRecording ? Phrase.hotKeyPress(lang) : hotKey?.title ?? Phrase.hotKeyNone(lang)
+        Press(name: name, value: title) { record(!isRecording) } label: {
             Line(title).fixedSize()
-                .foregroundStyle(hotKey == nil || records ? Look.dim : Look.text)
+                .foregroundStyle(hotKey == nil || isRecording ? Look.dim : Look.text)
                 .padding(.horizontal, 12).frame(minWidth: 96).frame(height: 30)
-                .modifier(Bordered(border: records ? Look.text : Look.line))
+                .modifier(Bordered(border: isRecording ? Look.text : Look.line))
         }
-        .background { if records { KeyCatcher(onKey: take, onLeave: { record(false) }) } }
+        .background { if isRecording { KeyCatcher(onKey: take, onLeave: { record(false) }) } }
         .onDisappear { record(false) }
-    }
-
-    private func record(_ isOn: Bool) {
-        if isOn == records { return }
-        records = isOn
-        isRecording(isOn)
     }
 
     private func take(_ event: NSEvent) {
@@ -40,7 +35,6 @@ struct HotKeyField: View {
             NSSound.beep()
             return refuse()
         }
-        record(false)
         set(new)
     }
 }

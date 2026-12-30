@@ -72,6 +72,7 @@ final class HintStackController {
             }
             return makeView(card, style, width: column.width, in: window)
         }
+        for view in views { view.isLatest = view === views.last }
         let new = StackLayout.arrange(
             heights: views.map(\.height), folded: views.map(\.foldedHeight), available: column.height, hovered: cards.firstIndex(where: \.isHovered),
             pinned: Set(cards.indices.filter { cards[$0].isPinned }), minor: Set(cards.indices.filter { cards[$0].isTopic })

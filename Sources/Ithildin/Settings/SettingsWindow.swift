@@ -4,8 +4,8 @@ import NotchCore
 import SwiftUI
 
 final class SettingsWindow: GlassWindow {
-    /// The notes under the titles need this width.
-    init(size: CGSize) { super.init(size: size, minSize: CGSize(width: 854, height: 400)) }
+    /// The notes under the titles need this width, the list of the pages this height.
+    init(size: CGSize) { super.init(size: size, minSize: CGSize(width: 854, height: 470)) }
 }
 
 /// Opens the window and takes it down again: a closed one keeps no memory and no clock.

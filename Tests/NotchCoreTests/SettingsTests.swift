@@ -13,6 +13,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     // They have a page and tests of their own.
     #expect(keys.removeValue(forKey: "sounds") is [String: Any])
     #expect(keys.removeValue(forKey: "hints") is [String: Any])
+    #expect((keys.removeValue(forKey: "keys") as? [String: Any])?.isEmpty == true)
     // Unlike the mockup, "under", the shade, and "on_mirror", the sync, are off, "open" is a click, and "cal" is the timeline.
     let expected: [String: Any] = [
         "lang": "en", "open": "click", "hint": "grow", "th": 1, "glow": 70, "zoom": 1, "fs": true, "login": true,
@@ -143,7 +144,7 @@ private func decode(_ json: String) throws -> Settings { try JSONDecoder().decod
     let old = try decode(#"{"glow": 50}"#)
     #expect(old.hints == HintSettings() && old.enabledParts.contains(.hint))
     var settings = Settings()
-    (settings.hints.mainFolder, settings.hints.glow, settings.hints.hotKey) = ("/notes", 2, HotKey(code: 4, mods: 2048))
+    (settings.hints.mainFolder, settings.hints.glow) = ("/notes", 2)
     settings.enabledParts.remove(.hint)
     #expect(try decode(String(decoding: JSONEncoder().encode(settings), as: UTF8.self)) == settings)
     let spoilt = try decode(#"{"glow": 50, "hints": "rubbish"}"#)

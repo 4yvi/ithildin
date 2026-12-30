@@ -116,6 +116,8 @@ extension NSPanel {
         backgroundColor = .clear
         hasShadow = false
         hidesOnDeactivate = false
+        // They are never those of the active program.
+        allowsToolTipsWhenApplicationIsInactive = true
         // Cmd+H is meant for the windows, the notch stays.
         canHide = false
         isReleasedWhenClosed = false
