@@ -34,6 +34,12 @@ public enum Stemmer {
 
     /// Without its longest known ending, if three letters stay.
     static func stem(_ word: String) -> String {
+        let stem = cut(word)
+        // "Нужен" and "нужны" are one word.
+        return stem.hasSuffix("жен") ? stem.dropLast(2) + "н" : stem
+    }
+
+    private static func cut(_ word: String) -> String {
         guard let last = word.unicodeScalars.last?.value else { return word }
         let endings: [[Unicode.Scalar]] = switch last {
         case 0x430...0x44F: russian

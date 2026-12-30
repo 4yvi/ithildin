@@ -2,7 +2,7 @@ import Foundation
 
 /// The cards on the screen and how long each of them stays. The oldest first.
 public struct CardDeck: Equatable, Sendable {
-    static let most = 8, pause = 4.0, repeatSeconds = 120.0, alike = 0.7
+    static let most = 8, pause = 1.5, repeatSeconds = 120.0, alike = 0.7
 
     public private(set) var cards: [HintCard] = []
     /// Seconds a card stays after its answer is written, 0 for as long as it is not closed. Holds for the next timers.
@@ -41,8 +41,8 @@ public struct CardDeck: Equatable, Sendable {
         question.lowercased().split { !$0.isLetter }.contains { ["ещё", "еще", "кроме", "else", "more", "besides"].contains($0) }
     }
 
-    /// When the next card of the meeting may come up: not more often than one in four seconds, and never later than four
-    /// seconds from now. The place is taken by asking.
+    /// When the next card of the meeting may come up: one after the other, so that each of them is seen to come, and never
+    /// later than one and a half seconds from now. The place is taken by asking.
     public mutating func turn(now: Date) -> Date {
         let turn = min(max(now, lastTurn.addingTimeInterval(Self.pause)), now.addingTimeInterval(Self.pause))
         lastTurn = turn

@@ -49,12 +49,12 @@ struct SpeechSegmenterTests {
             }
             return ends
         }
-        // A breath after two seconds is nothing, the same one after five ends the phrase.
-        let breath = spans([62, 6, 90, 6, 30])
-        #expect(breath.count == 1 && (5...5.2).contains(breath[0]))
+        // A breath after one second is nothing, the same one after three ends the phrase.
+        let breath = spans([31, 6, 55, 6, 30])
+        #expect(breath.count == 1 && (2.9...3.1).contains(breath[0]))
         // Without one the cuts are where the pauses were, the later one is not forgotten.
-        let hurry = spans([50, 6, 100, 4, 150, 10])
-        #expect(hurry.count >= 2 && abs(hurry[0] - 1.6) < 0.1 && abs(hurry[1] - 5.1) < 0.1, "\(hurry)")
+        let hurry = spans([40, 6, 70, 4, 100, 10])
+        #expect(hurry.count >= 2 && abs(hurry[0] - 1.3) < 0.1 && abs(hurry[1] - 3.7) < 0.1, "\(hurry)")
     }
 
     @Test func silenceGivesNothing() {

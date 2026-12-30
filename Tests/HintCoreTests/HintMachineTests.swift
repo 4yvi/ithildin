@@ -66,12 +66,14 @@ struct CardDeckTests {
         #expect(deck.repeated("А когда приедет стекло купола", now: now + 20) == first && deck.nextEnd == now + 80)
         #expect(deck.repeated("Когда приедет краска?", now: now + 20) == nil && deck.repeated("Когда приедет стекло купола?", now: now + 130) == nil)
         #expect(deck.repeated("А ещё когда приедет стекло купола?", now: now + 20) == nil)
+        let why = deck.add("Для чего нужен купол?", isOwn: false, now: now)
+        #expect(deck.repeated("Для чего нужны купола?", now: now + 20) == why && deck.repeated("Сколько весит купол?", now: now + 20) == nil)
         deck.close(first)
         let second = deck.add("Когда приедет стекло купола?", isOwn: false, now: now + 20)
         #expect(deck.repeated("Когда приедет стекло купола?", now: now + 30) == second)
         deck.update(second, status: .none, now: now + 40)
         #expect(deck.repeated("Когда приедет стекло купола?", now: now + 50) == nil)
         for number in 0..<9 { deck.add("Question \(number)", isOwn: false, now: now) }
-        #expect(deck.cards.count == 8 && deck.turn(now: now) == now && deck.turn(now: now + 1) == now + 4)
+        #expect(deck.cards.count == 8 && deck.turn(now: now) == now && deck.turn(now: now + 1) == now + 1.5)
     }
 }

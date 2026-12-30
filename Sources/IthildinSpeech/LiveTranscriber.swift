@@ -86,7 +86,7 @@ final class LiveTranscriber {
         case .quiet: return .quiet(track: stream)
         case .piece(let samples, let start):
             guard let phrase = try model.phrase(samples) else { return .quiet(track: stream) }
-            return .phrase(track: stream, start: start + phrase.start, end: start + phrase.end, text: phrase.text)
+            return .phrase(track: stream, start: start + phrase.start, end: start + phrase.end, text: phrase.text, asked: phrase.asked.map { start + $0 })
         }
     }
 }

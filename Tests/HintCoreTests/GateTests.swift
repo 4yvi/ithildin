@@ -19,7 +19,7 @@ struct UtteranceJoinerTests {
         // Longer than the pause, but somebody speaks.
         #expect(joiner.closed(now: 4).isEmpty)
         joiner.add(phrase(2.4, 4.2, "Как бы вы выбирали между?"))
-        #expect(joiner.nextDeadline == 4.9 && joiner.closed(now: 5).map(\.text) == ["Расскажите. Как бы вы выбирали между?"])
+        #expect(joiner.nextDeadline == 0 && joiner.closed(now: 4.2).map(\.text) == ["Расскажите. Как бы вы выбирали между?"])
         joiner.add(phrase(7, 8, "One."))
         joiner.add(phrase(10, 11, "Two."))
         #expect(joiner.closed(now: 12).map(\.text) == ["One.", "Two."])
@@ -32,7 +32,7 @@ struct UtteranceJoinerTests {
         // The next one begins before the words of this one are known.
         joiner.speechBegan(.them, at: 5)
         joiner.add(phrase(2.4, 4.6, "How would you cool it?"))
-        #expect(joiner.closed(now: 5.4).map(\.text) == ["We have a dome. How would you cool it?"])
+        #expect(joiner.closed(now: 4.7).map(\.text) == ["We have a dome. How would you cool it?"])
         joiner.add(phrase(5, 8, "Because we tried."))
         joiner.speechBegan(.them, at: 8.3)
         joiner.quiet(.them)
@@ -53,6 +53,9 @@ struct UtteranceJoinerTests {
         joiner.add(phrase(12.4, 13, "glass."))
         let rest = joiner.closed(now: 14)
         #expect(rest.map(\.text) == ["Well, that is an easy one, it is glass."] && rest[0].start == first[0].end)
+        // The one who has heard it knows better.
+        joiner.add(HeardPhrase(voice: .them, start: 20, end: 30, text: "And who pays? Nobody.", asked: 22))
+        #expect(joiner.closed(now: 30).first?.end == 22)
     }
 }
 

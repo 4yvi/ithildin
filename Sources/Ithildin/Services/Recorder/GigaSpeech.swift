@@ -27,7 +27,7 @@ struct GigaSpeech: SpeechEngine {
         let run = SpeechHelper(helper.program, arguments: arguments.words)
         let reports = try await run.reports { progress(.transcribing, $0) }
         let segments: [TranscriptSegment] = try reports.compactMap { report in
-            guard case .phrase(let track, let start, let end, let text) = report else { return nil }
+            guard case .phrase(let track, let start, let end, let text, _) = report else { return nil }
             guard tracks.indices.contains(track) else { throw SpeechHelper.Problem.failed("") }
             return TranscriptSegment(start: start, end: end, text: text, speaker: tracks[track].speaker)
         }

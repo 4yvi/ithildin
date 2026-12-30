@@ -212,13 +212,13 @@ final class LiveSpeech {
             speaking.insert(voice)
             exchangeSoon()
             if isPossible(start) { onEvent(.speech(voice, start: start)) }
-        case .phrase(let track, let start, let end, let text):
+        case .phrase(let track, let start, let end, let text, let asked):
             guard let voice = Voice(rawValue: track) else { return }
             speaking.remove(voice)
             exchangeSoon()
             // Whoever waits for the phrase still hears that it is over.
             let isGood = isPossible(start) && isPossible(end) && start <= end
-            onEvent(isGood ? .phrase(HeardPhrase(voice: voice, start: start, end: end, text: text)) : .quiet(voice))
+            onEvent(isGood ? .phrase(HeardPhrase(voice: voice, start: start, end: end, text: text, asked: asked.map { min(max($0, start), end) })) : .quiet(voice))
         case .quiet(let track):
             guard let voice = Voice(rawValue: track) else { return }
             fellSilent(voice)

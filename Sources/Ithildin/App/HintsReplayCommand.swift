@@ -136,10 +136,10 @@ enum HintsReplayCommand {
             if let start {
                 func place(_ time: Double) -> NSDecimalNumber { NSDecimalNumber(string: String(format: "%.2f", time - start + from)) }
                 line["audio"] = place(now)
-                for key in ["start", "end"] { if let time = fields[key] as? Double { line[key] = place(time) } }
+                for key in ["start", "end", "asked", "sent"] { if let time = fields[key] as? Double { line[key] = place(time) } }
             }
             switch event {
-            case "first_text": delays.append(ms)
+            case "shown": delays.append(ms)
             case "phrase": phraseDelays.append(ms)
             case "deep": if let card = fields["card"] as? Int { deep.insert(card) }
             case "usage":
@@ -167,7 +167,7 @@ enum HintsReplayCommand {
                 "phrases \(count("phrase")), utterances \(count("utterance")), candidates \(count("candidate")), asked the gate \(count("gate")), "
                     + "cards \(count("question")), deep searches \(deep.count), dropped \(count("dropped")), errors \(count("error"))",
                 "from the end of a phrase to its text: \(spread(phraseDelays))",
-                "from the end of an utterance to the first words of the card: \(spread(delays))",
+                "from the end of a question to the first words on the screen: \(spread(delays))",
                 "sound that was given up: \(lost) s"
             ]
             for (role, sum) in tokens.sorted(by: { $0.key < $1.key }) {

@@ -6,7 +6,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ### Added
 
-- **Live hints.** Switched on in the panel, Ithildin listens during a call, notices every question of substance, whoever asks it, and shows a short answer on a card at the right edge of the screen, with its source and date. During a recording your own questions are answered too. Between calls you can ask yourself, by voice or by typing. The answers are written by the Claude Code on your Mac, without an API key; it gets the recognized text and the matching pieces of your notes, never the sound. The microphone of the notch turns yellow while hints are on.
+- **Live hints.** Switched on in the panel, Ithildin listens during a call, notices every question of substance, whoever asks it, and shows a short answer on a card at the right edge of the screen, usually a few seconds after the question, with its source and date. During a recording your own questions are answered too. Between calls you can ask yourself, by voice or by typing. The answers are written by the Claude Code on your Mac, without an API key; it gets the recognized text and the matching pieces of your notes, never the sound. The microphone of the notch turns yellow while hints are on.
 - **Settings > Hints**: the folders to look in, how long the answer is and how long the card stays, the glow and the colour, a keyboard shortcut. The light of the notch for hints is chosen in Settings > Effects.
 - The questions and answers of a recorded meeting are kept in `hints.md` in its folder.
 

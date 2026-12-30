@@ -4,7 +4,7 @@ import Testing
 
 struct SpeechReportTests {
     private let reports: [SpeechReport] = [
-        .phrase(track: 1, start: 0.5, end: 2, text: "The \"moon\"\nbase, лунная база"), .progress(percent: 40),
+        .phrase(track: 1, start: 0.5, end: 2, text: "The \"moon\"\nbase? Лунная база", asked: 1.5), .progress(percent: 40),
         .ready, .speech(track: 0, start: 1.25), .quiet(track: 1), .lag(track: 0, dropped: 10), .done
     ]
 

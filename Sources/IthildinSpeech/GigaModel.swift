@@ -41,13 +41,19 @@ final class GigaModel {
     struct Phrase {
         var start, end: Double
         var text: String
+        /// When its last question mark was heard.
+        var asked: Double?
     }
 
     /// Nil when there are no words in it.
     func phrase(_ samples: [Float]) throws -> Phrase? {
         let tokens = try tokens(samples), text = vocabulary.text(tokens.map(\.id))
         guard let first = tokens.first, let last = tokens.last, !text.isEmpty else { return nil }
-        return Phrase(start: Double(first.frame) * Self.frameDuration, end: Double(last.frame + 1) * Self.frameDuration, text: text)
+        let asked = tokens.last { vocabulary.text([$0.id]).contains("?") }
+        return Phrase(
+            start: Double(first.frame) * Self.frameDuration, end: Double(last.frame + 1) * Self.frameDuration, text: text,
+            asked: asked.map { Double($0.frame + 1) * Self.frameDuration }
+        )
     }
 
     private func tokens(_ samples: [Float]) throws -> [TransducerDecoder.Token] {

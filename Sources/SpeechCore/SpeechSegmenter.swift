@@ -20,9 +20,9 @@ public struct SpeechSegmenter {
         /// What is left after a cut remembers its own pauses.
         var keepsPauses = false
 
-        /// For a conversation that goes on: a phrase is over after a short pause, after four seconds a breath is enough, and
-        /// nobody waits longer than eight.
-        static let live = Settings(maxSpeech: 128_000, minSilence: 4_800, longSpeech: 64_000, shortSilence: 2_400, keepsPauses: true)
+        /// For a conversation that goes on: a phrase is over after a short pause, after two and a half seconds a breath
+        /// is enough, and nobody waits longer than five. Shorter pieces cut words and lose question marks.
+        static let live = Settings(maxSpeech: 80_000, minSilence: 4_800, longSpeech: 40_000, shortSilence: 2_400, keepsPauses: true)
     }
 
     private let settings: Settings

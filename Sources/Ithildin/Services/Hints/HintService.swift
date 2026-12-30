@@ -412,7 +412,7 @@ final class HintService: HintProviding {
     private func log(_ phrase: HeardPhrase) {
         journal?("phrase", [
             "who": name(phrase.voice), "start": phrase.start, "end": phrase.end, "text": phrase.text, "ms": milliseconds(since: phrase.end)
-        ])
+        ].merging(phrase.asked.map { ["asked": $0] } ?? [:]) { $1 })
     }
 
     private func name(_ voice: Voice) -> String { voice == .me ? "me" : "others" }
@@ -444,7 +444,7 @@ final class HintService: HintProviding {
         Task {
             let verdict = await pool.judge(GatePrompt.message(request, mode: mode))
             guard run == self.run else { return }
-            journal?("gate", ["utterance": request.utterance, "answer": verdict.map { "\($0)" } ?? "none", "ms": milliseconds(since: sent)])
+            journal?("gate", ["end": request.end, "sent": sent, "utterance": request.utterance, "answer": verdict.map { "\($0)" } ?? "none", "ms": milliseconds(since: sent)])
             let question = gate.answered(request.id, verdict, mode: mode, now: speech.feed.now)
             if let question { open(question, isOwn: request.voice == .me, isAsked: false, end: request.end) }
             goOn()
@@ -473,7 +473,7 @@ final class HintService: HintProviding {
         let job = Job(question, isOwn: isOwn, isAsked: isAsked, asked: asked, end: end, recording: recording, status: .waiting(pool.isWarm ? .searching(folderName) : .starting))
         let id = deck.expect(question.text, now: now)
         jobs[id] = job
-        journal?("question", ["card": id, "question": question.text, "terms": question.terms, "kind": question.kind.rawValue, "own": isOwn])
+        journal?("question", ["card": id, "question": question.text, "terms": question.terms, "kind": question.kind.rawValue, "own": isOwn, "end": end])
         let turn = isAsked ? now : deck.turn(now: now)
         if turn <= now { show(id, job) } else {
             job.work.append(Task {
@@ -494,9 +494,13 @@ final class HintService: HintProviding {
         job.isShown = true
         deck.show(id, job.question.text, isOwn: job.isOwn)
         deck.update(id, body: job.body, status: job.status, now: world.now())
+        if job.hasWords { logShown(id, job) }
         if job.isFinished { jobs[id] = nil }
         update()
     }
+
+    /// The first words of the answer are before his eyes.
+    private func logShown(_ id: Int, _ job: Job) { journal?("shown", ["card": id, "ms": milliseconds(since: job.end)]) }
 
     private func set(_ id: Int, _ job: Job, _ status: CardStatus, _ body: CardBody? = nil) {
         guard isWanted(id, job) else { return }
@@ -547,6 +551,7 @@ final class HintService: HintProviding {
         if !body.isEmpty && !job.hasWords {
             job.hasWords = true
             journal?("first_text", ["card": id, "ms": milliseconds(since: job.end)])
+            if job.isShown { logShown(id, job) }
         }
         // Empty: another process begins from the first word.
         set(id, job, body.isEmpty ? .waiting(.thinking) : .writing, body)

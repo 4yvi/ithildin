@@ -5,8 +5,8 @@ public enum SpeechReport: Codable, Equatable, Sendable {
     /// Over all tracks.
     case progress(percent: Int)
     /// Something said without a longer pause. `track` counts from 0, the times are seconds from its start,
-    /// or live those of the clock its frames come with.
-    case phrase(track: Int, start: Double, end: Double, text: String)
+    /// or live those of the clock its frames come with. `asked`: only live, when its last question mark was heard.
+    case phrase(track: Int, start: Double, end: Double, text: String, asked: Double? = nil)
     /// Only live: the models are loaded.
     case ready
     /// Only live, like the two below: somebody has begun to speak. A phrase or `quiet` follows.

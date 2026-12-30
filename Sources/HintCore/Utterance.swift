@@ -6,12 +6,15 @@ public struct HeardPhrase: Equatable, Sendable {
     public var voice: Voice
     public var start, end: Double
     public var text: String
+    /// When its last question mark was heard, if somebody knows.
+    public var asked: Double?
 
-    public init(voice: Voice, start: Double, end: Double, text: String) {
+    public init(voice: Voice, start: Double, end: Double, text: String, asked: Double? = nil) {
         self.voice = voice
         self.start = start
         self.end = end
         self.text = text
+        self.asked = asked
     }
 }
 
