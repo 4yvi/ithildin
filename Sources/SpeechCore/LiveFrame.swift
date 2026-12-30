@@ -91,6 +91,10 @@ public struct LiveQueue: Sendable {
         return frame
     }
 
+    /// Whether all sound of this side up to there has been handed out, and how much still waits.
+    public func hasReached(_ time: Double, stream: Int) -> Bool { frames[stream].first { $0.kind == .audio }.map { $0.start >= time - 0.005 } ?? true }
+    public func waiting(stream: Int) -> Double { seconds[stream] }
+
     /// Seconds that have been given up since the last question.
     public mutating func takeDropped() -> [(stream: Int, seconds: Double)] {
         defer { dropped = dropped.map { _ in 0 } }

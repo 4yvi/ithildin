@@ -68,7 +68,7 @@ struct CardDeckTests {
         #expect(deck.repeated("А ещё когда приедет стекло купола?", now: now + 20) == nil)
         let why = deck.add("Для чего нужен купол?", isOwn: false, now: now)
         #expect(deck.repeated("Для чего нужны купола?", now: now + 20) == why && deck.repeated("Сколько весит купол?", now: now + 20) == nil)
-        deck.close(first)
+        deck.remove(first)
         let second = deck.add("Когда приедет стекло купола?", isOwn: false, now: now + 20)
         #expect(deck.repeated("Когда приедет стекло купола?", now: now + 30) == second)
         deck.update(second, status: .none, now: now + 40)

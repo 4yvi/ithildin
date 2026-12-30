@@ -10,7 +10,7 @@ import PixelCore
 final class HintService: HintProviding {
     /// A question on its way to its card.
     private final class Job {
-        let question: GateQuestion
+        var question: GateQuestion
         /// The owner has said it.
         let isOwn: Bool
         /// He has asked it here, by voice or by typing, and waits for it. Not one of the meeting.
@@ -21,12 +21,30 @@ final class HintService: HintProviding {
         /// The recording it was asked in.
         let recording: (folder: URL, since: Date)?
         var body = CardBody(), status: CardStatus
+        /// Its card has a turn. That of a direct answer comes up with its first words, not before.
+        var isComing = false
         var isShown = false, hasWords = false, isFinished = false
         var work: [Task<Void, Never>] = []
 
         init(_ question: GateQuestion, isOwn: Bool, isAsked: Bool, asked: Date, end: Double, recording: (folder: URL, since: Date)?, status: CardStatus) {
             (self.question, self.isOwn, self.isAsked, self.asked) = (question, isOwn, isAsked, asked)
             (self.end, self.recording, self.status) = (end, recording, status)
+        }
+    }
+
+    /// A question that is told apart and answered in one go.
+    private final class DirectTurn {
+        /// What was asked, and the question it is the answer to. Nil until that is over.
+        let heard: GateRequest
+        var request: GateRequest?
+        let sent: Double, isEarly: Bool
+        var head: DirectParser.Head?, body: CardBody?, answer: ClaudeAnswer?
+        var isTold = false, isOver = false
+        var card: (id: Int, job: Job)?
+
+        init(_ heard: GateRequest, sent: Double, isEarly: Bool) {
+            (self.heard, self.sent, self.isEarly) = (heard, sent, isEarly)
+            request = isEarly ? nil : heard
         }
     }
 
@@ -57,6 +75,8 @@ final class HintService: HintProviding {
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.microphone(event) } }
     }
     private let loudest = Loudest()
+    /// In a minute, and how many may be asked too early for one question.
+    private static let mostDirect = 30, mostWasted = 2
 
     private var inputs: [HintMachine.Input] = [], isTaking = false
     private var listening = HintMachine.Listening.nothing
@@ -70,6 +90,10 @@ final class HintService: HintProviding {
     /// What was begun before the mode was switched off is not for the next time.
     private var run = 0
     private var jobs: [Int: Job] = [:]
+    /// When the last ones were asked in one go.
+    private var directAt: [Double] = []
+    /// Asked before its question was over, and how many were for nothing in this utterance. `end`: of the last one.
+    private var early: DirectTurn?, wasted = (end: 0.0, count: 0)
     private var lastQuestion: (text: String, at: Date)?
     private var earlier: [AnswerRequest.Earlier] = []
     private var folders: Task<Void, Never>?, foldersNumber = 0, map = ""
@@ -128,7 +152,7 @@ final class HintService: HintProviding {
     func close(_ id: Int) {
         // Without its card a question that has no answer yet needs none.
         if let job = jobs[id], !job.isFinished { drop(id) }
-        deck.close(id)
+        deck.close(id, now: world.now())
         update()
     }
 
@@ -256,7 +280,8 @@ final class HintService: HintProviding {
         speech.stop()
         Array(jobs.keys).forEach(drop)
         deck.dropUnfinished()
-        (joiner, gate, earlier, lastQuestion, speechEnds) = (UtteranceJoiner(), GateQueue(), [], nil, nil)
+        (joiner, gate, earlier, directAt, lastQuestion, speechEnds) = (UtteranceJoiner(), GateQueue(), [], [], nil, nil)
+        (early, wasted) = (nil, (0, 0))
         (speechTrouble, callTrouble, microphoneTrouble, isSpeechBroken) = (nil, nil, nil, false)
         recorder.watchesForHints = false
     }
@@ -385,6 +410,15 @@ final class HintService: HintProviding {
         guard machine.isOn else { return }
         let isAsking = machine.hearingSince != nil
         switch event {
+        case .mark(let mark):
+            journal?("mark", ["what": mark.kind.rawValue, "end": mark.at, "heard": mark.heard, "text": mark.text, "ms": milliseconds(since: mark.at)])
+            if mark.kind == .dropped { dropEarly("dropped") }
+            return
+        case .draft(let phrase): return foresee(phrase)
+        case .lostQuickEar(let why):
+            NSLog("Ithildin goes on without TinyASR: %@", why)
+            journal?("error", ["what": "tinyasr", "text": why])
+            return
         case .ready: (speechTrouble, isSpeechBroken) = (nil, false)
         case .failed(let why):
             NSLog("Ithildin cannot listen for the hints: %@", why)
@@ -405,6 +439,9 @@ final class HintService: HintProviding {
             log(phrase)
             gate.hear(phrase)
             joiner.add(phrase)
+        case .asked(let voice, let at):
+            let isNew = joiner.asked(voice, at: at) || gate.asked(at: at, now: speech.feed.now)
+            journal?("asked", ["end": at, "new": isNew])
         }
         goOn()
     }
@@ -424,7 +461,7 @@ final class HintService: HintProviding {
     private func endUtterance(_ voice: Voice) { if let said = joiner.flush(voice) { add(said) } }
 
     private func add(_ said: Utterance) {
-        journal?("utterance", ["who": name(said.voice), "start": said.start, "end": said.end, "text": said.text, "ms": milliseconds(since: said.end)])
+        journal?("utterance", ["who": name(said.voice), "start": said.start, "end": said.end, "text": said.text, "asked": said.endsAsQuestion, "ms": milliseconds(since: said.end)])
         if let skip = gate.add(said, now: speech.feed.now) { journal?("skip", ["why": skip.rawValue, "end": said.end]) } else { journal?("candidate", ["end": said.end]) }
     }
 
@@ -440,6 +477,21 @@ final class HintService: HintProviding {
 
     private func askGate() {
         guard machine.isOn, let request = gate.next(now: speech.feed.now) else { return }
+        if request.voice == .them, let turn = early, request.end >= turn.heard.end - 1 {
+            if request.isAnswered(by: turn.heard) {
+                (early, turn.request) = (nil, request)
+                return tell(turn, run)
+            }
+            dropEarly("another text")
+        }
+        if request.voice == .them && request.isAsked && mayAskDirectly() {
+            askDirectly(DirectTurn(request, sent: speech.feed.now, isEarly: false))
+        } else {
+            askGate(request)
+        }
+    }
+
+    private func askGate(_ request: GateRequest) {
         let run = run, mode = settings.hints.mode, sent = speech.feed.now
         Task {
             let verdict = await pool.judge(GatePrompt.message(request, mode: mode))
@@ -451,9 +503,132 @@ final class HintService: HintProviding {
         }
     }
 
+    /// A question of the others that is over goes to the one who answers, without anybody before him. Whatever goes wrong until
+    /// his first line, it goes the usual way instead, never both.
+    private func askDirectly(_ turn: DirectTurn) {
+        let run = run, hints = settings.hints
+        directAt.append(turn.sent)
+        // Of an early one the phrase is still open.
+        let open = [turn.request == nil ? nil : joiner.open(.them), joiner.open(.me)].compactMap(\.self)
+        Task {
+            // Nobody waits here for the notes to be read.
+            let found = indexedFiles == nil ? NoteSearch() : await indexer.search(forRarest: DirectRequest.words(turn.heard.utterance))
+            guard run == self.run else { return }
+            let direct = DirectRequest(
+                turn.heard, open: open, mode: hints.mode, length: hints.length,
+                earlier: AnswerRequest.recent(earlier, now: world.now()), notes: found.isHit ? found.hits : []
+            )
+            turn.answer = await pool.direct(direct) { [self] head in
+                turn.head = head
+                tell(turn, run)
+            } onBody: { [self] body in
+                turn.body = body
+                tell(turn, run)
+            }
+            turn.isOver = true
+            tell(turn, run)
+        }
+    }
+
+    /// Hands on what has come of an answer, once it is known that its question was one.
+    private func tell(_ turn: DirectTurn, _ run: Int) {
+        guard run == self.run, let request = turn.request, let head = turn.head else { return }
+        if !turn.isTold {
+            turn.isTold = true
+            journal?("direct", [
+                "end": request.end, "sent": turn.sent, "early": turn.isEarly, "utterance": request.utterance, "answer": "\(head)",
+                "ms": milliseconds(since: turn.sent)
+            ])
+            turn.card = take(head, of: request)
+            goOn()
+        }
+        guard let (id, job) = turn.card, isWanted(id, job) else { return }
+        if let body = turn.body {
+            turn.body = nil
+            if !body.isEmpty { bringUp(id, job) }
+            wrote(id, job, body)
+        }
+        if turn.isOver {
+            turn.card = nil
+            job.work.append(Task { await finishDirect(id, job, turn.answer) })
+        }
+    }
+
+    // MARK: - Before a question is over
+
+    /// It is asked at once and shown only when the question turns out to be the same.
+    private func foresee(_ phrase: HeardPhrase) {
+        let now = speech.feed.now, said = joiner.foresee(phrase, now: now)
+        guard phrase.voice == .them, let last = said.last, let request = gate.foresee(said, now: now), request.isAsked else { return }
+        if let early, request.isAnswered(by: early.heard) { return }
+        dropEarly("changed")
+        if last.start >= wasted.end { wasted.count = 0 }
+        if wasted.count >= Self.mostWasted || !mayAskDirectly() { return }
+        let turn = DirectTurn(request, sent: now, isEarly: true)
+        (early, wasted.end) = (turn, request.end)
+        journal?("early", ["end": request.end, "sent": now, "utterance": request.utterance])
+        askDirectly(turn)
+    }
+
+    /// Its process goes on to the end of the answer, but nobody hears of it.
+    private func dropEarly(_ why: String) {
+        guard let early else { return }
+        self.early = nil
+        wasted.count += 1
+        journal?("early_dropped", ["end": early.heard.end, "why": why])
+    }
+
+    private func mayAskDirectly() -> Bool {
+        directAt.removeAll { $0 < speech.feed.now - 60 }
+        return directAt.count < Self.mostDirect && pool.isDirectFree()
+    }
+
+    /// The card of a question that is being answered already.
+    private func take(_ head: DirectParser.Head, of request: GateRequest) -> (id: Int, job: Job)? {
+        let verdict: GateVerdict
+        switch head {
+        case .unknown:
+            askGate(request)
+            return nil
+        case .nothing: verdict = .nothing
+        case .unfinished: verdict = .unfinished
+        case .look(let question), .answer(let question): verdict = .question(question)
+        }
+        guard let question = gate.answered(request.id, verdict, mode: settings.hints.mode, now: speech.feed.now) else { return nil }
+        if case .answer = head { return expect(question, isOwn: false, isAsked: false, end: request.end) }
+        open(question, isOwn: false, isAsked: false, end: request.end)
+        return nil
+    }
+
+    /// The words of a direct answer have come, or will not.
+    private func finishDirect(_ id: Int, _ job: Job, _ answer: ClaudeAnswer?) async {
+        guard case .answer(let parser, _) = answer else {
+            // It has broken off. The question is known by now.
+            bringUp(id, job)
+            wrote(id, job, CardBody())
+            if settings.hints.mode == .interview { job.question.kind = .general }
+            return await self.answer(id, job)
+        }
+        if parser.isNone {
+            let hints = settings.hints, route = HintRoute.afterNone(job.question, mode: hints.mode, isOwn: false, searchesDeeper: hints.searchesDeeper)
+            bringUp(id, job)
+            if route == .deeper { return finish(id, job, await lookDeeper(id, job, answerRequest(job))) }
+        } else {
+            bringUp(id, job)
+        }
+        finish(id, job, answer)
+    }
+
     // MARK: - Answers
 
     private func open(_ question: GateQuestion, isOwn: Bool, isAsked: Bool, end: Double) {
+        guard let (id, job) = expect(question, isOwn: isOwn, isAsked: isAsked, end: end) else { return }
+        comeUp(id, job)
+        job.work.append(Task { await answer(id, job) })
+    }
+
+    /// Nil when it needs no card.
+    private func expect(_ question: GateQuestion, isOwn: Bool, isAsked: Bool, end: Double) -> (id: Int, job: Job)? {
         let now = world.now()
         if isAsked {
             // He may have mended it since.
@@ -461,12 +636,13 @@ final class HintService: HintProviding {
         } else if [.noClaude, .oldClaude, .needsLogin].contains(pool.trouble) {
             // The panel says so once. A card for every question would say nothing more.
             journal?("dropped", ["question": question.text, "why": "no claude"])
-            return
+            return nil
         }
         lastQuestion = (question.text, now)
-        if let same = deck.repeated(question.text, now: now) {
+        if let same = deck.repeated(question.text, isAsked: isAsked, now: now) {
             journal?("dropped", ["question": question.text, "why": "repeated", "card": same])
-            return update()
+            update()
+            return nil
         }
         let recording = recorder.recordingFolder.flatMap { folder in recorder.recordingSince.map { (folder: folder, since: $0) } }
         let asked = now.addingTimeInterval(-max(speech.feed.now - end, 0))
@@ -474,14 +650,24 @@ final class HintService: HintProviding {
         let id = deck.expect(question.text, now: now)
         jobs[id] = job
         journal?("question", ["card": id, "question": question.text, "terms": question.terms, "kind": question.kind.rawValue, "own": isOwn, "end": end])
-        let turn = isAsked ? now : deck.turn(now: now)
+        return (id, job)
+    }
+
+    /// Of a direct answer, once.
+    private func bringUp(_ id: Int, _ job: Job) {
+        if !job.isComing { comeUp(id, job) }
+    }
+
+    /// Shows the card when its turn has come.
+    private func comeUp(_ id: Int, _ job: Job) {
+        let now = world.now(), turn = job.isAsked ? now : deck.turn(now: now)
+        job.isComing = true
         if turn <= now { show(id, job) } else {
             job.work.append(Task {
                 try? await Task.sleep(for: .seconds(turn.timeIntervalSince(now)))
                 if !Task.isCancelled { show(id, job) }
             })
         }
-        job.work.append(Task { await answer(id, job) })
     }
 
     private var folderName: String { (settings.hints.mainFolder as NSString).lastPathComponent }
@@ -511,7 +697,7 @@ final class HintService: HintProviding {
     private func drop(_ id: Int) {
         jobs.removeValue(forKey: id)?.work.forEach { $0.cancel() }
         deck.forget(id)
-        if deck[id].map({ !CardDeck.isFinished($0.status) }) == true { deck.close(id) }
+        if deck[id].map({ !CardDeck.isFinished($0.status) }) == true { deck.remove(id) }
     }
 
     private func answer(_ id: Int, _ job: Job) async {
@@ -522,7 +708,7 @@ final class HintService: HintProviding {
         let found = await indexer.search(for: question)
         guard isWanted(id, job) else { return }
         journal?("search", ["card": id, "hits": found.hits.count, "coverage": found.coverage, "ms": milliseconds(since: began)])
-        var request = AnswerRequest(question: question.text, mode: hints.mode, length: hints.length, map: map, earlier: AnswerRequest.recent(earlier, now: world.now()))
+        var request = answerRequest(job)
         var route = HintRoute.first(question, mode: hints.mode, found: found, searchesDeeper: hints.searchesDeeper), result: ClaudeAnswer?
         if case .answer(let withNotes) = route {
             if withNotes { request.notes = found.hits }
@@ -533,17 +719,24 @@ final class HintService: HintProviding {
                 route = HintRoute.afterNone(question, mode: hints.mode, isOwn: job.isAsked, searchesDeeper: hints.searchesDeeper)
             }
         }
-        if route == .deeper, isWanted(id, job) {
-            set(id, job, .waiting(.deeper), CardBody())
-            journal?("deep", ["card": id])
-            update()
-            result = await pool.lookDeeper(request, searched: question.terms, listing: await indexer.listing()) { [indexer] in
-                await indexer.search([$0]).hits
-            } onFind: { [weak self] in
-                self?.journal?("deep", ["card": id, "find": $0])
-            } onBody: { [weak self] in self?.wrote(id, job, $0) }
-        }
+        if route == .deeper, isWanted(id, job) { result = await lookDeeper(id, job, request) }
         finish(id, job, result)
+    }
+
+    private func answerRequest(_ job: Job) -> AnswerRequest {
+        let hints = settings.hints
+        return AnswerRequest(question: job.question.text, mode: hints.mode, length: hints.length, map: map, earlier: AnswerRequest.recent(earlier, now: world.now()))
+    }
+
+    private func lookDeeper(_ id: Int, _ job: Job, _ request: AnswerRequest) async -> ClaudeAnswer {
+        set(id, job, .waiting(.deeper), CardBody())
+        journal?("deep", ["card": id])
+        update()
+        return await pool.lookDeeper(request, searched: job.question.terms, listing: await indexer.listing()) { [indexer] in
+            await indexer.search([$0]).hits
+        } onFind: { [weak self] in
+            self?.journal?("deep", ["card": id, "find": $0])
+        } onBody: { [weak self] in self?.wrote(id, job, $0) }
     }
 
     private func wrote(_ id: Int, _ job: Job, _ body: CardBody) {

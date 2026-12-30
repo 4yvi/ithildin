@@ -130,7 +130,7 @@ Switch **Hints** on in the panel. It needs [Claude Code](https://code.claude.com
 
 In Settings > Hints choose a main folder, other folders, or all folders where you have used Claude Code. Only `.md`, `.markdown` and `.txt` files are read. Hidden files, folders such as `private`, `secrets` and `keys`, and files whose names speak of passwords, keys or tokens are left out. This goes by names: a password inside an ordinary note is not noticed, so choose the folders with care.
 
-Live speech is understood **only in Russian** for now, with GigaAM, which is downloaded when you first need it (254 MB). Names and abbreviations are sometimes misheard, and an answer may be wrong: check what matters.
+Live speech is understood **only in Russian** for now, with GigaAM, which is downloaded when you first need it (254 MB). TinyASR (33 MB, downloaded too) listens beside it and notices the end of a question sooner. Names and abbreviations are sometimes misheard, and an answer may be wrong: check what matters.
 
 > Cards are an ordinary window. If you share the whole screen, everyone sees them. Some companies do not allow such help in interviews or do not want the text of their calls sent to an outside service. Ask first; that is your responsibility.
 
@@ -176,7 +176,7 @@ Ithildin turns the sound of a meeting into text on your Mac, with a model you ch
 No accounts, no analytics, no server of ours. Ithildin itself goes online for two things only:
 
 - **Country**: [api.ipify.org](https://www.ipify.org) is asked for your IP address over HTTPS every second and when the network changes; not while the screen is asleep. It sees the address, as any site does. [ip-api.com](https://ip-api.com) is told the address only when it is a new one, to name its country, or is asked instead when ipify does not answer. Its free plan has no HTTPS, so the network you are on can see that request and forge the answer, and it is for non-commercial use. Switch off *Show country* and no requests are made.
-- **Models**: downloaded from huggingface.co before the first transcript, GigaAM when you choose it. A language for Apple's model comes from Apple.
+- **Models**: downloaded from huggingface.co before the first transcript, GigaAM when you choose it, TinyASR when you switch hints on. A language for Apple's model comes from Apple.
 
 **While hints are on**, text leaves your Mac through your own Claude Code and goes to Anthropic: what the others have said, as recognized text, your own lines too if a recording runs, the question you ask yourself, the matching pieces of your notes, the names of the files in the chosen folders and the beginning of the `CLAUDE.md` of the main folder. The sound stays on the Mac. This Claude Code runs without tools, hooks and connections, so it cannot open or change anything; its sessions are not kept. With hints off nothing of this happens.
 
@@ -220,7 +220,7 @@ Requires Xcode 26 or later, and CMake (`brew install cmake`) for the speech and 
 ```sh
 git clone https://github.com/4yvi/ithildin.git
 cd ithildin
-scripts/build-native.sh        # whisper.cpp and llama.cpp into Vendor/, once
+scripts/build-native.sh        # whisper.cpp, llama.cpp, ONNX Runtime and TinyASR into Vendor/, once; needs cmake and cargo
 swift test
 scripts/package.sh --install   # /Applications/Ithildin.app, quit a running one first
 ```

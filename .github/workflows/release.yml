@@ -13,9 +13,11 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - name: Build native engines (whisper.cpp, llama.cpp, ONNX Runtime)
+      - name: Build native engines (whisper.cpp, llama.cpp, ONNX Runtime, TinyASR)
         run: |
           brew list cmake >/dev/null 2>&1 || brew install cmake
+          # TinyASR is written in Rust. The images of GitHub have it.
+          command -v cargo >/dev/null || brew install rust
           scripts/build-native.sh
       - name: Test
         # One at a time: many tests wait for the main thread, and the machine is slow.
@@ -27,7 +29,8 @@ jobs:
           app=dist/Ithildin.app
           codesign --verify --strict --deep "$app"
           for file in MacOS/Ithildin MacOS/ithildin-hook MacOS/llama-server MacOS/ithildin-speech Frameworks/libonnxruntime.1.dylib \
-            Resources/gigaam_v4.onnx Resources/AppIcon.icns Resources/THIRD_PARTY_NOTICES.md Resources/LICENSES/onnxruntime-ThirdPartyNotices.txt; do
+            Resources/gigaam_v4.onnx Resources/AppIcon.icns Resources/THIRD_PARTY_NOTICES.md Resources/LICENSES/onnxruntime-ThirdPartyNotices.txt \
+            Resources/LICENSES/TinyASR-Apache-2.0.txt; do
             [[ -s "$app/Contents/$file" ]] || { echo "Missing in the app: $file" >&2; exit 1; }
           done
           # It shuts the network, finds its library and then misses the model, code 1. 77: the network is open. 137: the
@@ -35,6 +38,8 @@ jobs:
           words=(/missing/track)
           for part in encoder decoder joint vocabulary detector features; do words+=("--$part" "/missing/$part"); done
           code=0
+          # Built without TinyASR it would work too, only slower.
+          grep -q "TinyASR: " "$app/Contents/MacOS/ithildin-speech" || { echo "ithildin-speech is without TinyASR" >&2; exit 1; }
           "$app/Contents/MacOS/ithildin-speech" "${words[@]}" < <(sleep 30) >said.txt 2>complaint.txt || code=$?
           cat said.txt complaint.txt
           [[ "$code" == 1 && ! -s said.txt ]] && grep -q /missing/ complaint.txt && ! grep -qiE "network|sandbox" complaint.txt ||

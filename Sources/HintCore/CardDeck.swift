@@ -9,6 +9,8 @@ public struct CardDeck: Equatable, Sendable {
     public var life: Int
     private var count = 0
     private var asked: [(id: Int, stems: Set<String>, wantsMore: Bool, at: Date)] = []
+    /// The owner has closed them. For as long as they are remembered he does not want them again.
+    private var closed: Set<Int> = []
     /// They have a number, but are not on the screen yet.
     private var expected: Set<Int> = []
     private var lastTurn = Date.distantPast
@@ -24,14 +26,15 @@ public struct CardDeck: Equatable, Sendable {
     // MARK: - New ones
 
     /// The card on the screen that has answered the same a moment ago, or is about to. Its time begins anew, and no other one
-    /// is needed.
-    public mutating func repeated(_ question: String, now: Date) -> Int? {
+    /// is needed. Or one he has closed, unless he asks himself.
+    public mutating func repeated(_ question: String, isAsked: Bool = false, now: Date) -> Int? {
         let stems = Set(Stemmer.terms(question))
         if stems.isEmpty { return nil }
-        asked = asked.filter { now.timeIntervalSince($0.at) <= Self.repeatSeconds && isGood($0.id) }
+        asked = asked.filter { now.timeIntervalSince($0.at) <= Self.repeatSeconds && (isGood($0.id) || closed.contains($0.id)) }
+        closed.formIntersection(asked.map(\.id))
         let wantsMore = Self.wantsMore(question)
         // "What else did you like?" is not "What did you like?".
-        let same = asked.last { $0.wantsMore == wantsMore && Double($0.stems.intersection(stems).count) >= Self.alike * Double($0.stems.union(stems).count) }
+        let same = asked.last { !(isAsked && closed.contains($0.id)) && $0.wantsMore == wantsMore && Double($0.stems.intersection(stems).count) >= Self.alike * Double($0.stems.union(stems).count) }
         guard let same else { return nil }
         if let at = index(same.id), Self.isFinished(cards[at].status) { startTimer(at, now: now) }
         return same.id
@@ -92,7 +95,14 @@ public struct CardDeck: Equatable, Sendable {
         if !Self.isFinished(status) { cards[at].timer = .idle } else if !wasFinished { startTimer(at, now: now) }
     }
 
-    public mutating func close(_ id: Int) { cards.removeAll { $0.id == id } }
+    /// By its owner.
+    public mutating func close(_ id: Int, now: Date) {
+        remove(id)
+        closed.insert(id)
+        if let at = asked.lastIndex(where: { $0.id == id }) { asked[at].at = now }
+    }
+
+    public mutating func remove(_ id: Int) { cards.removeAll { $0.id == id } }
 
     /// The time stands while the card is pinned or the pointer is over it, and goes on from there.
     public mutating func pin(_ id: Int, _ isPinned: Bool, now: Date) { hold(id, now: now) { $0.isPinned = isPinned } }

@@ -10,13 +10,27 @@ public struct GateRequest: Equatable, Sendable {
     public var previous: String
     /// When its last word was said.
     public var end: Double
+    /// Its end is a question by its mark or its sound.
+    public var isAsked = false
+
+    /// Whether an answer to `draft`, asked before the question was over, answers this one too. One word more or less may turn
+    /// a question round, another ending of a word does not.
+    public func isAnswered(by draft: GateRequest) -> Bool {
+        let own = QuestionCue.words(utterance), other = QuestionCue.words(draft.utterance)
+        return voice == draft.voice && isAsked && previous == draft.previous && abs(end - draft.end) <= 1 && own.count == other.count
+            && zip(own, other).allSatisfy { one, two in one == two || Stemmer.term(one).map { $0 == Stemmer.term(two) } == true }
+    }
 }
 
 /// Remembers what is said and hands over what may be a question, one at a time. Times as in `UtteranceJoiner`.
 public struct GateQueue: Sendable {
     public enum Skip: String, Sendable { case filler, context, overload, echo }
 
-    private struct Line { var number: Int, said: Utterance }
+    private struct Line {
+        var number: Int, said: Utterance
+        /// Somebody has been asked about it.
+        var isJudged = false
+    }
     private struct Waiting {
         /// The numbers of the lines it is made of.
         var lines: [Int]
@@ -61,7 +75,7 @@ public struct GateQueue: Sendable {
         let isReply = said.voice == .them && lines.contains { line in
             line.said.voice == .me && !isEcho(line.said) && (0...Self.replySeconds).contains(said.start - line.said.end)
         }
-        let verdict = QuestionCue.verdict(said.text, isReply: isReply)
+        let cue = QuestionCue.verdict(said.text, isReply: isReply), verdict = said.isAsked && cue != .filler ? .candidate : cue
         if let unfinished, said.start > unfinished.until { self.unfinished = nil }
         let goesOn = unfinished?.what.said.voice == said.voice
         if verdict == .filler && !goesOn { return .filler }
@@ -73,6 +87,20 @@ public struct GateQueue: Sendable {
             return wait(Self.join(begun, Waiting(lines: [count], said: said)), now: now)
         }
         return verdict == .candidate ? wait(Waiting(lines: [count], said: said), now: now) : .context
+    }
+
+    /// A question of the others ended there, and nobody knew when it was added. False when somebody has been asked about it
+    /// already, or there is none.
+    public mutating func asked(at: Double, now: Double) -> Bool {
+        guard let index = lines.lastIndex(where: { $0.said.voice == .them && Utterance.isEnd($0.said.end, near: at) }), !lines[index].isJudged else { return false }
+        let number = lines[index].number
+        lines[index].said.isAsked = true
+        if let place = waiting.firstIndex(where: { $0.lines.last == number }) {
+            waiting[place].said.isAsked = true
+        } else if !waiting.contains(where: { $0.lines.contains(number) }) {
+            _ = wait(Waiting(lines: [number], said: lines[index].said), now: now)
+        }
+        return true
     }
 
     /// Lets those of the owner go on whose time has come, and names those that were an echo. `othersSince`: when the others
@@ -100,9 +128,20 @@ public struct GateQueue: Sendable {
         let next = waiting.remove(at: waiting.firstIndex { $0.said.voice == .them } ?? 0)
         count += 1
         asked = (count, next)
+        for index in lines.indices where next.lines.contains(lines[index].number) { lines[index].isJudged = true }
         let words = next.said.text.split(separator: " ")
         let before = previous.flatMap { now - $0.at <= Self.previousSeconds ? $0.text : nil } ?? ""
-        return GateRequest(id: count, voice: next.said.voice, utterance: words.suffix(Self.mostWords).joined(separator: " "), context: context(of: next, words), previous: before, end: next.said.end)
+        return GateRequest(id: count, voice: next.said.voice, utterance: words.suffix(Self.mostWords).joined(separator: " "), context: context(of: next, words), previous: before, end: next.said.end, isAsked: next.said.endsAsQuestion)
+    }
+
+    /// What `next` will say if the last of these is the next question. Changes nothing.
+    public func foresee(_ said: [Utterance], now: Double) -> GateRequest? {
+        guard let last = said.last else { return nil }
+        var then = self
+        for before in said.dropLast() { then.add(before, now: now) }
+        (then.asked, then.waiting) = (nil, [])
+        then.add(last, now: now)
+        return then.next(now: now)
     }
 
     /// The question for a card, if it was one. `verdict` is nil when the model has not answered: then an obvious question
@@ -119,7 +158,7 @@ public struct GateQueue: Sendable {
             remember(question.text, now: now)
             return question
         case nil:
-            guard QuestionCue.isObvious(asked.what.said.text) else { return nil }
+            guard asked.what.said.isAsked || QuestionCue.isObvious(asked.what.said.text) else { return nil }
             let words = asked.what.said.text.split(separator: " ").suffix(Self.mostWords).joined(separator: " ")
             let question = GateQuestion(asked: words, mode: mode)
             remember(question.text, now: now)
@@ -153,6 +192,7 @@ public struct GateQueue: Sendable {
         both.lines += second.lines
         both.said.text += " " + second.said.text
         both.said.end = second.said.end
+        both.said.isAsked = second.said.isAsked
         return both
     }
 

@@ -45,16 +45,22 @@ public enum AnswerPrompt {
     /// The notes are numbered from `first`, and `notes` are those that have got in, in that order. A process remembers its
     /// earlier messages, so a number must not come twice, and the map is only needed once.
     public static func message(_ request: AnswerRequest, first: Int = 1, withMap: Bool = true) -> (text: String, notes: [NoteHit]) {
-        var parts = ["<settings mode=\"\(request.mode == .work ? "work" : "interview")\" length=\"\(name(request.length))\"/>"]
+        var parts = [settings(request.mode, request.length)]
         if withMap && !request.map.isEmpty { parts.append("<map>\n\(CleanText.inside(request.map))\n</map>") }
-        if !request.earlier.isEmpty {
-            let lines = request.earlier.map { "Q: \(CleanText.inside($0.question))\nA: \(CleanText.inside($0.answer))" }
-            parts.append("<earlier>\n\(lines.joined(separator: "\n"))\n</earlier>")
-        }
+        parts += earlier(request.earlier)
         parts.append("<question>\(CleanText.inside(request.question))</question>")
         let notes = fitting(request.notes)
         if !notes.isEmpty { parts.append("<notes>\n\(numbered(notes, first: first))\n</notes>") }
         return (parts.joined(separator: "\n"), notes)
+    }
+
+    static func settings(_ mode: HintMode, _ length: HintLength) -> String { "<settings mode=\"\(mode == .work ? "work" : "interview")\" length=\"\(name(length))\"/>" }
+
+    /// One part, or none.
+    static func earlier(_ earlier: [AnswerRequest.Earlier]) -> [String] {
+        if earlier.isEmpty { return [] }
+        let lines = earlier.map { "Q: \(CleanText.inside($0.question))\nA: \(CleanText.inside($0.answer))" }
+        return ["<earlier>\n\(lines.joined(separator: "\n"))\n</earlier>"]
     }
 
     /// As many as there is room for.

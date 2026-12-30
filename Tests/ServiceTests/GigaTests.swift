@@ -49,6 +49,16 @@ struct GigaTests {
         #expect(kill(pid, 0) != 0 && ContinuousClock.now - start < .seconds(3))
     }
 
+    @Test func aPackedModelComesOutAsItWas() throws {
+        let place = try Place(), packed = place.url.appendingPathComponent("a.gz"), whole = place.url.appendingPathComponent("a")
+        // "moon base" forty times, packed by gzip with its name.
+        try #require(Data(base64Encoded: "H4sICB5UNGsAA2EAy83Pz1NISixOzR1l0JIBAMn07DBoAQAA")).write(to: packed)
+        try Gunzip.unpack(packed, to: whole, most: 360)
+        #expect(try String(contentsOf: whole, encoding: .utf8) == String(repeating: "moon base", count: 40))
+        #expect(throws: Gunzip.Problem.self) { try Gunzip.unpack(packed, to: whole, most: 359) }
+        #expect(throws: Gunzip.Problem.self) { try Gunzip.unpack(whole, to: packed, most: 360) }
+    }
+
     @Test func aSetIsThereWhenAllOfItIs() async throws {
         let place = try Place(), content = place.url.appendingPathComponent("content")
         let specs = try [1000, 3000, 6000].map { size in

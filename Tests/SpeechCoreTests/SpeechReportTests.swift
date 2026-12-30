@@ -5,7 +5,8 @@ import Testing
 struct SpeechReportTests {
     private let reports: [SpeechReport] = [
         .phrase(track: 1, start: 0.5, end: 2, text: "The \"moon\"\nbase? Лунная база", asked: 1.5), .progress(percent: 40),
-        .ready, .speech(track: 0, start: 1.25), .quiet(track: 1), .lag(track: 0, dropped: 10), .done
+        .ready, .speech(track: 0, start: 1.25), .quiet(track: 1), .lag(track: 0, dropped: 10),
+        .asked(track: 0, at: 1.5), .mark(track: 0, kind: .confirmed, at: 1.5, heard: 2, text: "Who pays?"), .done
     ]
 
     @Test func linesComeInAnyPieces() throws {
@@ -32,7 +33,7 @@ struct SpeechReportTests {
         #expect(SpeechArguments(order.words) == order)
         #expect(SpeechArguments(order.words.dropFirst(2)) == nil && SpeechArguments(order.words + ["--spin"]) == nil)
         // Live there are no tracks, and only then.
-        let live = SpeechArguments(live: files, threads: 3)
+        let live = SpeechArguments(live: files, quick: "/models/quick 1", threads: 3)
         #expect(SpeechArguments(live.words) == live && SpeechArguments(live.words + ["/a/me.m4a"]) == nil)
         #expect(SpeechArguments(SpeechArguments(files: files, tracks: []).words) == nil)
     }

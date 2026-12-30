@@ -15,12 +15,15 @@ protocol TextEngines: Sendable {
     func summarize(_ lines: [String], progress: @escaping SpeechProgress) async throws -> String
     /// The program that listens for the hints. Its model has to be here already. `isBeside`: a transcript is being written too.
     func liveSpeech(isBeside: Bool) async throws -> LiveSpeech.Launch
+    /// Downloads what makes the hints quicker. True when `liveSpeech` has another answer now.
+    func bringQuickEar() async throws -> Bool
     /// Waits a moment for what has been told to stop. For the end of the app.
     func settle()
 }
 
 extension TextEngines {
     func liveSpeech(isBeside: Bool) async throws -> LiveSpeech.Launch { throw SpeechProblem.notHere }
+    func bringQuickEar() async throws -> Bool { false }
 }
 
 /// All models work on this Mac, nothing of a meeting leaves it.
@@ -57,6 +60,8 @@ struct LocalEngines: TextEngines {
     }
 
     func liveSpeech(isBeside: Bool) async throws -> LiveSpeech.Launch { try await GigaSpeech(files: files, helper: helper).live(isBeside: isBeside) }
+
+    func bringQuickEar() async throws -> Bool { try await GigaSpeech(files: files, helper: helper).bringQuickEar() }
 
     func summarize(_ lines: [String], progress: @escaping SpeechProgress) async throws -> String {
         guard let binary = server else { throw LlamaServer.Problem.missing }

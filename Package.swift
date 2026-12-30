@@ -2,22 +2,24 @@
 import Foundation
 import PackageDescription
 
-// scripts/build-native.sh puts whisper.cpp and ONNX Runtime there. Without them everything else still builds and the app
+// scripts/build-native.sh puts whisper.cpp, ONNX Runtime and TinyASR there. Without them everything else still builds and the app
 // says that it cannot transcribe.
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 func isBuilt(_ name: String) -> Bool { FileManager.default.fileExists(atPath: root + "/Vendor/\(name).xcframework") }
 let hasWhisper = isBuilt("whisper")
 let speech: [Target] = hasWhisper ? [.binaryTarget(name: "whisper", path: "Vendor/whisper.xcframework")] : []
 let speechDependencies: [Target.Dependency] = hasWhisper ? ["whisper"] : []
+// Hears questions beside GigaAM. The program works without it.
+let quick: [Target] = isBuilt("tinyasr") ? [.binaryTarget(name: "tinyasr", path: "Vendor/tinyasr.xcframework")] : []
 // GigaAM on ONNX Runtime, in a process of its own.
 let helper: [Target] = isBuilt("onnxruntime") ? [
     .binaryTarget(name: "onnxruntime", path: "Vendor/onnxruntime.xcframework"),
     // Only the headers are used: the program loads the library itself, after it has shut the network.
     .executableTarget(
-        name: "ithildin-speech", dependencies: ["SpeechCore", "onnxruntime"], path: "Sources/IthildinSpeech",
+        name: "ithildin-speech", dependencies: ["SpeechCore", "onnxruntime"] + quick.map { .target(name: $0.name) }, path: "Sources/IthildinSpeech",
         linkerSettings: [.unsafeFlags(["-Xlinker", "-dead_strip_dylibs"])]
     )
-] : []
+] + quick : []
 
 let package = Package(
     name: "Ithildin",

@@ -6,7 +6,8 @@ public struct HeardPhrase: Equatable, Sendable {
     public var voice: Voice
     public var start, end: Double
     public var text: String
-    /// When its last question mark was heard, if somebody knows.
+    /// When its last question mark was heard, if somebody knows. At its very end: by its sound it is a question, whatever the
+    /// text says.
     public var asked: Double?
 
     public init(voice: Voice, start: Double, end: Double, text: String, asked: Double? = nil) {
@@ -23,8 +24,11 @@ public struct Utterance: Equatable, Sendable {
     public var voice: Voice
     public var start, end: Double
     public var text: String
+    /// It sounded like a question. The text may lack the mark.
+    public var isAsked = false
 
-    public init(voice: Voice, start: Double, end: Double, text: String) {
+    public init(voice: Voice, start: Double, end: Double, text: String, isAsked: Bool = false) {
+        self.isAsked = isAsked
         self.voice = voice
         self.start = start
         self.end = end
@@ -32,7 +36,11 @@ public struct Utterance: Equatable, Sendable {
     }
 
     /// Whether the last sentence ends with a question mark.
-    public var endsAsQuestion: Bool { Self.endsAsQuestion(text) }
+    public var endsAsQuestion: Bool { isAsked || Self.endsAsQuestion(text) }
+
+    /// Whether a question that ended at about this moment was the end of something said until `end`. Such times are rather too
+    /// early than too late.
+    static func isEnd(_ end: Double, near at: Double) -> Bool { at > end - 0.7 && at < end + 0.3 }
 
     static func endsAsQuestion(_ text: String) -> Bool { text.last { !" \n\"»”)!.…".contains($0) } == "?" }
 }

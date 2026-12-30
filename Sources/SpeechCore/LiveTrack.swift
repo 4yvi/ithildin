@@ -12,6 +12,8 @@ public struct LiveTrack {
     static let longestGap = 0.3, longestWayBack = 1.0
     /// Enough to end a phrase. The rest of a long gap does not have to be listened to.
     static let longestSilence = 1.0
+    /// The end of a word may be told so much too early, and so much too late.
+    public static let early = 0.7, late = 0.3
 
     private var cutter = SpeechCutter(isLive: true)
     /// Which moment a sample belongs to, for this one and all that follow.
@@ -46,6 +48,49 @@ public struct LiveTrack {
         return pieces + [.quiet]
     }
 
+    /// All that is being said right now, and until when.
+    public var open: (samples: [Float], start: Double, end: Double)? {
+        cutter.open.map { ($0.samples, time(ofSpeech: $0.start), time(of: cutter.position)) }
+    }
+
+    public func hasSpeech(from start: Double, to end: Double) -> Bool {
+        // After a gap a later moment may have an earlier sample.
+        let low = sample(at: start), high = sample(at: end)
+        return low < high && cutter.hasSpeech(in: low..<high)
+    }
+
+    /// Whether a word that ended at this moment belongs to what is being said right now. Not in its first instant: that is still
+    /// the word before.
+    public func isOpen(at time: Double) -> Bool { cutter.speechStart.map { time > self.time(of: $0) + 0.15 } ?? false }
+
+    /// Whether the speaker has paused after that word, for now. The end told for it may be a little early or late.
+    public func hasPause(after end: Double) -> Bool {
+        pause(after: end) != nil
+    }
+
+    private func pause(after end: Double) -> Range<Int>? {
+        guard isOpen(at: end), let pause = cutter.pause else { return nil }
+        // One that began long after it comes after other words.
+        return time(of: pause.upperBound) >= end - 0.1 && time(of: pause.lowerBound) <= end + Self.early ? pause : nil
+    }
+
+    /// Somebody else has heard that a sentence ends at `end`, and perhaps the first word after it. Nil when that has been
+    /// handed out already. Without a word after it, also when nobody pauses right now: the question may still go on.
+    public mutating func cut(after end: Double, before next: Double?) -> Event? {
+        guard isOpen(at: end) else { return nil }
+        let place: Range<Int>?
+        if let next {
+            // Those times are about right, not more.
+            let low = min(sample(at: end - 0.1), cutter.position)
+            place = cutter.quietest(in: low..<min(max(sample(at: next + 0.05), low), cutter.position))
+        } else {
+            place = pause(after: end)
+        }
+        guard let place, let chunk = cutter.cut(in: place) else { return nil }
+        isTold = false
+        return piece(chunk)
+    }
+
     private mutating func listen(_ samples: [Float], _ probability: (ArraySlice<Float>) throws -> Double) rethrows -> [Event] {
         var events = try cutter.add(samples, probability: probability).map(piece)
         if !events.isEmpty { isTold = false }
@@ -72,6 +117,11 @@ public struct LiveTrack {
     private func time(ofSpeech start: Int) -> Double {
         let air = SpeechSegmenter.padding
         return time(of: start + air) - Double(air) / Double(LiveFrame.sampleRate)
+    }
+
+    private func sample(at time: Double) -> Int {
+        guard let anchor = anchors.last(where: { $0.time <= time }) ?? anchors.first else { return 0 }
+        return max(anchor.sample + Int((time - anchor.time) * Double(LiveFrame.sampleRate)), 0)
     }
 
     private func time(of sample: Int) -> Double {

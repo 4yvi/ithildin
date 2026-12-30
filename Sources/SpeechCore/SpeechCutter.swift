@@ -17,6 +17,12 @@ public struct SpeechCutter {
     private var offset = 0
     /// How much of the track has been looked at. Never more than there is.
     public private(set) var position = 0
+    /// How likely each of the last windows was speech, up to `position`.
+    private var heard: [Double] = []
+    /// About ten seconds, and what counts as speech at all.
+    private static let mostHeard = 320, speech = 0.35
+    /// Windows.
+    static let shortestPause = 3
 
     public init(isLive: Bool = false) { segmenter = SpeechSegmenter(isLive: isLive) }
 
@@ -43,9 +49,48 @@ public struct SpeechCutter {
         return chunks
     }
 
+    /// All that is being said right now.
+    var open: SpeechChunk? { speechStart.map { SpeechChunk(start: $0, samples: Array(samples[max($0 - offset, 0)..<max(position - offset, $0 - offset, 0)])) } }
+
+    /// Whether anything was said there, as far as anybody remembers.
+    func hasSpeech(in range: Range<Int>) -> Bool { windows(in: range).contains { heard[$0] >= Self.speech } }
+
+    /// The pause that goes on right now, once it is a tenth of a second long.
+    var pause: Range<Int>? {
+        let count = heard.reversed().prefix { $0 < Self.speech }.count
+        return count >= Self.shortestPause ? begin(ofWindow: heard.count - count)..<position : nil
+    }
+
+    /// The quietest place of this range, the last of several.
+    func quietest(in range: Range<Int>) -> Range<Int>? {
+        let windows = windows(in: range)
+        guard let lowest = windows.map({ heard[$0] }).min(), let last = windows.last(where: { heard[$0] <= lowest + 0.05 }) else { return nil }
+        // Without any silence it is the moment before the next word.
+        let first = lowest < Self.speech ? windows.prefix(through: last).reversed().prefix { heard[$0] <= lowest + 0.05 }.last ?? last : last
+        return begin(ofWindow: first)..<begin(ofWindow: last + 1)
+    }
+
+    /// Ends what is being said in this silence.
+    mutating func cut(in silence: Range<Int>) -> SpeechChunk? {
+        // Not right after the last sound, but not far from it either.
+        let place = silence.lowerBound + min(silence.count / 2, 4 * Self.window)
+        guard let span = segmenter.cut(at: min(place, position)) else { return nil }
+        defer { forget() }
+        return cut([span]).first
+    }
+
+    private func begin(ofWindow index: Int) -> Int { position - (heard.count - index) * Self.window }
+
+    private func windows(in range: Range<Int>) -> Range<Int> {
+        let first = begin(ofWindow: 0), low = max(range.lowerBound - first, 0) / Self.window
+        return min(low, heard.count)..<min(max((range.upperBound - first + Self.window - 1) / Self.window, low), heard.count)
+    }
+
     private mutating func look(_ probability: (ArraySlice<Float>) throws -> Double) rethrows -> [SpeechChunk] {
         let begin = position - offset, end = min(begin + Self.window, samples.count)
-        let spans = segmenter.process(try probability(samples[begin..<end]), at: position)
+        heard.append(try probability(samples[begin..<end]))
+        if heard.count > Self.mostHeard { heard.removeFirst(heard.count - Self.mostHeard) }
+        let spans = segmenter.process(heard[heard.count - 1], at: position)
         position = offset + end
         return cut(spans)
     }

@@ -12,11 +12,17 @@ final class LiveSpeech {
         /// Somebody has begun to speak. A phrase or `quiet` follows.
         case speech(Voice, start: Double)
         case phrase(HeardPhrase)
+        /// What a phrase that is still being said will be, if a question ends here. A dropped `mark` takes it back.
+        case draft(HeardPhrase)
+        /// A question ended there, in a phrase that was told already.
+        case asked(Voice, at: Double)
         /// Nobody speaks, and it was no phrase. Also the last answer to a flush, and what is told when the helper breaks.
         case quiet(Voice)
         /// Nothing comes until the next `ready`, if there is one: `isOn` tells whether it goes on trying. Why, for the owner to
         /// read.
         case failed(String)
+        /// What TinyASR has heard of a question mark, and that the next helpers go without it.
+        case mark(QuickSignal), lostQuickEar(String)
     }
 
     /// The program with the files of its model.
@@ -26,9 +32,9 @@ final class LiveSpeech {
         var quality = DispatchQoS.QoSClass.userInitiated
 
         /// A recording that is written down at the same time gets most of the Mac.
-        init(program: URL, files: [SpeechArguments.Part: String], isBeside: Bool) {
+        init(program: URL, files: [SpeechArguments.Part: String], quick: String? = nil, isBeside: Bool) {
             self.program = program
-            arguments = SpeechArguments(live: files, threads: isBeside ? 2 : min(3, max(2, ProcessInfo.processInfo.activeProcessorCount - 2)))
+            arguments = SpeechArguments(live: files, quick: quick, threads: isBeside ? 2 : min(3, max(2, ProcessInfo.processInfo.activeProcessorCount - 2)))
             quality = isBeside ? .utility : .userInitiated
         }
     }
@@ -56,6 +62,8 @@ final class LiveSpeech {
     /// What comes from an earlier helper is not for us any more.
     private var number = 0
     private var work: Task<Void, Never>?
+    /// A helper with TinyASR has broken. Whoever was to blame, until `stop` there is none any more.
+    private var hasLostQuickEar = false
     private var failures = 0, readyAt: Double?
     /// Between two tries.
     private var isResting = false
@@ -74,7 +82,7 @@ final class LiveSpeech {
     /// Somebody wants to listen now. That is also a reason not to wait for the next try any longer.
     func start() {
         if isOn && !(isResting && failures > 1) { return }
-        if !isOn { (isOn, failures) = (true, 0) }
+        if !isOn { (isOn, failures, hasLostQuickEar) = (true, 0, false) }
         run(after: 0)
     }
 
@@ -130,7 +138,7 @@ final class LiveSpeech {
             // Cancelled when somebody has begun to speak: then the next silence is waited for.
             guard let self, !Task.isCancelled else { return }
             self.wantsFresh = false
-            guard let new, new != self.current else { return }
+            guard let new = new.map(self.withoutLost), new != self.current else { return }
             let old = self.child
             do { try self.begin(new, self.number + 1) } catch { return NSLog("Ithildin keeps its live speech helper: %@", error.localizedDescription) }
             self.number += 1
@@ -173,13 +181,19 @@ final class LiveSpeech {
                 if let self, self.number == number { self.isResting = false }
                 let launch = try await launch()
                 guard let self, self.number == number else { return }
-                try self.begin(launch, number)
+                try self.begin(self.withoutLost(launch), number)
             } catch {
                 guard let self, self.number == number else { return }
                 // Files that are missing do not come by trying again.
                 self.fail(error.localizedDescription)
             }
         }
+    }
+
+    private func withoutLost(_ launch: Launch) -> Launch {
+        var launch = launch
+        if hasLostQuickEar { launch.arguments.quick = nil }
+        return launch
     }
 
     private func begin(_ launch: Launch, _ number: Int) throws {
@@ -219,12 +233,19 @@ final class LiveSpeech {
             // Whoever waits for the phrase still hears that it is over.
             let isGood = isPossible(start) && isPossible(end) && start <= end
             onEvent(isGood ? .phrase(HeardPhrase(voice: voice, start: start, end: end, text: text, asked: asked.map { min(max($0, start), end) })) : .quiet(voice))
+        case .draft(let track, let start, let end, let text):
+            guard let voice = Voice(rawValue: track), isPossible(start), isPossible(end), start <= end else { return }
+            onEvent(.draft(HeardPhrase(voice: voice, start: start, end: end, text: text, asked: end)))
         case .quiet(let track):
             guard let voice = Voice(rawValue: track) else { return }
             fellSilent(voice)
             onEvent(.quiet(voice))
         case .lag(let track, let dropped):
             NSLog("Ithildin is too slow to listen: %.0f seconds of side %d are lost", dropped, track)
+        case .asked(let track, let at):
+            guard let voice = Voice(rawValue: track), isPossible(at) else { return }
+            onEvent(.asked(voice, at: at))
+        case .mark(_, let kind, let at, let heard, let text): onEvent(.mark(QuickSignal(kind: kind, at: at, heard: heard, text: text)))
         case .progress, .done: break
         }
     }
@@ -242,6 +263,10 @@ final class LiveSpeech {
         if let readyAt, feed.now - readyAt >= Self.calm { failures = 0 }
         readyAt = nil
         failures += 1
+        if current?.arguments.quick != nil, !hasLostQuickEar {
+            hasLostQuickEar = true
+            onEvent(.lostQuickEar(end.lastLine))
+        }
         hush()
         // Whoever has heard that may have stopped it.
         if number != self.number { return }

@@ -3,6 +3,7 @@ import Foundation
 import HintCore
 import IthildinKit
 import NotchCore
+import SpeechCore
 import Synchronization
 import Testing
 @testable import Ithildin
@@ -35,6 +36,9 @@ private final class FakeSpeech: HintSpeech {
     func refresh() {}
 
     func say(_ text: String, _ voice: Voice = .them) { onEvent(.phrase(HeardPhrase(voice: voice, start: feed.now - 1, end: feed.now, text: text))) }
+    /// It sounds like a question already.
+    func begin(_ text: String) { onEvent(.draft(HeardPhrase(voice: .them, start: feed.now - 3, end: feed.now, text: text, asked: feed.now))) }
+    func takeBack() { onEvent(.mark(QuickSignal(kind: .dropped, at: feed.now, heard: feed.now))) }
 }
 
 private final class FakeEar: HintEar {
@@ -52,17 +56,18 @@ private final class Stage {
     let folder: URL, claude: FakeClaude, recorder = FakeRecorder(), speech = FakeSpeech(), call = FakeEar(), microphone = FakeEar(), time = Shared(Date())
     let service: HintService
 
-    init() throws {
+    /// `direct`: what a script does with a message that asks for both at once. Without it, it does not keep to the form.
+    init(direct: String = "say 'L: On Friday'", limits: ClaudePool.Limits = .init()) throws {
         folder = try temporaryFolder()
         let notes = folder.appendingPathComponent("notes"), folder = folder
         try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
         try Data("# Dome\nThe glass of the dome arrives on Friday".utf8).write(to: notes.appendingPathComponent("dome.md"))
         claude = try FakeClaude(answer: #"""
-        case "$line" in *utterance*) say '{\"q\":true,\"question\":\"When does the glass arrive?\",\"terms\":[\"glass\"],\"kind\":\"notes\"}';; *) say 'L: On Friday\nS: 1';; esac
+        case "$line" in *"<heard"*) \#(direct);; *utterance*) say '{\"q\":true,\"question\":\"When does the glass arrive?\",\"terms\":[\"glass\"],\"kind\":\"notes\"}';; *) say 'L: On Friday\nS: 1';; esac
         """#)
         let binary = claude.binary, speech = speech, call = call, microphone = microphone, time = time
         let world = HintWorld(
-            now: { time.value }, claude: { binary },
+            now: { time.value }, claude: { binary }, limits: limits,
             projects: { ProjectList(home: homeFolder(folder.appendingPathComponent("home")), environment: [:], userHome: folder, recordings: $0) },
             speech: { launch in
                 speech.launch = launch
@@ -80,6 +85,10 @@ private final class Stage {
         (recorder.running, recorder.recordingFolder, recorder.recordingSince) = (OngoingCall(since: time.value, eventID: nil), recording, time.value)
         service.recorderChanged()
     }
+
+    /// How many of those who answer in one go have woken up. Later their answers count too.
+    private(set) var awake = 0
+    func count(_ event: String, _ fields: [String: Any]) { if event == "usage", fields["role"] as? String == "direct" { awake += 1 } }
 
     func end() async throws {
         service.stop()
@@ -159,6 +168,108 @@ struct HintServiceTests {
         service.recorderChanged()
         #expect(service.hints.phase == .off && service.states.isEmpty && !stage.speech.isOn && !stage.recorder.watchesForHints)
         try await until { !stage.call.isOpen && !stage.microphone.isOpen }
+        try await stage.end()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aQuestionIsToldFromTheRestAndAnsweredInOneGo() async throws {
+        let answer = #"""
+        case "$line" in *"right?<"*) say '-';; *"of the?<"*) say '+';; *"pays for it?<"*) say 'F: Who pays for the glass? | glass, arrives';; \
+        *) say 'Q: When does the glass arrive?\nL: On Friday\nS: 1';; esac
+        """#
+        let stage = try Stage(direct: answer), service = stage.service
+        var journal: [String] = []
+        service.journal = { event, fields in
+            journal.append(event)
+            stage.count(event, fields)
+        }
+        try stage.record()
+        service.setOn(true)
+        // The processes and the notes are ready.
+        try await until { service.indexedFiles != nil && service.hints.phase != .starting && stage.awake >= 3 }
+        func heard(_ word: String) -> Int { stage.claude.lines("heard").count { $0.contains(word) } }
+        stage.speech.say("The glass is late, right?")
+        try await until { journal.contains("direct") }
+        #expect(service.cards.isEmpty)
+        // Its other half comes later, and both go together.
+        stage.speech.say("And when does the glass of the?")
+        try await until { journal.count { $0 == "direct" } == 2 }
+        stage.speech.say("dome arrive?")
+        try await until { service.cards.first?.status == .done }
+        #expect(service.cards[0].question == "When does the glass arrive?" && service.cards[0].body.source.contains("dome.md"))
+        #expect(heard("utterance") == 0 && heard("<question>") == 0 && heard("of the? dome arrive?") == 1)
+        // Asked again after it was closed.
+        service.close(service.cards[0].id)
+        stage.speech.say("So when does the glass arrive?")
+        try await until { journal.contains("dropped") }
+        #expect(service.cards.isEmpty)
+        stage.speech.say("Who pays for it?")
+        try await until { service.cards.first?.status == .done }
+        #expect(service.cards[0].question == "Who pays for the glass?" && heard("utterance") == 0 && heard("<question>") == 1)
+        try await stage.end()
+    }
+
+    /// The gate gets it instead, and what comes later comes to nobody.
+    @Test(.timeLimit(.minutes(1))) func aDirectAnswerThatIsLateIsNoSecondOne() async throws {
+        var limits = ClaudePool.Limits()
+        (limits.head, limits.gate) = (.milliseconds(300), .seconds(20))
+        let stage = try Stage(direct: #"sleep 1; say 'Q: Which glass?\nL: Late\nS: 1'"#, limits: limits), service = stage.service
+        service.journal = stage.count
+        try stage.record()
+        service.setOn(true)
+        try await until { service.indexedFiles != nil && service.hints.phase != .starting && stage.awake >= 3 }
+        stage.speech.say("And when does the glass arrive?")
+        try await until { service.cards.first?.status == .done }
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(service.cards.map(\.body.lead) == ["On Friday"] && service.hints.trouble == nil)
+        // Switched off in the middle of the next one.
+        stage.speech.say("And who has made the glass?")
+        try await until { stage.claude.lines("heard").count { $0.contains("<heard") } == 2 }
+        service.setOn(false)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(service.cards.count == 1 && service.hints.phase == .off)
+        try await stage.end()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func anEarlyAnswerWaitsForItsQuestion() async throws {
+        let answer = #"""
+        case "$line" in *"captain?<"*) say 'F: Who is the captain of the rocket? | captain';; *"pilot"*) say 'Q: Is that wrong?\nL: Wrong\nS: 1';; \
+        *) say 'Q: When does the glass arrive?\nL: On Friday\nS: 1';; esac
+        """#
+        let stage = try Stage(direct: answer), service = stage.service
+        var journal: [String] = []
+        service.journal = { event, fields in
+            journal.append(event)
+            stage.count(event, fields)
+        }
+        func count(_ event: String) -> Int { journal.count { $0 == event } }
+        func asked() -> Int { stage.claude.lines("heard").count { $0.contains("<heard") } }
+        try stage.record()
+        service.setOn(true)
+        try await until { service.indexedFiles != nil && service.hints.phase != .starting && stage.awake >= 3 }
+        // Whole before anybody knows that it is a question.
+        stage.speech.begin("And when does the glass arrive?")
+        try await until { asked() == 1 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(service.cards.isEmpty && count("direct") == 0 && count("question") == 0)
+        stage.speech.say("And when does the glass arrive?")
+        try await until { service.cards.first?.status == .done }
+        #expect(service.cards[0].body.lead == "On Friday" && asked() == 1)
+        // It was none, and then it goes on with other words. A third one is not asked too early.
+        stage.speech.begin("Who is the pilot of it?")
+        stage.speech.takeBack()
+        try await until { asked() == 2 }
+        stage.speech.begin("Who is the pilot of the rocket?")
+        try await until { asked() == 3 }
+        stage.speech.begin("Who is the pilot of the rocket now?")
+        stage.speech.say("Who is the pilot of the rocket now, the captain?")
+        try await until { service.cards.count == 2 && service.cards.allSatisfy { $0.status == .done } }
+        #expect(Set(service.cards.map(\.question)) == ["When does the glass arrive?", "Who is the captain of the rocket?"] && count("early") == 3 && count("early_dropped") == 2 && asked() == 4)
+        // Switched off while one is on its way.
+        stage.speech.begin("Who has made the glass?")
+        service.setOn(false)
+        stage.speech.say("Who has made the glass?")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(service.cards.count == 2 && count("direct") == 2 && service.hints.trouble == nil)
         try await stage.end()
     }
 

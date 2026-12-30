@@ -30,7 +30,23 @@ struct HintClaudeTests {
         let answer = await pool.answer(request("What of?", [note("The dome is glass")]), isOwn: false) { leads.append($0.lead) }
         guard case .answer(let parser, let notes) = answer else { return #expect(Bool(false), "\(answer)") }
         #expect(parser.body.lead == "Glass" && leads == ["Glass"] && parser.sources.compactMap { notes[$0] }.count == 1)
-        try await until { claude.lines("starts").count == 5 && pool.isWarm }
+        try await until { claude.lines("starts").count == 8 && pool.isWarm }
+        try await claude.end(pool)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func theOneThatHasReadLessIsAsked() async throws {
+        let claude = try FakeClaude(answer: #"say "L: $$""#)
+        let pool = ClaudePool()
+        var awake = 0
+        pool.onUsage = { role, _ in if role == .answer { awake += 1 } }
+        pool.start(claude.binary)
+        try await until { awake == 2 && pool.isWarm }
+        var leads: Set<String> = []
+        for _ in 0..<2 {
+            guard case .answer(let parser, _) = await pool.answer(request("Who?"), isOwn: true, onBody: { _ in }) else { return #expect(Bool(false)) }
+            leads.insert(parser.body.lead)
+        }
+        #expect(leads.count == 2)
         try await claude.end(pool)
     }
 
@@ -43,7 +59,7 @@ struct HintClaudeTests {
         let answer = await pool.answer(request("When?"), isOwn: true) { _ in }
         guard case .answer(let parser, _) = answer else { return #expect(Bool(false), "\(answer)") }
         #expect(parser.body.lead == "Late" && claude.lines("heard").count == 2)
-        try await until { claude.lines("starts").count == 5 && pool.trouble == nil }
+        try await until { claude.lines("starts").count == 8 && pool.trouble == nil }
         try await claude.end(pool)
     }
 
@@ -53,7 +69,7 @@ struct HintClaudeTests {
         pool.start(claude.binary)
         #expect(await pool.answer(request("When?"), isOwn: true) { _ in } == .trouble(.needsLogin))
         #expect(await pool.answer(request("When?"), isOwn: true) { _ in } == .trouble(.needsLogin) && pool.trouble == .needsLogin)
-        #expect(await pool.judge("{}") == nil && claude.lines("starts").count <= 4 && claude.lines("heard").count == 1)
+        #expect(await pool.judge("{}") == nil && claude.lines("starts").count <= 7 && claude.lines("heard").count == 1)
         try await claude.end(pool)
     }
 

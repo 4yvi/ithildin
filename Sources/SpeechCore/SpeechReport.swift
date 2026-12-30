@@ -5,7 +5,8 @@ public enum SpeechReport: Codable, Equatable, Sendable {
     /// Over all tracks.
     case progress(percent: Int)
     /// Something said without a longer pause. `track` counts from 0, the times are seconds from its start,
-    /// or live those of the clock its frames come with. `asked`: only live, when its last question mark was heard.
+    /// or live those of the clock its frames come with. `asked`: only live, when its last question mark was heard, or
+    /// its end when it is a question by its sound, whatever the text says.
     case phrase(track: Int, start: Double, end: Double, text: String, asked: Double? = nil)
     /// Only live: the models are loaded.
     case ready
@@ -13,6 +14,12 @@ public enum SpeechReport: Codable, Equatable, Sendable {
     case speech(track: Int, start: Double)
     /// Nobody speaks any more, and it was no phrase. Comes after every flush too, when everything before it is told.
     case quiet(track: Int)
+    /// What is being said, up to a question mark that may go again. `mark` tells when it does. Otherwise the phrase follows.
+    case draft(track: Int, start: Double, end: Double, text: String)
+    /// A question ended at about this moment, in what has been told already.
+    case asked(track: Int, at: Double)
+    /// What TinyASR has heard of a question mark.
+    case mark(track: Int, kind: QuickSignal.Kind, at: Double, heard: Double, text: String)
     /// Seconds of sound that were given up, because the Mac is too slow.
     case lag(track: Int, dropped: Double)
     /// The last line. Without it the text is not whole, whatever the exit code says.

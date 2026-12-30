@@ -1,19 +1,22 @@
 import Foundation
 import HintCore
 
-/// The processes of Claude Code the hints work with: one that tells questions from the rest and two that answer. They are
-/// started and woken up beforehand, replaced before they remember too much, and started anew when they fail.
+/// The processes of Claude Code the hints work with: two tell questions from the rest, two answer, and three do both at once. They are started and woken up beforehand, replaced before they remember too much, and started anew when they fail.
 @MainActor
 final class ClaudePool {
     struct Limits {
         /// `gate` is for the wait and the answer together.
         var gate = Duration.seconds(3), firstWords = Duration.seconds(6), answer = Duration.seconds(20), warmUp = Duration.seconds(20)
+        /// Until a direct answer has said what it is.
+        var head = Duration.seconds(3)
         /// For everything a deep search does.
         var deep = Duration.seconds(25)
         /// A question waits this long for a process that is ready.
         var wait = Duration.seconds(25)
         /// After so many answers, or so many tokens read for one, a fresh process takes over.
         var gateTurns = 40, answerTurns = 8, gateTokens = 20_000, answerTokens = 30_000
+        /// The more it has read, the later comes the first line, and a direct answer is all about that.
+        var directTokens = 9_000
         /// Starts after a failure within `failureWindow`.
         var restarts = 3, failureWindow = Duration.seconds(300)
         /// When nobody has said how long the limit lasts.
@@ -96,7 +99,7 @@ final class ClaudePool {
         (self.binary, block, limitEnds, deadRoles) = (binary, nil, nil, [])
         run += 1
         // Of each a second one stands by.
-        slots = [Slot(.gate), Slot(.gate), Slot(.answer), Slot(.answer)]
+        slots = [Slot(.gate), Slot(.gate), Slot(.answer), Slot(.answer), Slot(.direct), Slot(.direct), Slot(.direct)]
         let begun = slots
         begun.forEach(fill)
         if !begun.contains(where: { $0.worker != nil }) { return giveUp(.noClaude) }
@@ -159,6 +162,57 @@ final class ClaudePool {
             }
         }
         return last
+    }
+
+    /// Whether `direct` would be asked at once.
+    func isDirectFree() -> Bool {
+        if !mayAsk() { return false }
+        for slot in slots where slot.role == .direct && slot.worker == nil { fill(slot) }
+        return free(.direct) != nil
+    }
+
+    /// Both in one message. `onHead` is told once what it is, `.unknown` when that does not come in time: then the question has
+    /// to go the other way, and what still comes is dropped. Nil without a whole answer after that.
+    func direct(_ request: DirectRequest, onHead: @escaping (DirectParser.Head) -> Void, onBody: @escaping (CardBody) -> Void) async -> ClaudeAnswer? {
+        guard isDirectFree(), let (slot, worker) = free(.direct) else {
+            onHead(.unknown)
+            return nil
+        }
+        worker.isTaken = true
+        let message = DirectPrompt.message(request, first: worker.notes.count + 1)
+        for note in message.notes { worker.notes[worker.notes.count + 1] = note }
+        var parser = DirectParser(mode: request.mode, hasNotes: !message.notes.isEmpty), card = AnswerParser(length: request.length), told: DirectParser.Head?
+        func tell(_ head: DirectParser.Head) {
+            if told != nil { return }
+            told = head
+            onHead(head)
+        }
+        let timer = Task {
+            try? await Task.sleep(for: limits.head)
+            if !Task.isCancelled { tell(.unknown) }
+        }
+        let ending = await worker.process.ask(message.text, patience: .init(words: nil, whole: limits.answer)) { delta in
+            let known = parser.rest.count
+            parser.feed(delta)
+            guard let head = parser.head else { return }
+            tell(head)
+            if case .answer = told { onBody(card.feed(String(parser.rest.dropFirst(known)))) }
+        }
+        timer.cancel()
+        let isFine = settle(ending, slot, worker)
+        guard isFine, case .done(let result) = ending else {
+            tell(.unknown)
+            return nil
+        }
+        parser = DirectParser(mode: request.mode, hasNotes: !message.notes.isEmpty)
+        parser.feed(result.text)
+        parser.finish()
+        tell(parser.head ?? .unknown)
+        guard case .answer = told, case .answer = parser.head else { return nil }
+        card = AnswerParser(length: request.length)
+        card.feed(parser.rest)
+        card.finish()
+        return card.isNone || !card.body.isEmpty ? .answer(card, notes: worker.notes) : nil
     }
 
     /// Looks for what the quick search has not found. One at a time, a second one waits, a third one is dropped.
@@ -283,7 +337,7 @@ final class ClaudePool {
             // Asleep, but well: the limit ends some day.
             if isMine(slot, worker) && worker.process.isUsable && worker.isWarm { release(slot, worker) } else { replace(slot, worker, hasFailed: false) }
         // A gate that is slow once is no reason to do without one.
-        case .silent where slot.role == .gate && worker.isWarm: replace(slot, worker, hasFailed: false)
+        case .silent where [.gate, .direct].contains(slot.role) && worker.isWarm: replace(slot, worker, hasFailed: false)
         case .refused(.busy), .silent, .gone: replace(slot, worker, hasFailed: true)
         }
         return false
@@ -297,7 +351,8 @@ final class ClaudePool {
         // With a limit there is nothing to wake it up with. The next question starts it.
         if slot.worker == nil && block == nil { fill(slot) }
         moveOn(slot)
-        if !slots.contains(where: { $0.role == slot.role && $0.worker != nil }) {
+        // Without the direct ones everything goes on as it would without them.
+        if slot.role != .direct, !slots.contains(where: { $0.role == slot.role && $0.worker != nil }) {
             deadRoles.insert(slot.role)
             let left = waiting.filter { $0.role == slot.role }
             waiting.removeAll { $0.role == slot.role }
@@ -308,7 +363,12 @@ final class ClaudePool {
     private func release(_ slot: Slot, _ worker: Worker) {
         worker.isTaken = false
         guard isMine(slot, worker) else { return }
-        let (turns, tokens) = slot.role == .gate ? (limits.gateTurns, limits.gateTokens) : (limits.answerTurns, limits.answerTokens)
+        let (turns, tokens) = switch slot.role {
+        case .gate: (limits.gateTurns, limits.gateTokens)
+        // Most of what it is asked costs next to nothing.
+        case .direct: (Int.max, limits.directTokens)
+        case .answer, .deep: (limits.answerTurns, limits.answerTokens)
+        }
         if slot.worker === worker && slot.next == nil && (worker.turns >= turns || worker.tokens > tokens) { fill(slot) }
         moveOn(slot)
     }
@@ -327,11 +387,14 @@ final class ClaudePool {
         isWarm = [ClaudeBinary.Role.gate, .answer].allSatisfy { role in slots.contains { $0.role == role && $0.worker?.isWarm == true } }
     }
 
+    /// The one that has read the least: it answers first.
     private func free(_ role: ClaudeBinary.Role) -> (Slot, Worker)? {
+        var best: (Slot, Worker)?
         for slot in slots where slot.role == role {
-            if let worker = slot.worker, worker.isWarm, !worker.isTaken, worker.process.isUsable { return (slot, worker) }
+            guard let worker = slot.worker, worker.isWarm, !worker.isTaken, worker.process.isUsable else { continue }
+            if worker.tokens < best?.1.tokens ?? .max { best = (slot, worker) }
         }
-        return nil
+        return best
     }
 
     private func take(_ role: ClaudeBinary.Role, isOwn: Bool, wait: Duration) async -> Turn {

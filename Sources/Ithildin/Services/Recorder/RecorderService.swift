@@ -27,6 +27,7 @@ final class RecorderService: RecorderProviding {
 
     /// `isTranscribing` is different now: the hints may take more or less of the Mac, see `LiveSpeech.refresh`.
     var onTranscribing: () -> Void = {}
+    private var quickEar: Task<Void, Never>?
     /// The owner has been asked for the sound and has answered.
     var onAccess: () -> Void = {}
     var isTranscribing: Bool { transcriber.isBusy }
@@ -888,7 +889,19 @@ final class RecorderService: RecorderProviding {
         guard canTranscribe(with: .giga) else { throw SpeechProblem.notHere }
         transcriber.files.forgive(.giga)
         try await transcriber.files.wait(for: .giga, progress: progress)
+        bringQuickEar()
         return try await world.engines.liveSpeech(isBeside: isTranscribing)
+    }
+
+    /// Nobody waits for it, and nobody is told when it does not come: the next time it is tried again.
+    private func bringQuickEar() {
+        if quickEar != nil { return }
+        quickEar = Task { [weak self, engines = world.engines] in
+            do {
+                if try await engines.bringQuickEar() { self?.onTranscribing() }
+            } catch { NSLog("Ithildin has not got the model that hears questions sooner: %@", error.localizedDescription) }
+            self?.quickEar = nil
+        }
     }
 
     func transcribe(_ id: String) {

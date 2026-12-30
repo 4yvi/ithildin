@@ -37,7 +37,16 @@ struct GigaSpeech: SpeechEngine {
     /// For the hints, with the same files. `isBeside`: a recording is being written down at the same time.
     func live(isBeside: Bool) async throws -> LiveSpeech.Launch {
         let (helper, parts) = try await ready()
-        return LiveSpeech.Launch(program: helper.program, files: parts, isBeside: isBeside)
+        // Whatever is wrong with that one, the hints work without it.
+        let quick = try? await files.present([ModelCatalog.quickEar])
+        return LiveSpeech.Launch(program: helper.program, files: parts, quick: quick?[ModelCatalog.quickEar.id]?.path, isBeside: isBeside)
+    }
+
+    /// The hints work without it too, only later. True when it has come just now.
+    func bringQuickEar() async throws -> Bool {
+        guard isAvailable, files.mayDownload, try await files.present([ModelCatalog.quickEar]) == nil else { return false }
+        _ = try await files.urls([ModelCatalog.quickEar], { _ in })
+        return true
     }
 
     private func ready() async throws -> (helper: Helper, files: [SpeechArguments.Part: String]) {

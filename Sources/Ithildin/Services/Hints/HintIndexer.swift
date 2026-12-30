@@ -93,6 +93,11 @@ final class HintIndexer: @unchecked Sendable {
         return await search(question.terms + question.earlierTerms)
     }
 
+    /// Before a model has said which words matter.
+    func search(forRarest words: [String], now: Date = Date()) async -> NoteSearch {
+        await onIndex { $0.search($0.rarest(words), now: now) }
+    }
+
     /// The files there are, for the one who looks deeper.
     func listing() async -> String { await onIndex { $0.listing() } }
 

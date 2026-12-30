@@ -6,8 +6,12 @@ import Foundation
 public struct UtteranceJoiner: Sendable {
     private struct Side {
         var open: Utterance?
+        /// Where each of its phrases ended, and how long the text was then.
+        var phrases: [(end: Double, length: Int)] = []
         /// When speech began that has not become a phrase yet. The words of one may still be looked for when the next begins.
         var speaking: [Double] = []
+
+        mutating func go(on next: Utterance?, _ phrases: [(end: Double, length: Int)] = []) { (open, self.phrases) = (next, phrases) }
 
         var deadline: Double? {
             guard let open else { return nil }
@@ -40,6 +44,8 @@ public struct UtteranceJoiner: Sendable {
         var open = sides[phrase.voice]?.open ?? Utterance(voice: phrase.voice, start: phrase.start, end: phrase.end, text: "")
         open.text += (open.text.isEmpty ? "" : " ") + text
         open.end = max(open.end, phrase.end)
+        sides[phrase.voice]?.phrases.append((open.end, open.text.count))
+        open.isAsked = phrase.asked.map { $0 >= phrase.end } ?? false
         sides[phrase.voice]?.open = open
         if open.endsAsQuestion { return close(phrase.voice) }
         if let mark = text.lastIndex(of: "?") {
@@ -60,8 +66,35 @@ public struct UtteranceJoiner: Sendable {
         open.text.removeLast(rest.count)
         open.end = turn
         ready.append(open)
-        sides[phrase.voice]?.open = Utterance(voice: phrase.voice, start: turn, end: phrase.end, text: rest.trimmingCharacters(in: .whitespaces))
+        let next = Utterance(voice: phrase.voice, start: turn, end: phrase.end, text: rest.trimmingCharacters(in: .whitespaces))
+        sides[phrase.voice]?.go(on: next, [(next.end, next.text.count)])
     }
+
+    /// A question ended there, and nobody knew when its phrase was told. False when no phrase of an open utterance ends there.
+    public mutating func asked(_ voice: Voice, at: Double) -> Bool {
+        guard let side = sides[voice], var said = side.open, let index = side.phrases.lastIndex(where: { Utterance.isEnd($0.end, near: at) }) else { return false }
+        let place = side.phrases[index], rest = said.text.dropFirst(place.length).trimmingCharacters(in: .whitespaces)
+        var next: Utterance?
+        if !rest.isEmpty {
+            next = Utterance(voice: voice, start: place.end, end: said.end, text: rest)
+            (said.text, said.end) = (String(said.text.prefix(place.length)), place.end)
+        }
+        said.isAsked = true
+        ready.append(said)
+        let left = side.phrases[(index + 1)...].map { (end: $0.end, length: $0.length - (place.length + 1)) }
+        sides[voice]?.go(on: next, next == nil ? [] : left)
+        return true
+    }
+
+    /// What would be over with this phrase. Changes nothing.
+    public func foresee(_ phrase: HeardPhrase, now: Double) -> [Utterance] {
+        var then = self
+        then.add(phrase)
+        return then.closed(now: now).filter { $0.voice == phrase.voice }
+    }
+
+    /// What this side is still saying.
+    public func open(_ voice: Voice) -> Utterance? { sides[voice]?.open }
 
     /// When this side began to say what has no words yet.
     public func speakingSince(_ voice: Voice) -> Double? { sides[voice]?.speaking.first }
@@ -84,6 +117,6 @@ public struct UtteranceJoiner: Sendable {
 
     private mutating func close(_ voice: Voice) {
         if let open = sides[voice]?.open { ready.append(open) }
-        sides[voice]?.open = nil
+        sides[voice]?.go(on: nil)
     }
 }

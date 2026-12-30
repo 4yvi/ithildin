@@ -161,6 +161,22 @@ struct LiveSpeechTests {
         live.stop()
     }
 
+    /// Nobody knows which of the two models it was.
+    @Test func aBrokenHelperGoesOnWithoutTinyASR() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let program = folder.appendingPathComponent("helper"), live = LiveSpeech(pauses: [0.02]) { .init(program: program, files: [:], quick: "/moon/ear", isBeside: false) }
+        try Data("#!/bin/sh\necho \"$*\" >> '\(folder.path)/starts'\ncase \"$*\" in *--quick*) echo 'no memory' >&2; exit 1;; *) exec cat >/dev/null;; esac\n".utf8).write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        func starts() -> [Bool] { ((try? String(contentsOf: folder.appendingPathComponent("starts"), encoding: .utf8)) ?? "").split(separator: "\n").map { $0.contains("--quick") } }
+        var events: [LiveSpeech.Event] = []
+        live.onEvent = { events.append($0) }
+        live.start()
+        try await until { starts().count == 2 }
+        #expect(starts() == [true, false] && events == [.lostQuickEar("no memory")])
+        live.stop()
+    }
+
     @Test func theWaitForTheNextTryEndsWithAStopOrAStart() async throws {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

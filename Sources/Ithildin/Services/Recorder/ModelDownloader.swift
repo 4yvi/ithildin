@@ -30,7 +30,7 @@ enum ModelDownloader {
 
         func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
             observation = task.observe(\.countOfBytesReceived) { [spec, report] task, _ in
-                let all = task.countOfBytesExpectedToReceive > 0 ? task.countOfBytesExpectedToReceive : spec.bytes
+                let all = task.countOfBytesExpectedToReceive > 0 ? task.countOfBytesExpectedToReceive : spec.packed?.bytes ?? spec.bytes
                 report(Int(min(100, task.countOfBytesReceived * 100 / max(1, all))))
             }
         }
@@ -49,9 +49,18 @@ enum ModelDownloader {
             throw (300..<400).contains(answer.statusCode) ? Problem.wrongPlace : Problem.http(answer.statusCode)
         }
         let size = (try files.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
-        guard size == spec.bytes else { throw Problem.incomplete }
-        guard try await sum(of: file) == spec.sha256 else { throw Problem.wrong }
+        guard size == spec.packed?.bytes ?? spec.bytes else { throw Problem.incomplete }
+        guard try await sum(of: file) == spec.packed?.sha256 ?? spec.sha256 else { throw Problem.wrong }
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        if spec.packed != nil {
+            let whole = folder.appendingPathComponent(".\(spec.fileName).new")
+            defer { try? files.removeItem(at: whole) }
+            try await Background.run { try Gunzip.unpack(file, to: whole, most: spec.bytes, isCancelled: $0) }
+            guard try await sum(of: whole) == spec.sha256 else { throw Problem.wrong }
+            try? files.removeItem(at: target)
+            try files.moveItem(at: whole, to: target)
+            return target
+        }
         // One of ours that was cut off.
         try? files.removeItem(at: target)
         try files.moveItem(at: file, to: target)

@@ -6,6 +6,8 @@ import IthildinKit
 struct ClaudeBinary: Sendable {
     enum Role: String, Sendable {
         case gate, answer, deep
+        /// Tells questions from the rest and answers them in one go.
+        case direct
 
         /// What wakes it up.
         var warmUp: String { self == .gate ? GatePrompt.warmUp : AnswerPrompt.warmUp }
@@ -49,6 +51,7 @@ struct ClaudeBinary: Sendable {
         case .gate: GatePrompt.system
         case .answer: AnswerPrompt.system
         case .deep: DeepPrompt.system
+        case .direct: DirectPrompt.system
         }
         return [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",

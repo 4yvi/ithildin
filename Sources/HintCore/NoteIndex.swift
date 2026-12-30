@@ -185,6 +185,13 @@ public struct NoteIndex: Sendable {
 
     // MARK: - Looking
 
+    /// Those of the words that the fewest pieces have, also those that none has: a question about something else must not
+    /// look like one about the notes.
+    public func rarest(_ words: [String], most: Int = 6) -> [String] {
+        let counts = words.map { word in (word: word, count: Stemmer.term(word).flatMap { stems[$0] }.map { postings[Int($0)].count } ?? 0) }
+        return counts.sorted { $0.count < $1.count }.prefix(most).map(\.word)
+    }
+
     /// Not a constant function: it puts the words in order when new ones have come.
     public mutating func search(_ terms: [String], limit: Int = 6, now: Date) -> NoteSearch {
         var asked: [String] = []

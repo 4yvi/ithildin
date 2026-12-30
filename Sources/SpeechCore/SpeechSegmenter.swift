@@ -2,7 +2,7 @@
 /// two thresholds, a cut at the longest pause when speech goes on for too long, and a little air on both sides.
 public struct SpeechSegmenter {
     /// The air on each side of the speech.
-    static let padding = 480
+    public static let padding = 480
 
     struct Settings {
         var threshold = 0.5
@@ -81,6 +81,27 @@ public struct SpeechSegmenter {
         if let last = pending { spans.append(last.lowerBound..<min(length, last.upperBound + settings.padding)) }
         (start, pending) = (nil, nil)
         return spans
+    }
+
+    /// Ends the speech at this sample, also in the middle of it. What follows is the beginning of the next. Nil when there is
+    /// not enough before it.
+    mutating func cut(at sample: Int) -> Range<Int>? {
+        guard let begin = speechStart, sample - begin >= settings.minSpeech else { return nil }
+        var end = sample, rest: Range<Int>?
+        if let last = pending, start.map({ $0 >= sample }) != false {
+            end = min(sample, last.upperBound + settings.padding)
+            if last.upperBound - sample > settings.minSpeech { rest = sample..<last.upperBound }
+        }
+        (pending, lastEnd) = (rest, end)
+        if let speech = start, speech < sample {
+            if let silence = silenceStart, silence <= sample {
+                (start, silenceStart, bestPause, pauses) = (nil, nil, nil, [])
+            } else {
+                pauses.removeAll { $0.lowerBound < sample }
+                (start, bestPause) = (sample, pauses.max { $0.count < $1.count })
+            }
+        }
+        return begin..<end
     }
 
     private mutating func split(_ probability: Double, at sample: Int) -> [Range<Int>] {

@@ -8,8 +8,17 @@ public struct ModelSpec: Equatable, Sendable {
     public let bytes: Int64
     /// Of the whole file. What does not match is not used.
     public let sha256: String
+    /// When it comes packed with gzip: what comes. The others describe what lies on the disk.
+    public let packed: Packed?
 
-    public init(id: String, fileName: String, url: URL, bytes: Int64, sha256: String) {
+    public struct Packed: Equatable, Sendable {
+        public let bytes: Int64, sha256: String
+
+        public init(bytes: Int64, sha256: String) { (self.bytes, self.sha256) = (bytes, sha256) }
+    }
+
+    public init(id: String, fileName: String, url: URL, bytes: Int64, sha256: String, packed: Packed? = nil) {
+        self.packed = packed
         self.id = id
         self.fileName = fileName
         self.url = url
@@ -62,6 +71,14 @@ public enum ModelCatalog {
 
     /// All of them are needed.
     public static let giga = [gigaEncoder, gigaDecoder, gigaJoint, gigaVocabulary, gigaVAD]
+
+    /// TinyASR for English, Russian and Ukrainian: hears questions for the hints beside GigaAM. Nothing needs it.
+    public static let quickEar = ModelSpec(
+        id: "tinyasr-en-ru-uk",
+        fileName: "tinyasr-en-ru-uk.tzf",
+        url: URL(string: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-ru-uk.tzf.gz")!,
+        bytes: 38_257_705, sha256: "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
+        packed: .init(bytes: 33_400_935, sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"))
 
     private static func part(_ name: String, as fileName: String, _ bytes: Int64, _ sha256: String) -> ModelSpec {
         let folder = "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/8dc5855a691fb7f77081a46bf74c33980647c137/"
