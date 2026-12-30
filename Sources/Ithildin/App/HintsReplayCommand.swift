@@ -175,6 +175,7 @@ enum HintsReplayCommand {
                 "phrases \(count("phrase")), utterances \(count("utterance")), candidates \(count("candidate")), asked the gate \(count("gate")), directly \(count("direct")), "
                     + "cards \(count("question")), deep searches \(deep.count), dropped \(count("dropped")), errors \(count("error"))",
                 "topics: asked \(count("topic_asked")), cards \(count("topic")), dropped \(count("topic_dropped"))",
+                "explanations: answered anew \(count("clarified")), kept \(count("kept"))",
                 "from the end of a phrase to its text: \(spread(phraseDelays))",
                 "from the end of a question to the first words on the screen: \(spread(delays))",
                 "sound that was given up: \(lost) s"

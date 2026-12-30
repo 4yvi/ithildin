@@ -137,12 +137,15 @@ struct LiveSpeechTests {
     }
 
     /// A program that says these reports and then does something else. Every start leaves a line in `starts`.
-    private func speech(_ reports: [SpeechReport], then end: String, in folder: URL, pauses: [Double] = [0.05]) throws -> LiveSpeech {
+    private func speech(_ reports: [SpeechReport], then end: String, in folder: URL, pauses: [Double] = [0.05], onLaunch: @escaping @MainActor () -> Void = {}) throws -> LiveSpeech {
         let program = folder.appendingPathComponent("helper")
         try reports.reduce(Data()) { try $0 + $1.line }.write(to: folder.appendingPathComponent("said"))
         try Data("#!/bin/sh\necho x >> '\(folder.path)/starts'\ncat '\(folder.path)/said'\n\(end)\n".utf8).write(to: program)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
-        return LiveSpeech(pauses: pauses) { LiveSpeech.Launch(program: program, files: [:], isBeside: false) }
+        return LiveSpeech(pauses: pauses) {
+            onLaunch()
+            return LiveSpeech.Launch(program: program, files: [:], isBeside: false)
+        }
     }
 
     @Test func aBrokenHelperIsTriedAgainUntilItWorks() async throws {
@@ -180,19 +183,23 @@ struct LiveSpeechTests {
     @Test func theWaitForTheNextTryEndsWithAStopOrAStart() async throws {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        func starts() -> Int { ((try? String(contentsOf: folder.appendingPathComponent("starts"), encoding: .utf8)) ?? "").count / 2 }
-        let live = try speech([], then: "exit 1", in: folder, pauses: [0.02, 0.5])
-        var failures = 0
-        live.onEvent = { if case .failed = $0 { failures += 1 } }
+        var launches = 0, failures = 0
+        // Nobody sits through the second wait: only a start can end it. The third is over in a moment, if nothing ends it.
+        let live = try speech([], then: "exit 1", in: folder, pauses: [0.02, 600, 0.1]) { launches += 1 }
+        live.onEvent = { [unowned live] in
+            guard case .failed = $0 else { return }
+            failures += 1
+            // Right here the third wait has just begun, however busy the Mac is.
+            if failures == 2 { live.stop() }
+        }
         live.start()
-        try await until { failures == 1 }
-        let began = ContinuousClock.now
+        try await until(within: 30) { failures == 1 }
+        #expect(launches == 2)
         live.start()
-        try await until { failures == 2 }
-        #expect(starts() == 3 && .now - began < .milliseconds(500))
-        live.stop()
-        try await Task.sleep(for: .milliseconds(700))
-        #expect(starts() == 3 && !live.isOn)
+        try await until(within: 30) { failures == 2 }
+        #expect(launches == 3 && !live.isOn)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(launches == 3 && !live.isOn)
     }
 
     @Test func aTimeThatCannotBeIsNoPhrase() async throws {

@@ -37,7 +37,7 @@ private final class FakeSpeech: HintSpeech {
     func reset(_ voice: Voice) { onEvent(.quiet(voice)) }
     func refresh() {}
 
-    func say(_ text: String, _ voice: Voice = .them) { onEvent(.phrase(HeardPhrase(voice: voice, start: feed.now - 1, end: feed.now, text: text))) }
+    func say(_ text: String, _ voice: Voice = .them, lasting: Double = 1) { onEvent(.phrase(HeardPhrase(voice: voice, start: feed.now - lasting, end: feed.now, text: text))) }
     /// It sounds like a question already.
     func begin(_ text: String) { onEvent(.draft(HeardPhrase(voice: .them, start: feed.now - 3, end: feed.now, text: text, asked: feed.now))) }
     func takeBack() { onEvent(.mark(QuickSignal(kind: .dropped, at: feed.now, heard: feed.now))) }
@@ -65,13 +65,13 @@ private final class Stage {
     let service: HintService
 
     /// `direct`: what a script does with a message that asks for both at once. Without it, it does not keep to the form.
-    init(direct: String = "say 'L: On Friday'", topic: String = "say -", answer: String = #"say 'L: On Friday\nS: 1'"#, limits: ClaudePool.Limits = .init()) throws {
+    init(direct: String = "say 'L: On Friday'", topic: String = "say -", gate: String = #"say '{\"q\":true,\"question\":\"When does the glass arrive?\",\"terms\":[\"glass\"],\"kind\":\"notes\"}'"#, answer: String = #"say 'L: On Friday\nS: 1'"#, limits: ClaudePool.Limits = .init()) throws {
         folder = try temporaryFolder()
         let notes = folder.appendingPathComponent("notes"), folder = folder
         try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
         try Data("# Dome\nThe glass of the dome arrives on Friday".utf8).write(to: notes.appendingPathComponent("dome.md"))
         claude = try FakeClaude(answer: #"""
-        case "$line" in *"<said>"*) \#(topic);; *"<heard"*) \#(direct);; *utterance*) say '{\"q\":true,\"question\":\"When does the glass arrive?\",\"terms\":[\"glass\"],\"kind\":\"notes\"}';; *) \#(answer);; esac
+        case "$line" in *"<said>"*) \#(topic);; *"<heard"*) \#(direct);; *utterance*) \#(gate);; *) \#(answer);; esac
         """#)
         let binary = claude.binary, speech = speech, call = call, microphone = microphone, room = room, time = time
         let world = HintWorld(
@@ -144,6 +144,8 @@ struct HintServiceTests {
         // Without a recording his side is not listened to.
         stage.speech.say("When does the glass arrive?", .me)
         try stage.record()
+        // A question that comes sooner does not wait for the one who tells it from the rest.
+        try await until { service.hints.phase != .starting }
         stage.speech.say("So when does the glass arrive?", .me)
         try await until { service.cards.first?.status == .done }
         #expect(service.cards.count == 1 && service.cards[0].isOwn && stage.claude.lines("heard").count == 2)
@@ -511,6 +513,184 @@ struct HintServiceTests {
         #expect(options.mode == .work && options.folders == ["/moon", "/mars"] && !options.hasMainFolder && !options.usesClaude && !options.followsTopics)
         for wrong in [["--hints-replay"], ["--hints-replay", "a", "--from", "90"], ["--hints-replay", "a", "--from", "2:00", "--to", "1:00"], ["--hints-replay", "a", "--demo"]] {
             #expect(throws: LaunchOptions.Problem.self) { try HintsReplayOptions(wrong) }
+        }
+    }
+}
+
+/// What is said after a question. One after the other: each of them starts eight processes.
+@MainActor @Suite(.serialized)
+struct HintExplanationTests {
+    /// A meeting whose questions are answered by `script`, and what the journal has said.
+    private func explained(_ script: String, gate: String = "say '{}'", answer: String, limits: ClaudePool.Limits = .init(), _ act: (Stage, Shared<[String]>) async throws -> Void) async throws {
+        let stage = try Stage(direct: #"case "$line" in \#(script) esac"#, gate: gate, answer: answer, limits: limits), service = stage.service, journal = Shared<[String]>([])
+        service.journal = { event, fields in
+            journal.edit { $0.append(event + (event == "kept" ? " " + (fields["why"] as? String ?? "") : "")) }
+            stage.count(event, fields)
+        }
+        service.settings.hints.mode = .interview
+        try stage.record()
+        service.setOn(true)
+        try await until { service.indexedFiles != nil && service.hints.phase != .starting && stage.awake >= 3 }
+        try await act(stage, journal)
+        try await stage.end()
+    }
+
+    private func saved(_ stage: Stage) -> String { (try? String(contentsOf: stage.folder.appendingPathComponent("recording/hints.md"), encoding: .utf8)) ?? "" }
+
+    @Test(.timeLimit(.minutes(1))) func anExplanationBeforeTheFirstWordsTakesTheQuestionOver() async throws {
+        let script = #"*"<asked>"*) say 'Q+: Glass or steel for the dome?\nL: Steel\nS: general';; *) say 'F: What is best for the dome? | dome';;"#
+        try await explained(script, answer: "sleep 2; say 'L: On Friday'") { stage, journal in
+            let service = stage.service
+            var seen: Set<String> = []
+            service.onChange = { [unowned service] in seen.formUnion(service.cards.map(\.body.lead)) }
+            stage.speech.say("What is best for the dome?")
+            stage.speech.say("Glass or steel?", lasting: 0.01)
+            try await until { service.cards.first?.status == .done && journal.value.contains("clarified") }
+            #expect(service.cards.map(\.question) == ["Glass or steel for the dome?"] && service.cards[0].body.lead == "Steel" && !seen.contains("On Friday"))
+            try await until { saved(stage).contains("Steel") }
+            #expect(!saved(stage).contains("What is best"))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func anExplanationAfterTheAnswerReplacesItOnce() async throws {
+        let script = #"*"<asked>"*) sleep 1; say 'Q+: Was the dome of the base shipped?\nL: It is there already\nS: general';; *) say 'Q: What have we done?\nL: A dome\nS: general';;"#
+        try await explained(script, answer: "say NONE") { stage, journal in
+            let service = stage.service
+            stage.speech.say("What have we done?")
+            try await until { service.cards.first?.status == .done }
+            let id = service.cards[0].id
+            service.pin(id, true)
+            var seen: [String] = []
+            service.onChange = { [unowned service] in seen += service.cards.map { $0.question + $0.body.lead } }
+            stage.speech.say("We wanted to ship the dome of the base", lasting: 0.01)
+            try await until { journal.value.contains("clarified") }
+            #expect(service.cards.map(\.id) == [id] && service.cards[0].isPinned && service.cards[0].status == .done)
+            #expect(Set(seen).isSubset(of: ["What have we done?A dome", "Was the dome of the base shipped?It is there already"]))
+            #expect(service.cards[0].body.lead == "It is there already")
+            try await until { saved(stage).contains("It is there already") }
+            #expect(!saved(stage).contains("A dome"))
+        }
+    }
+
+    /// The one that does both at once is too slow for the options. Whoever is asked instead knows of the first card too.
+    @Test(.timeLimit(.minutes(1))) func anExplanationThatGoesTheOtherWayUpdatesTheSameCard() async throws {
+        let script = #"*"<asked>"*) say 'Hm';; *) say 'Q: What is best for the dome?\nL: Glass\nS: general';;"#
+        let gate = #"case "$line" in *asked*) say '{\"q\":true,\"same\":true,\"question\":\"Glass or steel for the dome?\",\"kind\":\"general\"}';; *) say '{\"q\":false}';; esac"#
+        try await explained(script, gate: gate, answer: #"say 'L: Steel\nS: general'"#) { stage, journal in
+            let service = stage.service
+            stage.speech.say("What is best for the dome?")
+            try await until { service.cards.first?.status == .done }
+            stage.speech.say("Glass or steel?", lasting: 0.01)
+            try await until { journal.value.contains("clarified") }
+            #expect(service.cards.map(\.question) == ["Glass or steel for the dome?"] && service.cards[0].body.lead == "Steel")
+        }
+    }
+
+    /// He has closed the first card, and nearly all words of the new question are those of the old one.
+    @Test(.timeLimit(.minutes(1))) func aQuestionAboutAClosedCardGetsItsOwn() async throws {
+        let script = #"*"<asked>"*) say 'Q+: What is best for the dome of the base, glass?\nL: Steel\nS: general';; *) say 'Q: What is best for the dome of the base?\nL: Glass\nS: general';;"#
+        try await explained(script, answer: "say NONE") { stage, journal in
+            let service = stage.service
+            stage.speech.say("What is best for the dome of the base?")
+            try await until { service.cards.first?.status == .done }
+            service.close(service.cards[0].id)
+            stage.speech.say("Is it glass?", lasting: 0.01)
+            try await until { service.cards.first?.status == .done }
+            #expect(service.cards.map(\.question) == ["What is best for the dome of the base, glass?"] && service.cards[0].body.lead == "Steel")
+            #expect(!journal.value.contains("kept closed") && !journal.value.contains("clarified"))
+        }
+    }
+
+    /// Two answers are being written, the third card waits, and a fourth question takes its place.
+    @Test(.timeLimit(.minutes(1))) func aCardThatGoesWhileItIsExplainedLeavesNothingBehind() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let go = folder.appendingPathComponent("go"), hold = "while [ ! -e '\(go.path)' ]; do sleep 0.1; done"
+        // The later one stands first: a message holds what was said before it too. The notes have something for all.
+        let script = "*fuel*) say 'F: Where is the fuel? | glass, dome, Friday';; *paint*) \(hold); say 'Q+: Which paint does the moon need?\\nL: White\\nS: general';; "
+            + "*moon*) say 'F: How far is the moon? | glass, dome, Friday';; *captain*) say 'F: Who is the captain? | glass, dome, Friday';; *) say 'F: How does the hatch work? | glass, dome, Friday';;"
+        var limits = ClaudePool.Limits()
+        limits.mostWaiting = 1
+        (limits.head, limits.firstWords, limits.answer) = (.seconds(40), .seconds(40), .seconds(40))
+        try await explained(script, answer: "\(hold); say 'L: Yes\\nS: general'", limits: limits) { stage, journal in
+            let service = stage.service
+            for (count, question) in ["How does the hatch work?", "Who is the captain?", "How far is the moon?"].enumerated() {
+                stage.speech.say(question, lasting: 0.01)
+                try await until { service.cards.count == count + 1 && journal.value.count { $0 == "search" } == count + 1 }
+            }
+            stage.speech.say("We wanted to paint it", lasting: 0.01)
+            try await until { stage.claude.lines("heard").contains { $0.contains("paint") } }
+            stage.speech.say("Where is the fuel?", lasting: 0.01)
+            try await until { journal.value.contains("dropped") }
+            try Data().write(to: go)
+            try await until { journal.value.contains("kept not for the hints") && !service.hints.isBusy && service.cards.count == 3 }
+            #expect(service.cards.map(\.question) == ["How does the hatch work?", "Who is the captain?", "Where is the fuel?"])
+        }
+    }
+
+    /// Without a mark, right after another question.
+    @Test(.timeLimit(.minutes(1))) func aRequestAfterAQuestionGoesItsUsualWayAtOnce() async throws {
+        let script = #"*) say 'Q: What is best for the dome?\nL: Glass\nS: general';;"#
+        let gate = #"say '{\"q\":true,\"question\":\"How does the hatch work?\",\"kind\":\"general\"}'"#
+        try await explained(script, gate: gate, answer: #"say 'L: It turns\nS: general'"#) { stage, journal in
+            let service = stage.service
+            stage.speech.say("What is best for the dome?")
+            try await until { service.cards.first?.status == .done }
+            stage.speech.say("Tell me how the hatch works.", lasting: 0.01)
+            try await until { service.cards.count == 2 && service.cards[1].status == .done }
+            #expect(service.cards.map(\.body.lead) == ["Glass", "It turns"])
+            #expect(stage.claude.lines("heard").count { $0.contains("utterance") && $0.contains("asked") } == 1 && !stage.claude.lines("heard").contains { $0.contains("<asked>") })
+        }
+    }
+
+    /// Outside a meeting. Both what explains the question and a new one are on their way.
+    @Test(.timeLimit(.minutes(1))) func theBeginningOfADictationExplainsNothing() async throws {
+        let direct = #"case "$line" in *"<asked>"*captain*) sleep 1; say 'Q: Who is the captain?\nL: A cat\nS: general';; *"<asked>"*) sleep 1; say 'Q+: Was it shipped?\nL: Yes\nS: general';; *) say 'Q: What have we done?\nL: A dome\nS: general';; esac"#
+        let stage = try Stage(direct: direct), service = stage.service
+        var journal: [String] = []
+        service.journal = { event, fields in
+            journal.append(event + (event == "kept" ? " " + (fields["why"] as? String ?? "") : ""))
+            stage.count(event, fields)
+        }
+        service.setOn(true)
+        try await until { stage.room.isOpen && service.indexedFiles != nil && service.hints.phase == .room && stage.awake >= 3 }
+        stage.speech.say("What have we done?")
+        try await until { service.cards.first?.status == .done }
+        stage.speech.say("We wanted to ship it", lasting: 0.01)
+        try await until { stage.claude.lines("heard").count == 2 }
+        stage.speech.say("Who is the captain?", lasting: 0.01)
+        try await until { stage.claude.lines("heard").count == 3 }
+        stage.recorder.othersUseMicrophone = true
+        service.recorderChanged()
+        try await until { journal.count { $0 == "direct" } == 3 }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(service.cards.map(\.body.lead) == ["A dome"] && journal.contains("kept not for the hints") && !journal.contains("clarified") && !service.hints.isBusy)
+        try await stage.end()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func theOldAnswerStaysWhenThereIsNoBetterOne() async throws {
+        let script = #"*"<asked>"*closed*) sleep 1; say 'Q+: Was it closed?\nL: Yes\nS: general';; *"<asked>"*captain*) say 'Q: Who is the captain?\nL: A cat\nS: general';; "#
+            + #"*"<asked>"*) say 'Q+: Was it shipped?\nNONE\n- A boat';; *paid*) say 'Q: Who has paid?\nL: The moon\nS: general';; *) say 'Q: What have we done?\nL: A dome\nS: general';;"#
+        try await explained(script, answer: "say NONE") { stage, journal in
+            let service = stage.service
+            stage.speech.say("What have we done?")
+            try await until { service.cards.first?.status == .done }
+            stage.speech.say("We wanted to ship it", lasting: 0.01)
+            try await until { journal.value.contains("kept nothing in the notes") }
+            #expect(service.cards.map(\.body.lead) == ["A dome"] && service.cards[0].question == "What have we done?")
+            // One that stands for itself gets its own card.
+            stage.speech.say("Who has paid for it?", lasting: 0.01)
+            try await until { service.cards.count == 2 && service.cards[1].status == .done }
+            stage.speech.say("And who is the captain?", lasting: 0.01)
+            try await until { service.cards.count == 3 && service.cards[2].status == .done }
+            #expect(service.cards.map(\.body.lead) == ["A dome", "The moon", "A cat"] && !journal.value.contains("clarified"))
+            // He closes the card while the better answer is on its way.
+            stage.speech.say("The hatch was closed then", lasting: 0.01)
+            let before = stage.claude.lines("heard").count
+            try await until { stage.claude.lines("heard").count > before }
+            service.close(service.cards[2].id)
+            try await until { journal.value.contains("kept closed") }
+            #expect(service.cards.count == 2 && !journal.value.contains("clarified"))
         }
     }
 }

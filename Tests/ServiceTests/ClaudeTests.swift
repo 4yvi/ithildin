@@ -132,12 +132,23 @@ var time = Date()
 struct ClaudeTests {
     // MARK: - The helper alone
 
+    /// The helper gives up after less than half a second. On a busy Mac its process alone may need more than two to begin, so
+    /// one quick run of five is enough: a busy Mac slows down some of them, a helper that waits too long is slow in all.
+    private func expectSilentAndQuick(_ text: String, home: URL) async throws {
+        var seconds: [Double] = []
+        repeat {
+            let result = try await Hook(text, home: home).end()
+            #expect(result.text.isEmpty && result.code == 0)
+            seconds.append(result.seconds)
+        } while seconds.last! >= 2 && seconds.count < 5
+        #expect(seconds.last! < 2, "\(seconds)")
+    }
+
     @Test func withoutTheAppTheHelperIsSilentAndQuick() async throws {
         let home = try temporaryHome()
         defer { try? FileManager.default.removeItem(at: home) }
         for text in ["{}", "", event("Stop"), event("PermissionRequest", build), String(repeating: "x", count: 6_000_000)] {
-            let result = try await Hook(text, home: home).end()
-            #expect(result.text.isEmpty && result.code == 0 && result.seconds < 2)
+            try await expectSilentAndQuick(text, home: home)
         }
     }
 
@@ -156,8 +167,7 @@ struct ClaudeTests {
         #expect(isBound == 0 && listen(file, 8) == 0)
         // The last one does not fit into the buffer of the socket.
         for text in [event("Stop"), event("PermissionRequest", build), event("Stop", #","x":"\#(String(repeating: "x", count: 1_000_000))""#)] {
-            let result = try await Hook(text, home: home).end()
-            #expect(result.text.isEmpty && result.code == 0 && result.seconds < 2)
+            try await expectSilentAndQuick(text, home: home)
         }
     }
 

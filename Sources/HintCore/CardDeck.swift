@@ -88,6 +88,12 @@ public struct CardDeck: Equatable, Sendable {
         return count
     }
 
+    /// The same may be asked again, also when its owner has closed the card.
+    public mutating func forgetQuestion(_ id: Int) {
+        asked.removeAll { $0.id == id }
+        closed.remove(id)
+    }
+
     /// Whether its answer is good for the same question.
     private func isGood(_ id: Int) -> Bool {
         if expected.contains(id) { return true }
@@ -98,6 +104,20 @@ public struct CardDeck: Equatable, Sendable {
     }
 
     // MARK: - Their way
+
+    /// Its question is known better now. It is remembered by both.
+    public mutating func change(_ id: Int, to question: String, now: Date) {
+        asked.append((id, Set(Stemmer.terms(question)), Self.wantsMore(question), now))
+        if let at = index(id) { cards[at].question = question }
+    }
+
+    /// Another whole answer in the place of the old one. Its time begins anew.
+    public mutating func replace(_ id: Int, _ question: String, _ body: CardBody, now: Date) {
+        change(id, to: question, now: now)
+        guard let at = index(id) else { return }
+        (cards[at].body, cards[at].status) = (body, .done)
+        startTimer(at, now: now)
+    }
 
     public mutating func update(_ id: Int, body: CardBody? = nil, status: CardStatus, now: Date) {
         guard let at = index(id) else { return }

@@ -21,6 +21,8 @@ struct DirectTests {
         guard case .answer(let question) = parser.head else { return #expect(Bool(false)) }
         #expect(question.text == "What is a mutex?" && question.kind == .notes && parser.rest == "L: A lock for one")
         #expect(head("-") == .nothing && head("+\n") == .unfinished)
+        guard case .answer(let whole) = head("Q+: Glass or steel for the dome?\n"), case .look(let more) = head("F+: Who pays? | dome") else { return #expect(Bool(false)) }
+        #expect(whole.isExplained && whole.text == "Glass or steel for the dome?" && more.isExplained && more.terms == ["dome"])
         for wrong in ["", "NONE", "L: Glass\nS: general", "- not a question", "Q: ?", "Well, Q: Who?"] { #expect(head(wrong) == .unknown, "\(wrong)") }
     }
 

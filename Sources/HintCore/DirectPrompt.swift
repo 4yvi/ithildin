@@ -16,6 +16,12 @@ public struct DirectRequest: Equatable, Sendable {
         (self.heard, self.open, self.mode, self.length, self.earlier, self.notes, self.map) = (heard, open, mode, length, earlier, notes, map)
     }
 
+    /// What is explained counts as well, and an explanation as a whole.
+    public var words: [String] {
+        guard let asked = heard.explains else { return Self.words(heard.utterance) }
+        return Stemmer.words(asked.question + " " + heard.utterance).filter { Stemmer.term($0) != nil }
+    }
+
     /// The words to look for before anybody has put the question right: those of its last sentence.
     public static func words(_ text: String) -> [String] {
         Stemmer.words(text.split { ".!?…".contains($0) }.last { $0.contains(where: \.isLetter) }.map(String.init) ?? "").filter { Stemmer.term($0) != nil }
@@ -31,7 +37,9 @@ public enum DirectPrompt {
         if withMap && !request.map.isEmpty { parts.append("<map>\n\(CleanText.inside(request.map))\n</map>") }
         let context = request.heard.context.map(line) + request.open.map { line($0) + " …" }
         if !context.isEmpty { parts.append("<context>\n\(context.joined(separator: "\n"))\n</context>") }
-        if !request.heard.previous.isEmpty { parts.append("<previous>\(CleanText.inside(request.heard.previous))</previous>") }
+        if let asked = request.heard.explains {
+            parts.append("<asked>\(CleanText.inside(asked.question))</asked>")
+        } else if !request.heard.previous.isEmpty { parts.append("<previous>\(CleanText.inside(request.heard.previous))</previous>") }
         parts += AnswerPrompt.earlier(request.earlier)
         parts.append("<heard who=\"\(name(request.heard.voice))\">\(CleanText.inside(request.heard.utterance))</heard>")
         let notes = AnswerPrompt.fitting(request.notes)
@@ -58,6 +66,22 @@ public enum DirectPrompt {
                       only the owner's own files can answer it, and <notes> do not. Nothing follows this line.
     Q: the question in full
                       then, from the next line on, the answer in the form above, beginning with L:
+
+    With <asked> the choice is another one. It is the question the same person asked a moment before <heard>, and <heard> is
+    what he went on to say. Here a statement that asks nothing by itself is NOT "-". Whenever <heard> names a subject, an
+    event, a system, a place, a time, a condition or options for <asked>, it makes that question another, more exact one, and
+    the first line is F+: or Q+:, never "-". The words to look for come from <heard> too.
+    <asked>What did we do just now?</asked> <heard>We wanted to put it on the test server, but it was there already.</heard>
+                      F+: What did we do with the test server, where it was there already? | test server, put, already there
+    <asked>What is better for the catalogue?</asked> <heard>Postgres or Mongo?</heard>
+                      Q+: What is better for the catalogue, Postgres or Mongo?
+    With <asked> the first line is exactly one of these:
+    -                 only for a reaction ("well, yes"), words about something else, or the same said again
+    F+: the question in full | words to look for
+                      like F:, for the question of <asked> made whole by <heard>
+    Q+: the question in full
+                      like Q:, for the question of <asked> made whole by <heard>, and answers all of it
+    Q: and F: are then only for a <heard> that asks something new, which makes sense without <asked>.
 
     - Whatever depends on the owner's or his team's own projects, tasks, people, dates, deadlines, statuses, numbers or
       decisions is F: unless <notes> answer it. "When does it arrive?", "Who is responsible?", "Is it ready?" are of this
@@ -120,12 +144,12 @@ public struct DirectParser: Sendable {
         let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
         if line == "-" { return .nothing }
         if line == "+" { return .unfinished }
-        let isAnswer = line.hasPrefix("Q:")
-        if !isAnswer && !line.hasPrefix("F:") { return .unknown }
-        let parts = line.dropFirst(2).split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let mark = ["Q:", "F:", "Q+:", "F+:"].first(where: line.hasPrefix) else { return .unknown }
+        let isAnswer = mark.hasPrefix("Q"), parts = line.dropFirst(mark.count).split(separator: "|", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
         guard let text = parts.first, text.contains(where: \.isLetter) else { return .unknown }
         // In either mode only the notes may know better than an answer that there is none.
         var question = GateQuestion(asked: CleanText.cut(text, to: 300), mode: .work)
+        question.isExplained = mark.contains("+")
         if !isAnswer, parts.count > 1 {
             let terms = parts[1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             if !terms.isEmpty { question.terms = Array(terms.prefix(6)) }

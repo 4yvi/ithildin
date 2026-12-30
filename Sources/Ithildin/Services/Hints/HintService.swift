@@ -26,6 +26,8 @@ final class HintService: HintProviding {
         var isComing = false
         var isShown = false, hasWords = false, isFinished = false
         var work: [Task<Void, Never>] = []
+        /// The question before somebody explained it, and when the explanation ended.
+        var replaced: (question: GateQuestion, end: Double)?
 
         init(_ question: GateQuestion, isOwn: Bool, isAsked: Bool, asked: Date, end: Double, recording: (folder: URL, since: Date)?, status: CardStatus) {
             (self.question, self.isOwn, self.isAsked, self.asked) = (question, isOwn, isAsked, asked)
@@ -42,6 +44,8 @@ final class HintService: HintProviding {
         var head: DirectParser.Head?, body: CardBody?, answer: ClaudeAnswer?
         var isTold = false, isOver = false
         var card: (id: Int, job: Job)?
+        /// Has not come through the gate.
+        var explanation: Clarity.Due?
 
         init(_ heard: GateRequest, sent: Double, isEarly: Bool) {
             (self.heard, self.sent, self.isEarly) = (heard, sent, isEarly)
@@ -97,7 +101,9 @@ final class HintService: HintProviding {
     private static let lateNotice = 2.5
     private nonisolated static let longestMap = 6000
     /// In a minute, and how many may be asked too early for one question.
-    private static let mostDirect = 30, mostWasted = 2
+    private static let mostDirect = 30, mostWasted = 2, mostExplained = 10
+    /// How long an explanation waits for somebody to read it.
+    private static let mostPatience = 5.0
 
     private var inputs: [HintMachine.Input] = [], isTaking = false
     private var listening = HintMachine.Listening.nothing
@@ -111,8 +117,12 @@ final class HintService: HintProviding {
     /// What was begun before the mode was switched off is not for the next time.
     private var run = 0
     private var jobs: [Int: Job] = [:]
+    private var clarity = Clarity()
+    /// Questions of the talk that may still be explained, better answers that take the place of old ones once they are whole,
+    /// and cards whose explanation is being read.
+    private var explainable: [Int: Job] = [:], updates: [Int: Job] = [:], explaining: Set<Int> = []
     /// When the last ones were asked in one go.
-    private var directAt: [Double] = []
+    private var directAt: [Double] = [], explainedAt: [Double] = []
     /// Asked before its question was over, and how many were for nothing in this utterance. `end`: of the last one.
     private var early: DirectTurn?, wasted = (end: 0.0, count: 0)
     private var lastQuestion: (text: String, at: Date)?
@@ -152,7 +162,7 @@ final class HintService: HintProviding {
 
     // MARK: - For the notch
 
-    var hints: HintState { machine.state(trouble: machine.isOn ? trouble : nil, isBusy: deck.isBusy || jobs.values.contains { !$0.isFinished }) }
+    var hints: HintState { machine.state(trouble: machine.isOn ? trouble : nil, isBusy: deck.isBusy || !updates.isEmpty || !explaining.isEmpty || jobs.values.contains { !$0.isFinished }) }
     var cards: [HintCard] { deck.cards }
 
     var states: [StateID: Date] {
@@ -183,6 +193,7 @@ final class HintService: HintProviding {
     func close(_ id: Int) {
         // Without its card a question that has no answer yet needs none.
         if let job = jobs[id], !job.isFinished { drop(id) }
+        dropUpdate(id, "closed")
         deck.close(id, now: world.now())
         update()
     }
@@ -340,8 +351,10 @@ final class HintService: HintProviding {
         plan = nil
         speech.stop()
         Array(jobs.keys).forEach(drop)
+        updates.values.forEach { $0.work.forEach { $0.cancel() } }
+        (clarity, explainable, updates, explaining) = (Clarity(), [:], [:], [])
         deck.dropUnfinished()
-        (joiner, gate, earlier, directAt, lastQuestion, speechEnds) = (UtteranceJoiner(), GateQueue(), [], [], nil, nil)
+        (joiner, gate, earlier, directAt, explainedAt, lastQuestion, speechEnds) = (UtteranceJoiner(), GateQueue(), [], [], [], nil, nil)
         (early, wasted, usesHeadphones) = (nil, (0, 0), false)
         (speechTrouble, callTrouble, microphoneTrouble, isSpeechBroken) = (nil, nil, nil, false)
         recorder.watchesForHints = false
@@ -457,6 +470,16 @@ final class HintService: HintProviding {
         for (id, job) in jobs where !job.isOwn && !job.isAsked && !job.isShown && job.end >= since {
             journal?("dropped", ["card": id, "why": "not for the hints"])
             drop(id)
+            clarity.forget(card: id)
+        }
+        clarity.forgetOthers(since: since)
+        explaining = explaining.filter { clarity.knows(card: $0) }
+        for (id, job) in updates where !job.isOwn && job.replaced.map({ $0.end >= since }) == true { dropUpdate(id, "not for the hints") }
+        // The question itself was asked before that, and its answer has been given up for this one.
+        for (id, job) in jobs where !job.isOwn && !job.hasWords && !job.isFinished {
+            guard let old = job.replaced, old.end >= since else { continue }
+            journal?("kept", ["card": id, "why": "not for the hints"])
+            answerAnew(id, takeOver(id, job, old.question))
         }
     }
 
@@ -587,9 +610,14 @@ final class HintService: HintProviding {
             log(phrase)
             gate.hear(phrase)
             topics.hear(phrase)
+            clarity.hear(phrase)
             joiner.add(phrase)
         case .asked(let voice, let at):
-            let isNew = joiner.asked(voice, at: at) || gate.asked(at: at, now: speech.feed.now)
+            var isNew = joiner.asked(voice, at: at)
+            if !isNew && gate.asked(at: at, now: speech.feed.now) {
+                isNew = true
+                clarity.asked(at: at)
+            }
             journal?("asked", ["end": at, "new": isNew])
         }
         goOn()
@@ -617,7 +645,9 @@ final class HintService: HintProviding {
     private func add(_ said: Utterance, isAside: Bool) {
         if followsTalk { topics.add(said, now: speech.feed.now) }
         journal?("utterance", ["who": name(said.voice), "start": said.start, "end": said.end, "text": said.text, "asked": said.endsAsQuestion, "ms": milliseconds(since: said.end)])
-        if let skip = gate.add(said, now: speech.feed.now, isContext: isAside && said.voice == .me) { journal?("skip", ["why": skip.rawValue, "end": said.end]) } else { journal?("candidate", ["end": said.end]) }
+        let skip = gate.add(said, now: speech.feed.now, isContext: isAside && said.voice == .me)
+        clarity.add(said, now: speech.feed.now, isPending: skip == nil)
+        if let skip { journal?("skip", ["why": skip.rawValue, "end": said.end]) } else { journal?("candidate", ["end": said.end]) }
     }
 
     private func goOn() {
@@ -625,12 +655,15 @@ final class HintService: HintProviding {
         for said in joiner.closed(now: speech.feed.now) { add(said, isAside: listening.me == .aside) }
         for (said, skip) in gate.release(now: speech.feed.now, othersSince: joiner.speakingSince(.them)) {
             journal?("skip", ["why": skip.rawValue, "who": name(said.voice), "end": said.end])
+            if skip == .echo { clarity.forgetEcho(said) }
         }
+        clarity.settle { gate.hasOpen($0) }
         while let (question, said) = gate.overdue(mode: settings.hints.mode, now: speech.feed.now, isGoingOn: isGoingOn) {
             journal?("overdue", ["end": said.end, "utterance": said.text])
             open(question, isOwn: said.voice == .me, isAsked: false, end: said.end)
         }
         askGate()
+        askAboutExplanations()
         lookForTopic()
         update()
     }
@@ -638,9 +671,13 @@ final class HintService: HintProviding {
     private func isGoingOn(_ voice: Voice) -> Bool { joiner.open(voice) != nil || joiner.speakingSince(voice) != nil }
 
     private func askGate() {
-        guard machine.isOn, let request = gate.next(now: speech.feed.now) else { return }
+        guard machine.isOn, var request = gate.next(now: speech.feed.now) else { return }
+        request.explains = clarity.explained(by: request)
+        clarity.begin(request)
         if request.voice == .them, let turn = early, request.end >= turn.heard.end - 1 {
             if request.isAnswered(by: turn.heard) {
+                // That is what it has answered.
+                request.explains = turn.heard.explains
                 (early, turn.request) = (nil, request)
                 return tell(turn, run)
             }
@@ -660,7 +697,7 @@ final class HintService: HintProviding {
             guard run == self.run else { return }
             journal?("gate", ["end": request.end, "sent": sent, "utterance": request.utterance, "answer": verdict.map { "\($0)" } ?? "none", "ms": milliseconds(since: sent)])
             let question = gate.answered(request.id, verdict, mode: mode, now: speech.feed.now)
-            if let question { open(question, isOwn: request.voice == .me, isAsked: false, end: request.end) }
+            _ = settle(question, of: request, isAnswer: false)
             goOn()
         }
     }
@@ -669,17 +706,16 @@ final class HintService: HintProviding {
     /// his first line, it goes the usual way instead, never both.
     private func askDirectly(_ turn: DirectTurn) {
         let run = run, hints = settings.hints
-        directAt.append(turn.sent)
+        if turn.explanation == nil { directAt.append(turn.sent) } else { explainedAt.append(turn.sent) }
+        pool.reserveDirect()
         // Of an early one the phrase is still open.
         let open = [turn.request == nil ? nil : joiner.open(.them), joiner.open(.me)].compactMap(\.self)
         Task {
             // Nobody waits here for the notes to be read.
-            let found = indexedFiles == nil ? NoteSearch() : await indexer.search(forRarest: DirectRequest.words(turn.heard.utterance))
+            var direct = DirectRequest(turn.heard, open: open, mode: hints.mode, length: hints.length)
+            let found = indexedFiles == nil ? NoteSearch() : await indexer.search(forRarest: direct.words)
             guard run == self.run else { return }
-            let direct = DirectRequest(
-                turn.heard, open: open, mode: hints.mode, length: hints.length,
-                earlier: AnswerRequest.recent(earlier, now: world.now()), notes: found.isHit ? found.hits : [], map: map
-            )
+            (direct.earlier, direct.notes, direct.map) = (AnswerRequest.recent(earlier, now: world.now()), found.isHit ? found.hits : [], map)
             turn.answer = await pool.direct(direct) { [self] head in
                 turn.head = head
                 tell(turn, run)
@@ -701,7 +737,7 @@ final class HintService: HintProviding {
                 "end": request.end, "sent": turn.sent, "early": turn.isEarly, "utterance": request.utterance, "answer": "\(head)",
                 "ms": milliseconds(since: turn.sent)
             ])
-            turn.card = take(head, of: request)
+            turn.card = if let due = turn.explanation { read(head, due) } else { take(head, of: request) }
             goOn()
         }
         guard let (id, job) = turn.card, isWanted(id, job) else { return }
@@ -721,7 +757,8 @@ final class HintService: HintProviding {
     /// It is asked at once and shown only when the question turns out to be the same.
     private func foresee(_ phrase: HeardPhrase) {
         let now = speech.feed.now, said = joiner.foresee(phrase, now: now)
-        guard phrase.voice == .them, let last = said.last, let request = gate.foresee(said, now: now), request.isAsked else { return }
+        guard phrase.voice == .them, let last = said.last, var request = gate.foresee(said, now: now), request.isAsked else { return }
+        request.explains = clarity.explained(by: last)
         if let early, request.isAnswered(by: early.heard) { return }
         dropEarly("changed")
         if last.start >= wasted.end { wasted.count = 0 }
@@ -756,9 +793,24 @@ final class HintService: HintProviding {
         case .unfinished: verdict = .unfinished
         case .look(let question), .answer(let question): verdict = .question(question)
         }
-        guard let question = gate.answered(request.id, verdict, mode: settings.hints.mode, now: speech.feed.now) else { return nil }
-        if case .answer = head { return expect(question, isOwn: false, isAsked: false, end: request.end) }
-        open(question, isOwn: false, isAsked: false, end: request.end)
+        let question = gate.answered(request.id, verdict, mode: settings.hints.mode, now: speech.feed.now), isAnswer = if case .answer = head { true } else { false }
+        return settle(question, of: request, isAnswer: isAnswer)
+    }
+
+    /// It is known now what this was. `isAnswer`: its answer is on its way, and the card and its job are returned for that.
+    private func settle(_ question: GateQuestion?, of request: GateRequest, isAnswer: Bool) -> (id: Int, job: Job)? {
+        clarity.decided(request, isQuestion: question != nil)
+        guard let question else { return nil }
+        if question.isExplained, let asked = request.explains {
+            switch improve(asked.id, question, ends: [request.end], isAnswer: isAnswer, isQuestion: request.isAsked || QuestionCue.asks(request.utterance)) {
+            case .taken(let card): return card
+            // It has been updated already or has no card any more. Then this is a question like any other.
+            case .impossible: break
+            }
+        }
+        let isOwn = request.voice == .me
+        if isAnswer { return expect(question, isOwn: isOwn, isAsked: false, end: request.end) }
+        open(question, isOwn: isOwn, isAsked: false, end: request.end)
         return nil
     }
 
@@ -781,11 +833,183 @@ final class HintService: HintProviding {
         finish(id, job, answer)
     }
 
+    // MARK: - Explanations
+
+    private func side(_ voice: Voice) -> Clarity.Side { (joiner.open(voice), isGoingOn(voice)) }
+
+    /// What somebody has said about his question without asking anything, once he is through with it. A process stays free for
+    /// the next question.
+    private func askAboutExplanations() {
+        while true {
+            let now = speech.feed.now
+            explainedAt.removeAll { $0 < now - 60 }
+            let isFree = explainedAt.count < Self.mostExplained && pool.freeDirects > 1
+            guard let due = clarity.due(now: isFree ? now : now - Self.mostPatience, side: side) else { return }
+            if !isFree {
+                clarity.nothingNew(due.id)
+                kept(due.card, "nobody is free")
+                continue
+            }
+            let turn = DirectTurn(due.request, sent: now, isEarly: false)
+            turn.explanation = due
+            explaining.insert(due.card)
+            askDirectly(turn)
+        }
+    }
+
+    private func kept(_ id: Int, _ why: String) { journal?("kept", ["card": id, "why": why]) }
+
+    /// What the first line says about it. Whatever goes wrong, the card stays as it is.
+    private func read(_ head: DirectParser.Head, _ due: Clarity.Due) -> (id: Int, job: Job)? {
+        // Also when its card has gone meanwhile: nobody reads any more.
+        explaining.remove(due.card)
+        guard clarity.isReading(due.id) else {
+            kept(due.card, clarity.knows(card: due.card) ? "updated already" : "not for the hints")
+            return nil
+        }
+        let why: String
+        switch head {
+        case .answer(let question) where question.isExplained, .look(let question) where question.isExplained:
+            let isAnswer = if case .answer = head { true } else { false }
+            guard case .taken(let card) = improve(due.id, question, ends: due.ends, isAnswer: isAnswer) else { return nil }
+            gate.remember(question.text, now: speech.feed.now)
+            return card
+        case .answer, .look: why = "another question"
+        case .nothing, .unfinished: why = "nothing new"
+        case .unknown: why = "no answer"
+        }
+        clarity.nothingNew(due.id)
+        kept(due.card, why)
+        return nil
+    }
+
+    private enum Improvement {
+        /// The card and its job when the answer comes too.
+        case taken((id: Int, job: Job)?)
+        case impossible
+    }
+
+    /// The question of a card is known better now, once for a card. `isQuestion`: what was said about it asks something itself.
+    /// Without the old card it gets one of its own.
+    private func improve(_ asked: Int, _ question: GateQuestion, ends: [Double], isAnswer: Bool, isQuestion: Bool = false) -> Improvement {
+        guard let id = clarity.card(of: asked), let end = ends.last else { return .impossible }
+        clarity.update(asked)
+        explaining.remove(id)
+        guard let old = explainable[id], deck[id] != nil || jobs[id] === old else {
+            if isQuestion {
+                deck.forgetQuestion(id)
+                return .impossible
+            }
+            kept(id, "closed")
+            return .taken(nil)
+        }
+        ends.forEach { topics.opened(questionAt: $0) }
+        questions += 1
+        lastQuestion = (question.text, world.now())
+        if jobs[id] === old && !old.hasWords && !old.isFinished {
+            let job = takeOver(id, old, question, explainedAt: end)
+            if isAnswer { return .taken((id, job)) }
+            answerAnew(id, job)
+            return .taken(nil)
+        }
+        // There are words already. They stay until the new ones are whole.
+        let job = successor(of: old, question, explainedAt: end)
+        job.isComing = true
+        updates[id] = job
+        if isAnswer { return .taken((id, job)) }
+        job.work.append(Task { await answer(id, job) })
+        return .taken(nil)
+    }
+
+    private func successor(of old: Job, _ question: GateQuestion, explainedAt end: Double?) -> Job {
+        let job = Job(
+            question, isOwn: old.isOwn, isAsked: old.isAsked, asked: old.asked, end: old.end, recording: old.recording,
+            status: .waiting(pool.isWarm ? .thinking : .starting)
+        )
+        job.replaced = end.map { (old.question, $0) }
+        return job
+    }
+
+    /// Whatever still comes for the old one is for nobody.
+    private func takeOver(_ id: Int, _ old: Job, _ question: GateQuestion, explainedAt end: Double? = nil) -> Job {
+        old.work.forEach { $0.cancel() }
+        let job = successor(of: old, question, explainedAt: end)
+        (job.isShown, job.isComing) = (old.isShown, old.isShown)
+        jobs[id] = job
+        deck.change(id, to: question.text, now: world.now())
+        deck.update(id, status: job.status, now: world.now())
+        return job
+    }
+
+    private func answerAnew(_ id: Int, _ job: Job) {
+        bringUp(id, job)
+        job.work.append(Task { await answer(id, job) })
+    }
+
+    private func dropUpdate(_ id: Int, _ why: String) {
+        explainable[id] = nil
+        guard let job = updates.removeValue(forKey: id) else { return }
+        job.work.forEach { $0.cancel() }
+        kept(id, why)
+    }
+
+    /// The better answer is there, or will not come: then the old one stays.
+    private func finishUpdate(_ id: Int, _ job: Job, _ result: ClaudeAnswer?) {
+        updates[id] = nil
+        explainable[id] = nil
+        defer { update() }
+        guard case .answer(let parser, let notes) = result, !parser.isNone else {
+            return kept(id, Self.reason(result))
+        }
+        let old = jobs[id]
+        guard old != nil || deck[id] != nil else { return kept(id, "closed") }
+        remember(job, parser, notes)
+        (job.isFinished, job.hasWords) = (true, true)
+        old?.work.forEach { $0.cancel() }
+        jobs[id] = nil
+        deck.replace(id, job.question.text, job.body, now: world.now())
+        if let old, !old.isShown {
+            // It has not had its turn yet.
+            jobs[id] = job
+            comeUp(id, job)
+        }
+        clarified(id, job)
+        write(job)
+    }
+
+    private static func reason(_ result: ClaudeAnswer?) -> String {
+        switch result {
+        case .trouble(.limit): "limit"
+        case .trouble: "trouble"
+        case .dropped: "not in time"
+        case .answer, nil: "nothing in the notes"
+        }
+    }
+
+    private func clarified(_ id: Int, _ job: Job) {
+        guard let replaced = job.replaced else { return }
+        journal?("clarified", [
+            "card": id, "question": job.question.text, "lead": job.body.lead, "points": job.body.points, "source": job.body.source, "ms": milliseconds(since: replaced.end)
+        ])
+    }
+
+    /// The last word on its question, for the card and for what comes later.
+    private func remember(_ job: Job, _ parser: AnswerParser, _ notes: [Int: NoteHit]) {
+        job.body = parser.body
+        job.body.source = SourceLine.text(parser, notes: notes, isRussian: settings.language == .ru, now: world.now())
+        job.status = .done
+        let old = job.replaced?.question.text
+        earlier.removeAll { $0.question == old }
+        earlier.append(.init(question: job.question.text, answer: job.body.lead, at: world.now()))
+        earlier = AnswerRequest.recent(earlier, now: world.now())
+        if followsTalk { topics.answered(job.question.text, job.body.lead, insteadOf: old, now: speech.feed.now) }
+    }
+
     // MARK: - Topics
 
     /// A question that is being said, told from the rest or answered. `isSure`: not only what may turn out to be one.
     private func isQuestionOn(isSure: Bool = false) -> Bool {
-        if early != nil || machine.hearingSince != nil || gate.hasQuestion(isSure: isSure) || jobs.values.contains(where: { !$0.isFinished }) { return true }
+        if early != nil || !updates.isEmpty || !explaining.isEmpty || clarity.isCollecting(side: side) || machine.hearingSince != nil || gate.hasQuestion(isSure: isSure) || jobs.values.contains(where: { !$0.isFinished }) { return true }
         return joiner.open(.them).map { $0.endsAsQuestion || !isSure && QuestionCue.asks($0.text) } == true
     }
 
@@ -859,6 +1083,11 @@ final class HintService: HintProviding {
         let job = Job(question, isOwn: isOwn, isAsked: isAsked, asked: asked, end: end, recording: recording, status: .waiting(pool.isWarm ? .searching(folderName) : .starting))
         let id = deck.expect(question.text, now: now)
         jobs[id] = job
+        if !isAsked {
+            explainable = explainable.filter { clarity.knows(card: $0.key) }
+            explainable[id] = job
+            clarity.opened(id, question.text, voice: isOwn ? .me : .them, end: end)
+        }
         journal?("question", ["card": id, "question": question.text, "terms": question.terms, "kind": question.kind.rawValue, "own": isOwn, "end": end])
         return (id, job)
     }
@@ -883,7 +1112,7 @@ final class HintService: HintProviding {
     private var folderName: String { (settings.hints.mainFolder as NSString).lastPathComponent }
 
     /// The numbers begin again when the part is switched off and on, so an old answer could meet a new card.
-    private func isWanted(_ id: Int, _ job: Job) -> Bool { jobs[id] === job }
+    private func isWanted(_ id: Int, _ job: Job) -> Bool { jobs[id] === job || updates[id] === job }
 
     private func show(_ id: Int, _ job: Job) {
         guard isWanted(id, job), !job.isShown else { return }
@@ -951,7 +1180,7 @@ final class HintService: HintProviding {
 
     private func wrote(_ id: Int, _ job: Job, _ body: CardBody) {
         guard isWanted(id, job) else { return }
-        if !body.isEmpty && !job.hasWords {
+        if !body.isEmpty && !job.hasWords && updates[id] !== job {
             job.hasWords = true
             journal?("first_text", ["card": id, "ms": milliseconds(since: job.end)])
             if job.isShown { logShown(id, job) }
@@ -964,22 +1193,20 @@ final class HintService: HintProviding {
     /// Nil: nobody was asked, because nothing was found.
     private func finish(_ id: Int, _ job: Job, _ result: ClaudeAnswer?) {
         guard isWanted(id, job) else { return }
+        if updates[id] === job { return finishUpdate(id, job, result) }
         switch result {
         case .answer(let parser, _) where parser.isNone:
             if followsTalk { topics.answered(job.question.text, "", now: speech.feed.now) }
             set(id, job, .none, parser.body)
         case .answer(let parser, let notes):
-            var body = parser.body
-            body.source = SourceLine.text(parser, notes: notes, isRussian: settings.language == .ru, now: world.now())
-            earlier.append(.init(question: job.question.text, answer: body.lead, at: world.now()))
-            earlier = AnswerRequest.recent(earlier, now: world.now())
-            if followsTalk { topics.answered(job.question.text, body.lead, now: speech.feed.now) }
-            set(id, job, .done, body)
+            remember(job, parser, notes)
+            set(id, job, .done, job.body)
         case .trouble(.limit(let until)): set(id, job, .limit(until: until))
         case .trouble(let trouble): set(id, job, .trouble(trouble))
         case .dropped:
             journal?("dropped", ["card": id, "why": "not in time"])
             drop(id)
+            clarity.forget(card: id)
             return update()
         case nil:
             if followsTalk { topics.answered(job.question.text, "", now: speech.feed.now) }
@@ -989,6 +1216,7 @@ final class HintService: HintProviding {
         journal?("answer", [
             "card": id, "status": "\(job.status)", "lead": job.body.lead, "points": job.body.points, "source": job.body.source, "ms": milliseconds(since: job.end)
         ])
+        if job.status == .done { clarified(id, job) } else if job.replaced != nil { kept(id, Self.reason(result)) }
         write(job)
         if job.isShown { jobs[id] = nil }
         update()
@@ -1001,11 +1229,12 @@ final class HintService: HintProviding {
         guard let recording = job.recording, recorder.recordingFolder == recording.folder else { return }
         write(HintsFile.Entry(
             time: job.asked.timeIntervalSince(recording.since), question: job.question.text, isOwn: job.isOwn, body: job.body, status: job.status
-        ), in: recording.folder)
+        ), insteadOf: job.replaced?.question.text, in: recording.folder)
     }
 
-    private func write(_ entry: HintsFile.Entry, in folder: URL) {
+    private func write(_ entry: HintsFile.Entry, insteadOf old: String? = nil, in folder: URL) {
         var hints = file.flatMap { $0.folder == folder ? $0.hints : nil } ?? HintsFile()
+        if let old { hints.entries.removeAll { $0.time == entry.time && $0.question == old } }
         // A later question may have been answered sooner.
         hints.entries.insert(entry, at: hints.entries.firstIndex { $0.time > entry.time } ?? hints.entries.count)
         file = (folder, hints)
@@ -1081,10 +1310,15 @@ final class HintService: HintProviding {
         onChange()
     }
 
+    /// A process that is not free now may be in a moment.
+    private var explanationDeadline: Double? {
+        clarity.nextDeadline(side: side).map { $0 > speech.feed.now ? $0 : speech.feed.now + 0.5 }
+    }
+
     /// One look at the right moment. No timer at rest.
     private func schedule() {
         let now = world.now()
-        let said = machine.isOn ? [joiner.nextDeadline, gate.nextDeadline(othersSince: joiner.speakingSince(.them)), gate.unfinishedDeadline(isGoingOn: isGoingOn)].compactMap(\.self).min() : nil
+        let said = machine.isOn ? [joiner.nextDeadline, gate.nextDeadline(othersSince: joiner.speakingSince(.them)), gate.unfinishedDeadline(isGoingOn: isGoingOn), explanationDeadline].compactMap(\.self).min() : nil
         let next = [machine.nextDeadline, said.map { now.addingTimeInterval($0 - speech.feed.now) }, deck.nextEnd, speechEnds].compactMap(\.self).min().map { max($0, now.addingTimeInterval(0.01)) }
         timer?.invalidate()
         timer = .once(at: next) { [weak self] in self?.tick() }

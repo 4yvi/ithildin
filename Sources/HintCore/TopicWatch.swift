@@ -108,8 +108,10 @@ public struct TopicWatch: Sendable {
     }
 
     /// A question has got its card. `lead` is empty when nothing was found.
-    public mutating func answered(_ question: String, _ lead: String, now: Double) {
+    /// `old`: the question this one has taken the place of.
+    public mutating func answered(_ question: String, _ lead: String, insteadOf old: String? = nil, now: Double) {
         lastAnswer = now
+        if let old { shown.removeAll { $0.hasPrefix(old + ": ") } }
         remember(question, lead.isEmpty ? "asked, and there is nothing about it in the notes" : lead)
     }
 

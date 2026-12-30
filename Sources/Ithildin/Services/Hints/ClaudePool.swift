@@ -25,6 +25,8 @@ final class ClaudePool {
         /// When nobody has said how long the limit lasts.
         var limitPause = 300.0
         var mostWaiting = 2
+        /// One that has not said its version by then counts as new enough.
+        var version = Duration.seconds(5)
     }
 
     @MainActor private final class Worker {
@@ -71,6 +73,8 @@ final class ClaudePool {
     private var binary: ClaudeBinary?
     private var slots: [Slot] = []
     private var waiting: [Waiting] = [], count = 0
+    /// Of the direct ones.
+    private var reserved = 0
     private var limitEnds: Date?
     /// Topics are wanted, and since a limit was told, when they may be asked about again. They cost what the answers need.
     private var wantsTopics = false, topicsRestUntil: Date?
@@ -110,7 +114,7 @@ final class ClaudePool {
         begun.forEach(fill)
         if !begun.contains(where: { $0.worker != nil }) { return giveUp(.noClaude) }
         Task {
-            if await binary.isNewEnough() { return }
+            if await binary.isNewEnough(patience: limits.version) { return }
             // Still the same start.
             if slots.first === begun.first { giveUp(.oldClaude) }
         }
@@ -176,14 +180,23 @@ final class ClaudePool {
 
     /// Whether `direct` would be asked at once.
     func isDirectFree() -> Bool {
-        if !mayAsk() { return false }
-        for slot in slots where slot.role == .direct && slot.worker == nil { fill(slot) }
-        return free(.direct) != nil
+        freeDirects > 0
     }
+
+    /// Those that nobody has reserved.
+    var freeDirects: Int {
+        if !mayAsk() { return 0 }
+        for slot in slots where slot.role == .direct && slot.worker == nil { fill(slot) }
+        return slots.count { $0.role == .direct && $0.worker.map { $0.isWarm && !$0.isTaken && $0.process.isUsable } == true } - reserved
+    }
+
+    /// For a call of `direct` that follows in a moment.
+    func reserveDirect() { reserved += 1 }
 
     /// Both in one message. `onHead` is told once what it is, `.unknown` when that does not come in time: then the question has
     /// to go the other way, and what still comes is dropped. Nil without a whole answer after that.
     func direct(_ request: DirectRequest, onHead: @escaping (DirectParser.Head) -> Void, onBody: @escaping (CardBody) -> Void) async -> ClaudeAnswer? {
+        reserved = max(reserved - 1, 0)
         guard isDirectFree(), let (slot, worker) = free(.direct) else {
             onHead(.unknown)
             return nil
@@ -339,6 +352,7 @@ final class ClaudePool {
         let workers = slots.flatMap { [$0.worker, $0.next] }.compactMap(\.self)
         slots = []
         deadRoles = []
+        reserved = 0
         workers.forEach { atOnce ? $0.process.stopNow() : $0.process.stop() }
         let left = waiting
         waiting = []

@@ -64,7 +64,7 @@ struct ClaudeBinary: Sendable {
     }
 
     /// False only when it surely is too old: one that does not say its version in time gets its chance.
-    func isNewEnough(patience: Duration = .seconds(5)) async -> Bool {
+    func isNewEnough(patience: Duration) async -> Bool {
         let said = AsyncStream<Data>.makeStream()
         guard let child = try? ChildProcess(
             ChildProcess.Launch(program: program, arguments: ["--version"], environment: environment),

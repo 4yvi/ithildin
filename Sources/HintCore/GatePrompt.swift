@@ -8,11 +8,12 @@ public enum GatePrompt {
     /// One line of JSON.
     public static func message(_ request: GateRequest, mode: HintMode) -> String {
         struct Line: Encodable { var who: String, text: String }
-        struct Message: Encodable { var mode: String, context: [Line], who: String, utterance: String, previous: String }
+        struct Message: Encodable { var mode: String, context: [Line], who: String, utterance: String, previous: String, asked: String? }
         let message = Message(
             mode: mode == .work ? "work" : "interview",
             context: request.context.map { Line(who: $0.voice == .me ? "me" : "them", text: CleanText.inside($0.text)) },
-            who: request.voice == .me ? "me" : "them", utterance: CleanText.inside(request.utterance), previous: CleanText.inside(request.previous)
+            who: request.voice == .me ? "me" : "them", utterance: CleanText.inside(request.utterance), previous: request.explains == nil ? CleanText.inside(request.previous) : "",
+            asked: request.explains.map { CleanText.inside($0.question) }
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -56,6 +57,15 @@ public enum GatePrompt {
     "terms": 2 to 6 words to look for in the owner's notes: names, products, tasks, numbers, in their dictionary form, in
     the language of the notes if the context shows it. No question words. Keys of tasks and numbers that were spoken as they
     are written, in Latin letters and digits: "эй би си сто двадцать три" is ABC-123.
+    "asked", only in some messages: the question the same person asked a moment before the utterance. Then the utterance may
+    belong to it. When it names options, a subject, an event, a system, a place, a time or a condition for that question, also
+    in a statement that asks nothing by itself, answer
+    {"q":true,"same":true,"question":"…","terms":["…"],"kind":"general"|"notes"}
+    with the question of "asked" made whole by the utterance. After "What did we do just now?" the utterance "We wanted to put
+    it on the test server, but it was there already." gives "What did we do with putting it on the test server, where it was
+    already?"; after "What is better for the catalogue?" "Postgres or Mongo?" gives "What is better for the catalogue, Postgres
+    or Mongo?". Leave "same" out when the utterance asks something new that makes sense without "asked". {"q":false} is for a
+    reaction, words about something else, or the same said again.
     "kind": "general" when common knowledge of the field answers it, "notes" when only the owner's own files can
     (his projects, tasks, people, dates, decisions). In mode "work" prefer "notes" when in doubt.
     If you get {"warm":true}, answer {"q":false}.

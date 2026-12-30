@@ -9,8 +9,8 @@ struct Late: Error {}
 
 /// Until it is so, as long as it takes on a busy Mac.
 @MainActor
-func until(_ isDone: @MainActor () -> Bool) async throws {
-    let end = Date().addingTimeInterval(10)
+func until(within seconds: Double = 10, _ isDone: @MainActor () -> Bool) async throws {
+    let end = Date().addingTimeInterval(seconds)
     while !isDone() {
         if Date() > end { throw Late() }
         try await Task.sleep(for: .milliseconds(2))

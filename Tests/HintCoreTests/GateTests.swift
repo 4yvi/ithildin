@@ -75,6 +75,8 @@ struct GateTests {
         let text = "Here {it} is:\n```json\n{\"q\":true,\"question\":\"Who is the {CTO}?\",\"terms\":[\"CTO\",\" \"],\"kind\":\"notes\"}\n``` done }"
         #expect(GateVerdict(text) == .question(GateQuestion(text: "Who is the {CTO}?", terms: ["CTO"], kind: .notes)))
         #expect(GateVerdict(#"{"q":false,"more":true}"#) == .unfinished && GateVerdict(#"{"q":false}"#) == .nothing)
+        guard case .question(let whole) = GateVerdict(#"{"q":true,"same":true,"question":"Glass or steel for the dome?"}"#) else { return #expect(Bool(false)) }
+        #expect(whole.isExplained)
         #expect(GateVerdict("I cannot") == nil && GateVerdict(#"{"q":true}"#) == nil)
     }
 

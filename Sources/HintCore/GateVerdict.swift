@@ -12,6 +12,8 @@ public struct GateQuestion: Equatable, Sendable {
     public var earlierTerms: [String]
     /// The terms may be names written by ear, and the beginning of a name is enough.
     public var guessesNames = false
+    /// Not a new one: the question before it, together with what was said about that.
+    public var isExplained = false
 
     public init(text: String, terms: [String], kind: Kind, earlierTerms: [String] = []) {
         self.text = text
@@ -29,7 +31,7 @@ public enum GateVerdict: Equatable, Sendable {
 
     /// Finds the line of JSON in whatever stands around it. Nil when there is none.
     public init?(_ text: String) {
-        struct Answer: Decodable { var q: Bool, more: Bool?, question: String?, terms: [String]?, kind: String? }
+        struct Answer: Decodable { var q: Bool, more: Bool?, same: Bool?, question: String?, terms: [String]?, kind: String? }
         let bytes = Array(text.utf8)
         for start in bytes.indices where bytes[start] == UInt8(ascii: "{") {
             guard let end = Self.end(of: start, in: bytes), let answer = try? JSONDecoder().decode(Answer.self, from: Data(bytes[start...end])) else { continue }
@@ -40,9 +42,9 @@ public enum GateVerdict: Equatable, Sendable {
             let question = (answer.question ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if question.isEmpty { return nil }
             let terms = (answer.terms ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-            self = .question(GateQuestion(
-                text: CleanText.cut(question, to: 300), terms: Array(terms.prefix(6)), kind: answer.kind.flatMap(GateQuestion.Kind.init) ?? .notes
-            ))
+            var found = GateQuestion(text: CleanText.cut(question, to: 300), terms: Array(terms.prefix(6)), kind: answer.kind.flatMap(GateQuestion.Kind.init) ?? .notes)
+            found.isExplained = answer.same == true
+            self = .question(found)
             return
         }
         return nil

@@ -130,9 +130,12 @@ struct HintClaudeTests {
 
     @Test(.timeLimit(.minutes(1))) func anOldClaudeIsNotUsed() async throws {
         let claude = try FakeClaude(answer: "say NONE", version: "2.1.99")
-        let pool = ClaudePool()
+        // On a busy Mac a script needs seconds to begin. One that is too slow would count as new enough.
+        var limits = ClaudePool.Limits()
+        limits.version = .seconds(60)
+        let pool = ClaudePool(limits: limits)
         pool.start(claude.binary)
-        try await until { pool.trouble == .oldClaude }
+        try await until(within: 40) { pool.trouble == .oldClaude }
         #expect(!pool.isOn)
         try await claude.end(pool)
     }

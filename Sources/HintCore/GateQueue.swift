@@ -12,6 +12,8 @@ public struct GateRequest: Equatable, Sendable {
     public var end: Double
     /// Its end is a question by its mark or its sound.
     public var isAsked = false
+    /// The question of the same person it follows and may only explain.
+    public var explains: Clarity.Asked?
 
     /// Whether an answer to `draft`, asked before the question was over, answers this one too. One word more or less may turn
     /// a question round, another ending of a word does not.
@@ -192,6 +194,12 @@ public struct GateQueue: Sendable {
 
     /// Whether the answer to this one is still waited for.
     public func isAsking(_ id: Int) -> Bool { asked?.id == id }
+
+    /// Whether somebody is or will be asked about it, or its rest is waited for.
+    public func hasOpen(_ said: Utterance) -> Bool {
+        let open = ([asked?.what, unfinished?.what].compactMap(\.self) + waiting + held.map(\.what)).flatMap(\.lines)
+        return lines.contains { $0.said.voice == said.voice && $0.said.end == said.end && open.contains($0.number) }
+    }
 
     /// What the others have said since then was for somebody else. An answer that is on its way comes to nobody.
     public mutating func forget(since: Double) {
