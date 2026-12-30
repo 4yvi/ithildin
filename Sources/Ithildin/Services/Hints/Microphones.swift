@@ -2,14 +2,16 @@ import CoreAudio
 import Foundation
 import IOKit
 
-/// How often the microphone of the room may be opened, for whatever reason. Seconds of any clock that only runs forward.
+/// How often the microphone of the room may be opened because of a trouble or another device. Seconds of any clock that only runs forward.
 struct OpeningLimit {
     static let most = 6, span = 60.0
     private var times: [Double] = [], restsUntil = -Double.infinity
 
     /// Nil: it may be opened now, and that counts. Otherwise how long it has to wait. `isNew`: the wait begins now.
-    mutating func pause(at now: Double) -> (seconds: Double, isNew: Bool)? {
+    /// `isUsual`: another program has let go of it, or the owner has switched the hints on. That does not count, but waits too.
+    mutating func pause(at now: Double, isUsual: Bool = false) -> (seconds: Double, isNew: Bool)? {
         if now < restsUntil { return (restsUntil - now, false) }
+        if isUsual { return nil }
         times.removeAll { $0 <= now - Self.span }
         if times.count < Self.most {
             times.append(now)

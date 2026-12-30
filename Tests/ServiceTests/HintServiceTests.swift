@@ -14,7 +14,7 @@ private final class FakeRecorder: HintRecording {
     var running: OngoingCall?, call: OngoingCall?, recordingFolder: URL?, recordingSince: Date?
     let usualFolder = "/moon/recordings", tap = SoundTap()
     var isListening = true, watchesForHints = false, hintsWantMicrophone = false
-    var othersUseMicrophone: Bool? = false
+    var othersUseMicrophone: Bool? = false, callUsesMicrophone = false
     /// A call may be about to begin, and an ended recording may still hold the sound.
     var mayBeOnCall = false, isClosing = false
     var isOnCall: Bool { mayBeOnCall || call != nil || running != nil }
@@ -65,13 +65,13 @@ private final class Stage {
     let service: HintService
 
     /// `direct`: what a script does with a message that asks for both at once. Without it, it does not keep to the form.
-    init(direct: String = "say 'L: On Friday'", limits: ClaudePool.Limits = .init()) throws {
+    init(direct: String = "say 'L: On Friday'", topic: String = "say -", limits: ClaudePool.Limits = .init()) throws {
         folder = try temporaryFolder()
         let notes = folder.appendingPathComponent("notes"), folder = folder
         try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
         try Data("# Dome\nThe glass of the dome arrives on Friday".utf8).write(to: notes.appendingPathComponent("dome.md"))
         claude = try FakeClaude(answer: #"""
-        case "$line" in *"<heard"*) \#(direct);; *utterance*) say '{\"q\":true,\"question\":\"When does the glass arrive?\",\"terms\":[\"glass\"],\"kind\":\"notes\"}';; *) say 'L: On Friday\nS: 1';; esac
+        case "$line" in *"<said>"*) \#(topic);; *"<heard"*) \#(direct);; *utterance*) say '{\"q\":true,\"question\":\"When does the glass arrive?\",\"terms\":[\"glass\"],\"kind\":\"notes\"}';; *) say 'L: On Friday\nS: 1';; esac
         """#)
         let binary = claude.binary, speech = speech, call = call, microphone = microphone, room = room, time = time
         let world = HintWorld(
@@ -98,8 +98,8 @@ private final class Stage {
     }
 
     /// How many of those who answer in one go have woken up. Later their answers count too.
-    private(set) var awake = 0
-    func count(_ event: String, _ fields: [String: Any]) { if event == "usage", fields["role"] as? String == "direct" { awake += 1 } }
+    private(set) var awake = 0, topicsAwake = false
+    func count(_ event: String, _ fields: [String: Any]) { if event == "usage", fields["role"] as? String == "direct" { awake += 1 } else if event == "usage", fields["role"] as? String == "topic" { topicsAwake = true } }
 
     func end() async throws {
         service.stop()
@@ -124,6 +124,8 @@ struct HintServiceTests {
         let file = stage.folder.appendingPathComponent("recording/hints.md")
         try await until { (try? String(contentsOf: file, encoding: .utf8))?.contains("On Friday") == true }
         #expect(try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path) == ["hints.md"])
+        // One process has answered, the others may still be waking up.
+        try await until { service.hints.phase != .starting }
         // Without its ears nothing happens to the recording, and the owner can still type.
         stage.speech.onEvent(.failed("broken"))
         #expect(service.hints.trouble == .speechIsBroken && service.hints.phase == .meeting(isRecorded: true) && stage.recorder.running != nil)
@@ -220,7 +222,91 @@ struct HintServiceTests {
         service.recorderChanged()
         while !stage.call.isOpen { try await Task.sleep(for: .milliseconds(1)) }
         #expect(!stage.room.isOpen)
-        #expect(service.hints.phase == .meeting(isRecorded: false) && !stage.recorder.hintsWantMicrophone)
+        #expect(service.hints.phase == .meeting(isRecorded: false) && !stage.microphone.isOpen)
+        try await stage.end()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aTopicGetsACardUnlessSomebodyAsks() async throws {
+        let topic = #"say 'T: G, glass or steel\nL: Glass is lighter\nS: general'"#
+        let stage = try Stage(direct: #"say 'Q: When does the glass arrive?\nL: On Friday\nS: 1'"#, topic: topic), service = stage.service
+        var journal: [String] = []
+        service.journal = { event, fields in
+            journal.append(event)
+            stage.count(event, fields)
+        }
+        func count(_ event: String) -> Int { journal.count { $0 == event } }
+        try stage.record()
+        service.setOn(true)
+        try await until { service.indexedFiles != nil && service.hints.phase != .starting && stage.awake >= 3 && stage.topicsAwake }
+        stage.speech.say("We take plastic or glass for it.")
+        try await until { service.cards.first?.isTopic == true }
+        #expect(service.cards.map(\.question) == ["glass or steel"] && service.cards[0].body.source == "general knowledge")
+        let file = stage.folder.appendingPathComponent("recording/hints.md")
+        try await until { (try? String(contentsOf: file, encoding: .utf8))?.contains("Topic: glass or steel") == true }
+        // The same words asked: the card with the topic does not count as the answer.
+        stage.speech.say("And when does the glass arrive?")
+        try await until { service.cards.count == 2 && service.cards[1].status == .done }
+        #expect(!service.cards[1].isTopic && count("topic_asked") == 1)
+        try await stage.end()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func inAWorkCallTheOwnerIsHeardAsLongAsItsProgramHearsHim() async throws {
+        let stage = try Stage(), service = stage.service
+        (stage.recorder.call, stage.recorder.callUsesMicrophone) = (OngoingCall(since: stage.time.value, eventID: nil), true)
+        service.recorderChanged()
+        service.setOn(true)
+        try await until { stage.call.isOpen && stage.microphone.isOpen }
+        #expect(service.hints.owner == .heard && stage.recorder.hintsWantMicrophone)
+        // His question in the talk is no question to the hints. That needs the button, and the microphone is still open after it.
+        stage.speech.say("When does the glass arrive?", .me)
+        service.toggleMicrophone()
+        stage.speech.say("Who has made the glass?", .me)
+        service.toggleMicrophone()
+        try await until { service.cards.first?.status == .done }
+        #expect(service.cards.map(\.question) == ["Who has made the glass?"] && stage.microphone.isOpen && service.hints.owner == .heard)
+        // He mutes himself there, comes back, and does not want to be heard here.
+        stage.recorder.callUsesMicrophone = false
+        service.recorderChanged()
+        try await until { !stage.microphone.isOpen }
+        #expect(service.hints.owner == .waiting && stage.call.isOpen)
+        stage.recorder.callUsesMicrophone = true
+        service.recorderChanged()
+        try await until { stage.microphone.isOpen }
+        service.hearOwner(false)
+        try await until { !stage.microphone.isOpen }
+        #expect(service.hints.owner == .muted && !stage.recorder.hintsWantMicrophone)
+        try await stage.end()
+    }
+
+    /// The program of the call takes its microphone back while the last words of a question are on their way.
+    @Test(.timeLimit(.minutes(1))) func afterAQuestionTheMicrophoneOpensAgainForTheCall() async throws {
+        let stage = try Stage(), service = stage.service
+        stage.recorder.call = OngoingCall(since: stage.time.value, eventID: nil)
+        service.recorderChanged()
+        service.setOn(true)
+        try await until { stage.call.isOpen }
+        service.toggleMicrophone()
+        try await until { stage.microphone.isOpen }
+        stage.speech.say("Who has made the glass?", .me)
+        service.toggleMicrophone()
+        stage.recorder.callUsesMicrophone = true
+        service.recorderChanged()
+        try await until { service.cards.first?.status == .done && service.hints.owner == .heard }
+        // Closing it takes a moment, so an open one says nothing before that.
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(stage.microphone.isOpen)
+        try await stage.end()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aWholeQuestionTakenForHalfOfOneGetsItsCard() async throws {
+        let stage = try Stage(direct: "say +"), service = stage.service
+        service.journal = stage.count
+        try stage.record()
+        service.setOn(true)
+        try await until { service.indexedFiles != nil && service.hints.phase != .starting && stage.awake >= 3 }
+        stage.speech.say("And when does the glass arrive?")
+        try await until { service.cards.first?.status == .done }
+        #expect(service.cards.map(\.body.lead) == ["On Friday"] && stage.claude.lines("heard").count == 2)
         try await stage.end()
     }
 
@@ -238,9 +324,11 @@ struct HintServiceTests {
 
     @Test func theMicrophoneIsNotOpenedAllTheTime() {
         var limit = OpeningLimit()
+        // Short dictations of the owner, one after another.
+        #expect((0..<20).allSatisfy { limit.pause(at: Double($0), isUsual: true) == nil })
         #expect((0..<6).allSatisfy { limit.pause(at: Double($0) * 5) == nil })
         let first = limit.pause(at: 40), next = limit.pause(at: 70)
-        #expect(first?.seconds == 60 && first?.isNew == true && next?.seconds == 30 && next?.isNew == false)
+        #expect(first?.seconds == 60 && first?.isNew == true && next?.seconds == 30 && next?.isNew == false && limit.pause(at: 71, isUsual: true) != nil)
         #expect(limit.pause(at: 100) == nil)
     }
 
@@ -394,10 +482,10 @@ struct HintServiceTests {
 
     @Test func theReplayKnowsWhatToPlay() throws {
         let options = try HintsReplayOptions([
-            "--hints-replay", "a.wav", "--me", "b.wav", "--from", "01:30", "--to", "2:00", "--hint-mode", "work", "--folders", "/moon,/mars", "--no-claude"
+            "--hints-replay", "a.wav", "--me", "b.wav", "--from", "01:30", "--to", "2:00", "--hint-mode", "work", "--folders", "/moon,/mars", "--no-main-folder", "--no-claude", "--no-topics"
         ])
         #expect(options.others == "a.wav" && options.me == "b.wav" && options.from == 90 && options.to == 120)
-        #expect(options.mode == .work && options.folders == ["/moon", "/mars"] && !options.usesClaude)
+        #expect(options.mode == .work && options.folders == ["/moon", "/mars"] && !options.hasMainFolder && !options.usesClaude && !options.followsTopics)
         for wrong in [["--hints-replay"], ["--hints-replay", "a", "--from", "90"], ["--hints-replay", "a", "--from", "2:00", "--to", "1:00"], ["--hints-replay", "a", "--demo"]] {
             #expect(throws: LaunchOptions.Problem.self) { try HintsReplayOptions(wrong) }
         }

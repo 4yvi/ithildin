@@ -119,7 +119,7 @@ struct CardText {
 
         let question = Self.string(card.question, 13, .regular, style.color, lineHeight: 19.5)
         let place = CGRect(x: left + indent, y: y, width: room - indent - CardMetrics.buttonRoom, height: Self.height(question, room - indent - CardMetrics.buttonRoom))
-        pieces.append(Piece(string: Self.string("?", 13, .regular, style.color, lineHeight: 19.5), frame: CGRect(x: left, y: y, width: indent, height: 19.5)))
+        pieces.append(Piece(string: Self.string(card.isTopic ? "#" : "?", 13, .regular, style.color, lineHeight: 19.5), frame: CGRect(x: left, y: y, width: indent, height: 19.5)))
         pieces.append(Piece(string: question, frame: place))
         foldedHeight = Self.whole(y + 19.5 + rest)
         y = place.maxY

@@ -24,6 +24,8 @@ protocol HintRecording: AnyObject {
     /// The hints listen outside a meeting, or would if nobody else did. Then it has to look now and then by itself: a
     /// microphone that is open already does not tell that somebody else has begun to use it.
     var hintsWantMicrophone: Bool { get set }
+    /// The program of the call takes sound from the microphone right now.
+    var callUsesMicrophone: Bool { get }
     var watchesForHints: Bool { get set }
     /// Returns when the recording that has ended has let go of the sound.
     func soundClosed() async
@@ -100,6 +102,8 @@ struct HintWorld {
     var room = HintWorld.microphone(isForRoom: true)
     /// Outside a meeting the speech helper stays for the next question of the owner.
     var speechLife = 120.0
+    /// Whether topics are followed in a work meeting.
+    var followsTopics = true
 
     private static func microphone(isForRoom: Bool) -> Ear {
         { listener, onEvent in

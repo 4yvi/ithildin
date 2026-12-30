@@ -36,17 +36,20 @@ public struct HintCard: Identifiable, Equatable, Sendable {
     public var question: String
     /// The owner asked it himself.
     public var isOwn: Bool
+    /// Nobody has asked: `question` is the subject of the talk it is about.
+    public var isTopic: Bool
     public var body: CardBody
     public var status: CardStatus
     public var timer: CardTimer
     public var isPinned: Bool
     public var isHovered: Bool
 
-    public init(id: Int, question: String, isOwn: Bool = false, body: CardBody = CardBody(), status: CardStatus = .waiting(.thinking),
+    public init(id: Int, question: String, isOwn: Bool = false, isTopic: Bool = false, body: CardBody = CardBody(), status: CardStatus = .waiting(.thinking),
                 timer: CardTimer = .idle, isPinned: Bool = false, isHovered: Bool = false) {
         self.id = id
         self.question = question
         self.isOwn = isOwn
+        self.isTopic = isTopic
         self.body = body
         self.status = status
         self.timer = timer

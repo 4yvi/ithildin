@@ -100,9 +100,12 @@ public enum SourceLine {
     /// Under the answer: "TASKS.md, 26 December". Not more than two files. The model only names numbers, so neither a file
     /// nor a day can be made up.
     public static func text(_ parser: AnswerParser, notes: [Int: NoteHit], isRussian: Bool, now: Date) -> String {
-        if parser.isGeneral { return isRussian ? "общие знания" : "general knowledge" }
+        text(parser.isGeneral ? [] : parser.sources, isGeneral: parser.isGeneral, notes: notes, isRussian: isRussian, now: now)
+    }
+
+    public static func text(_ sources: [Int], isGeneral: Bool, notes: [Int: NoteHit], isRussian: Bool, now: Date) -> String {
         var files: [NoteFile] = []
-        for file in parser.sources.compactMap({ notes[$0]?.file }) where !files.contains(where: { $0.path == file.path }) { files.append(file) }
-        return files.prefix(2).map { $0.label(isRussian: isRussian, now: now) }.joined(separator: "; ")
+        for file in sources.compactMap({ notes[$0]?.file }) where !files.contains(where: { $0.path == file.path }) { files.append(file) }
+        return ((isGeneral ? [isRussian ? "общие знания" : "general knowledge"] : []) + files.prefix(2).map { $0.label(isRussian: isRussian, now: now) }).joined(separator: "; ")
     }
 }

@@ -1,7 +1,8 @@
 import Foundation
 import HintCore
 
-/// The processes of Claude Code the hints work with: two tell questions from the rest, two answer, and three do both at once. They are started and woken up beforehand, replaced before they remember too much, and started anew when they fail.
+/// The processes of Claude Code the hints work with: two tell questions from the rest, two answer, and three do both at once. In a work meeting one more looks for topics.
+/// They are started and woken up beforehand, replaced before they remember too much, and started anew when they fail.
 @MainActor
 final class ClaudePool {
     struct Limits {
@@ -16,7 +17,9 @@ final class ClaudePool {
         /// After so many answers, or so many tokens read for one, a fresh process takes over.
         var gateTurns = 40, answerTurns = 8, gateTokens = 20_000, answerTokens = 30_000
         /// The more it has read, the later comes the first line, and a direct answer is all about that.
-        var directTokens = 9_000
+        var directTokens = 12_000
+        /// A hint about a topic that takes longer comes too late.
+        var topic = Duration.seconds(12), topicTokens = 20_000
         /// Starts after a failure within `failureWindow`.
         var restarts = 3, failureWindow = Duration.seconds(300)
         /// When nobody has said how long the limit lasts.
@@ -30,7 +33,8 @@ final class ClaudePool {
         var turns = 0, tokens = 0
         /// The pieces of notes it has seen, by their numbers.
         var notes: [Int: NoteHit] = [:]
-        var knowsMap = false
+        /// The last one it was given. A better one may come when the notes have been read.
+        var map = ""
 
         init(_ process: ClaudeProcess) { self.process = process }
     }
@@ -68,6 +72,8 @@ final class ClaudePool {
     private var slots: [Slot] = []
     private var waiting: [Waiting] = [], count = 0
     private var limitEnds: Date?
+    /// Topics are wanted, and since a limit was told, when they may be asked about again. They cost what the answers need.
+    private var wantsTopics = false, topicsRestUntil: Date?
     private var deepProcess: ClaudeProcess?, deepRunning = false, deepWaiting: CheckedContinuation<Bool, Never>?
 
     /// What only time or the owner can mend.
@@ -96,10 +102,10 @@ final class ClaudePool {
             block = .noClaude
             return
         }
-        (self.binary, block, limitEnds, deadRoles) = (binary, nil, nil, [])
+        (self.binary, block, limitEnds, topicsRestUntil, deadRoles) = (binary, nil, nil, nil, [])
         run += 1
         // Of each a second one stands by.
-        slots = [Slot(.gate), Slot(.gate), Slot(.answer), Slot(.answer), Slot(.direct), Slot(.direct), Slot(.direct)]
+        slots = [Slot(.gate), Slot(.gate), Slot(.answer), Slot(.answer), Slot(.direct), Slot(.direct), Slot(.direct)] + (wantsTopics ? [Slot(.topic)] : [])
         let begun = slots
         begun.forEach(fill)
         if !begun.contains(where: { $0.worker != nil }) { return giveUp(.noClaude) }
@@ -140,9 +146,9 @@ final class ClaudePool {
                     release(slot, worker)
                     return .dropped
                 }
-                let message = AnswerPrompt.message(request, first: worker.notes.count + 1, withMap: !worker.knowsMap)
+                let message = AnswerPrompt.message(request, first: worker.notes.count + 1, withMap: worker.map != request.map)
                 for note in message.notes { worker.notes[worker.notes.count + 1] = note }
-                worker.knowsMap = true
+                if !request.map.isEmpty { worker.map = request.map }
                 var parser = AnswerParser(length: request.length)
                 let patience = ClaudeProcess.Patience(words: limits.firstWords, whole: limits.answer)
                 let ending = await worker.process.ask(message.text, patience: patience) { onBody(parser.feed($0)) }
@@ -179,7 +185,8 @@ final class ClaudePool {
             return nil
         }
         worker.isTaken = true
-        let message = DirectPrompt.message(request, first: worker.notes.count + 1)
+        let message = DirectPrompt.message(request, first: worker.notes.count + 1, withMap: worker.map != request.map)
+        if !request.map.isEmpty { worker.map = request.map }
         for note in message.notes { worker.notes[worker.notes.count + 1] = note }
         var parser = DirectParser(), card = AnswerParser(length: request.length), told: DirectParser.Head?
         func tell(_ head: DirectParser.Head) {
@@ -244,6 +251,56 @@ final class ClaudePool {
         return answer
     }
 
+    // MARK: - Topics
+
+    private static let shortestRest = 300.0
+
+    /// One process of its own, only while it is wanted. Nobody hears of its troubles, and it never does the work of the others.
+    func setTopics(_ areWanted: Bool) {
+        if areWanted == wantsTopics { return }
+        wantsTopics = areWanted
+        if areWanted { return wakeTopics() }
+        for slot in slots where slot.role == .topic { [slot.worker, slot.next].forEach { $0?.process.stop() } }
+        slots.removeAll { $0.role == .topic }
+    }
+
+    private func wakeTopics() {
+        guard wantsTopics, isOn, block == nil, !topicsRest else { return }
+        if !slots.contains(where: { $0.role == .topic }) { slots.append(Slot(.topic)) }
+        for slot in slots where slot.role == .topic && slot.worker == nil { fill(slot) }
+    }
+
+    private var topicsRest: Bool { topicsRestUntil.map { now() < $0 } == true }
+
+    /// Whether `topic` would be asked at once.
+    func isTopicFree() -> Bool {
+        if !wantsTopics || block != nil || topicsRest { return false }
+        wakeTopics()
+        return free(.topic) != nil
+    }
+
+    /// Nil without an answer.
+    func topic(_ request: TopicRequest, length: HintLength) async -> (ending: TopicHint.Ending, notes: [Int: NoteHit])? {
+        guard isTopicFree(), let (slot, worker) = free(.topic) else { return nil }
+        worker.isTaken = true
+        let message = TopicPrompt.message(request, first: worker.notes.count + 1), first = worker.notes.count + 1
+        for note in message.notes { worker.notes[worker.notes.count + 1] = note }
+        let ending = await worker.process.ask(message.text, patience: .init(words: nil, whole: limits.topic))
+        let isFine = settle(ending, slot, worker)
+        guard isFine, case .done(let result) = ending else { return nil }
+        // Only those of this message: an older one belongs to another moment of the talk.
+        let known = Set(first..<(first + message.notes.count))
+        return (TopicHint.read(result.text, known: known, length: length), worker.notes)
+    }
+
+    /// The first to do without when a limit is near: until it is over, or until the hints are switched on anew if nobody says when.
+    private func restTopics(until end: Date?) {
+        // A time that is over already says nothing.
+        topicsRestUntil = end.map { max($0, now().addingTimeInterval(Self.shortestRest)) } ?? .distantFuture
+        for slot in slots where slot.role == .topic { [slot.worker, slot.next].forEach { $0?.process.stop() } }
+        slots.removeAll { $0.role == .topic }
+    }
+
     // MARK: - Troubles
 
     /// The limit is tried again when it should be over, and only because somebody asks.
@@ -260,6 +317,7 @@ final class ClaudePool {
         if case .limit(let until) = trouble {
             limitEnds = until.map { max($0, now()) } ?? now().addingTimeInterval(limits.limitPause)
             block = trouble
+            restTopics(until: until)
         } else {
             giveUp(trouble)
         }
@@ -332,12 +390,15 @@ final class ClaudePool {
             worker.tokens = result.inputTokens ?? 0
             release(slot, worker)
             return true
+        case .refused(.limit(let until)) where slot.role == .topic: restTopics(until: until)
+        // The others find out for themselves whether it is true of them.
+        case .refused(.login) where slot.role == .topic: restTopics(until: nil)
         case .refused(.login), .refused(.limit):
             if case .trouble(let trouble) = ClaudeAnswer(ending) { note(trouble) }
             // Asleep, but well: the limit ends some day.
             if isMine(slot, worker) && worker.process.isUsable && worker.isWarm { release(slot, worker) } else { replace(slot, worker, hasFailed: false) }
         // A gate that is slow once is no reason to do without one.
-        case .silent where [.gate, .direct].contains(slot.role) && worker.isWarm: replace(slot, worker, hasFailed: false)
+        case .silent where [.gate, .direct, .topic].contains(slot.role) && worker.isWarm: replace(slot, worker, hasFailed: false)
         case .refused(.busy), .silent, .gone: replace(slot, worker, hasFailed: true)
         }
         return false
@@ -352,7 +413,7 @@ final class ClaudePool {
         if slot.worker == nil && block == nil { fill(slot) }
         moveOn(slot)
         // Without the direct ones everything goes on as it would without them.
-        if slot.role != .direct, !slots.contains(where: { $0.role == slot.role && $0.worker != nil }) {
+        if ![.direct, .topic].contains(slot.role), !slots.contains(where: { $0.role == slot.role && $0.worker != nil }) {
             deadRoles.insert(slot.role)
             let left = waiting.filter { $0.role == slot.role }
             waiting.removeAll { $0.role == slot.role }
@@ -367,9 +428,14 @@ final class ClaudePool {
         case .gate: (limits.gateTurns, limits.gateTokens)
         // Most of what it is asked costs next to nothing.
         case .direct: (Int.max, limits.directTokens)
+        case .topic: (Int.max, limits.topicTokens)
         case .answer, .deep: (limits.answerTurns, limits.answerTokens)
         }
-        if slot.worker === worker && slot.next == nil && (worker.turns >= turns || worker.tokens > tokens) { fill(slot) }
+        if slot.worker === worker && slot.next == nil && (worker.turns >= turns || worker.tokens > tokens) {
+            // Nobody waits for this one, so the new one does not have to stand by before the old one goes.
+            if slot.role == .topic { return replace(slot, worker, hasFailed: false) }
+            fill(slot)
+        }
         moveOn(slot)
     }
 

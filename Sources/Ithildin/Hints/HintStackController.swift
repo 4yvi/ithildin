@@ -74,7 +74,7 @@ final class HintStackController {
         }
         let new = StackLayout.arrange(
             heights: views.map(\.height), folded: views.map(\.foldedHeight), available: column.height, hovered: cards.firstIndex(where: \.isHovered),
-            pinned: Set(cards.indices.filter { cards[$0].isPinned })
+            pinned: Set(cards.indices.filter { cards[$0].isPinned }), minor: Set(cards.indices.filter { cards[$0].isTopic })
         )
         let dropped = new.dropped.map { views[$0] }
         (gone + dropped).forEach(fadeOut)

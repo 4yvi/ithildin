@@ -91,6 +91,28 @@ struct GateTests {
         }
     }
 
+    @Test func aWholeQuestionTakenForHalfOfOneIsNotLost() throws {
+        func begun(_ text: String) throws -> GateQueue {
+            var queue = GateQueue()
+            queue.add(said(0, 3, text))
+            let first = try next(&queue, 3)
+            #expect(queue.answered(first.id, .unfinished, mode: .work, now: 4) == nil)
+            return queue
+        }
+        var queue = try begun("What about the task of the dome?")
+        #expect(queue.unfinishedDeadline { _ in false } == 4.5 && queue.overdue(mode: .work, now: 4.4) { _ in false } == nil)
+        // Somebody goes on, but not for ever.
+        #expect(queue.unfinishedDeadline { _ in true } == 10 && queue.overdue(mode: .work, now: 6) { _ in true } == nil)
+        #expect(queue.overdue(mode: .work, now: 6) { _ in false }?.question.text == "What about the task of the dome?")
+        #expect(queue.overdue(mode: .work, now: 7) { _ in false } == nil && !queue.hasQuestion())
+        // What follows in time belongs to it, and half a question is still none.
+        queue = try begun("What about the task of the dome?")
+        queue.add(said(4.2, 5, "the one of the captain?"))
+        #expect(queue.overdue(mode: .work, now: 6) { _ in false } == nil && queue.next(now: 6)?.utterance.hasSuffix("dome? the one of the captain?") == true)
+        queue = try begun("How would you choose between")
+        #expect(queue.unfinishedDeadline { _ in false } == nil && queue.overdue(mode: .work, now: 9) { _ in false } == nil)
+    }
+
     @Test func whenThereIsTooMuchTheLeastLikelyOneGoes() throws {
         var queue = GateQueue()
         queue.add(said(0, 1, "What is the dome made of?"))

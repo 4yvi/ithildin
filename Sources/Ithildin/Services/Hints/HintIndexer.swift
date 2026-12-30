@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import HintCore
+import RecorderCore
 
 /// Reads the notes of the chosen folders and looks things up in them. Everything happens on a queue of its own, and in
 /// memory only. Links are not followed, and a file that lies in the cloud alone is not fetched.
@@ -16,10 +17,12 @@ final class HintIndexer: @unchecked Sendable {
         var places: [Place] = []
         /// Folders that are passed over wherever they are met.
         var closed: [String] = []
+        /// The folder of the recordings. Of each finished one the summary is read and nothing else.
+        var recordings: String?
     }
 
     struct Limits: Sendable {
-        var files = 5000, bytes = 64 << 20, fileBytes = 512 << 10, depth = 12, folders = 100_000
+        var files = 5000, bytes = 64 << 20, fileBytes = 512 << 10, depth = 12, folders = 100_000, summaries = 500
         /// Seconds between two looks for changes, and how old the last one may be when a question comes.
         var pause = 300.0, freshness = 30.0
         /// A question that comes while the notes are read for the first time waits this long.
@@ -87,21 +90,27 @@ final class HintIndexer: @unchecked Sendable {
 
     deinit { clock?.cancel() }
 
-    func search(_ terms: [String], limit: Int = 6, now: Date = Date()) async -> NoteSearch {
-        await onIndex { $0.search(terms, limit: limit, now: now) }
+    func search(_ terms: [String], limit: Int = 6, now: Date = Date(), guessesNames: Bool = false) async -> NoteSearch {
+        await onIndex { $0.search(terms, limit: limit, now: now, guessesNames: guessesNames) }
     }
 
     /// First with the words of the question alone. Those of the one before would only thin them out.
     func search(for question: GateQuestion) async -> NoteSearch {
-        let found = await search(question.terms)
+        let found = await search(question.terms, guessesNames: question.guessesNames)
         if found.isHit || question.earlierTerms.isEmpty { return found }
-        return await search(question.terms + question.earlierTerms)
+        return await search(question.terms + question.earlierTerms, guessesNames: question.guessesNames)
     }
 
     /// Before a model has said which words matter.
     func search(forRarest words: [String], now: Date = Date()) async -> NoteSearch {
         await onIndex { $0.search($0.rarest(words), now: now) }
     }
+
+    /// For what a meeting is about.
+    func search(forTopic words: [String], now: Date = Date()) async -> NoteSearch { await onIndex { $0.search(forRareOf: words, now: now) } }
+
+    /// What lies at the top of the folders.
+    func topNotes(longest: Int) async -> String { await onIndex { $0.topNotes(longest: longest) } }
 
     /// The files there are, for the one who looks deeper.
     func listing() async -> String { await onIndex { $0.listing() } }
@@ -240,15 +249,20 @@ private final class NoteWalk: @unchecked Sendable {
     private var devices: [Int: dev_t] = [:]
     private var folders: [Folder], next = 0
     private var seen: Set<String> = [], bytes = 0
+    private var recordings: String?
 
     init(_ plan: HintIndexer.Plan, _ limits: HintIndexer.Limits) {
-        (places, closed, self.limits) = (plan.places, Set(plan.closed), limits)
+        (places, closed, self.limits, recordings) = (plan.places, Set(plan.closed), limits, plan.recordings)
         around = plan.places.indices.map { index in (0..<index).filter { ProjectFolder.holds(plan.places[$0].path, plan.places[index].path) } }
         folders = plan.places.enumerated().map { Folder(path: $1.path, place: $0, level: 0) }
     }
 
     /// True when it is over.
     func goOn(until end: ContinuousClock.Instant) -> Bool {
+        if let recordings {
+            self.recordings = nil
+            addSummaries(of: recordings)
+        }
         while next < folders.count {
             if seen.count >= limits.folders {
                 foldersLeft = folders.count - next
@@ -302,13 +316,23 @@ private final class NoteWalk: @unchecked Sendable {
         return fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0 ? info : nil
     }
 
-    private func add(_ path: String, _ info: stat, to place: HintIndexer.Place, isAtTop: Bool) {
+    private func add(_ path: String, _ info: stat, to place: HintIndexer.Place, isAtTop: Bool, name: String? = nil) {
         guard info.st_mode & S_IFMT == S_IFREG, info.st_flags & UInt32(SF_DATALESS) == 0, info.st_size <= limits.fileBytes else { return }
         found += 1
         if files.count >= limits.files || bytes + Int(info.st_size) > limits.bytes { return }
         bytes += Int(info.st_size)
         let modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9)
-        files.append(NoteFile(path: path, root: place.path, isMain: place.isMain, isAtTop: isAtTop, size: Int(info.st_size), modified: modified))
+        files.append(NoteFile(path: path, root: place.path, isMain: place.isMain, isAtTop: isAtTop, size: Int(info.st_size), modified: modified, name: name))
+    }
+
+    /// The folder is closed for the walk itself. One that is still being recorded has no end in its manifest.
+    private func addSummaries(of root: String) {
+        for folder in SessionStore.sessionFolders(in: URL(fileURLWithPath: root, isDirectory: true)).prefix(limits.summaries) {
+            var info = stat()
+            let path = folder.path + "/" + SessionStore.summaryFile
+            guard lstat(path, &info) == 0, SessionStore.manifest(in: folder)?.endedAt != nil else { continue }
+            add(path, info, to: HintIndexer.Place(path: root), isAtTop: false, name: folder.lastPathComponent)
+        }
     }
 
     /// What lies in two places belongs to the first one that gets there.

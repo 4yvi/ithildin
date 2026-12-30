@@ -86,6 +86,48 @@ struct HintClaudeTests {
         try await claude.end(pool)
     }
 
+    @Test(.timeLimit(.minutes(1))) func aMapThatComesLateIsStillTold() async throws {
+        let claude = try FakeClaude(answer: #"echo $$ >> "$here/by"; say -"#), pool = ClaudePool()
+        var awake = 0
+        pool.onUsage = { role, _ in if role == .direct { awake += 1 } }
+        pool.start(claude.binary)
+        try await until { awake == 3 && pool.isDirectFree() }
+        var queue = GateQueue()
+        queue.add(Utterance(voice: .them, start: 0, end: 1, text: "What about the dome?"))
+        let next = queue.next(now: 1), heard = try #require(next)
+        let maps = ["", "", "", "", "moon", "moon", "moon/TASKS.md", "moon/TASKS.md"]
+        for map in maps {
+            _ = await pool.direct(DirectRequest(heard, mode: .work, length: .normal, map: map), onHead: { _ in }, onBody: { _ in })
+        }
+        // Each process gets each map once, also when it has worked without one before.
+        var known: [String: String] = [:]
+        let expected = zip(maps, claude.lines("by")).map { map, process in
+            defer { known[process] = map }
+            return !map.isEmpty && known[process] != map
+        }
+        #expect(claude.lines("heard").map { $0.contains("<map>") } == expected && expected[4] && expected[6] && known.count < maps.count)
+        try await claude.end(pool)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aLimitEndsTheTopicsAndNotTheAnswers() async throws { try await refusedTopics(429) }
+    @Test(.timeLimit(.minutes(1))) func aLoginRefusedToTheTopicsDoesNotStopTheAnswers() async throws { try await refusedTopics(401) }
+
+    private func refusedTopics(_ code: Int) async throws {
+        let claude = try FakeClaude(answer: #"case "$line" in *"<said>"*) refuse \#(code);; *) say 'L: Glass';; esac"#)
+        let pool = ClaudePool()
+        pool.start(claude.binary)
+        pool.setTopics(true)
+        try await until { pool.isTopicFree() && pool.isWarm }
+        let topic = TopicRequest(reason: .choice, said: [Utterance(voice: .them, start: 0, end: 1, text: "Glass or steel")])
+        #expect(await pool.topic(topic, length: .normal) == nil && !pool.isTopicFree() && pool.trouble == nil)
+        guard case .answer = await pool.answer(request("What of?"), isOwn: true, onBody: { _ in }) else { return #expect(Bool(false)) }
+        // Wanted anew in the next meeting: the limit is still there.
+        pool.setTopics(false)
+        pool.setTopics(true)
+        #expect(!pool.isTopicFree() && claude.lines("heard").count == 2)
+        try await claude.end(pool)
+    }
+
     @Test(.timeLimit(.minutes(1))) func anOldClaudeIsNotUsed() async throws {
         let claude = try FakeClaude(answer: "say NONE", version: "2.1.99")
         let pool = ClaudePool()

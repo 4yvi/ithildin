@@ -69,6 +69,23 @@ struct HintMachineTests {
         #expect(machine.take(.microphoneBack, now: now + 61) == [room] && machine.take(.setOn(false), now: now + 62) == [nothing, .stop])
     }
 
+    @Test func aQuestionByVoiceDoesNotCloseTheMicrophoneOfAWorkCall() {
+        let both = HintMachine.Listening(others: .own, me: .aside)
+        var machine = HintMachine()
+        _ = machine.take(.followsTalk(true), now: now)
+        _ = machine.take(.callMicrophone(isOpen: true), now: now)
+        _ = machine.take(.meeting(isOn: true, isRecorded: false), now: now)
+        #expect(machine.take(.setOn(true), now: now) == [.start, .listen(both)] && machine.state().owner == .heard)
+        #expect(machine.take(.microphone, now: now + 1).isEmpty && machine.take(.microphone, now: now + 2) == [.flush])
+        _ = machine.take(.phrase("Who?"), now: now + 2.5)
+        #expect(machine.take(.quiet, now: now + 2.6) == [.ask("Who?")] && machine.state().owner == .heard)
+        // Muted there and here. It ends with the call, and in an interview nobody listens to him.
+        #expect(machine.take(.callMicrophone(isOpen: false), now: now + 3) == [.listen(.init(others: .own))] && machine.state().owner == .waiting)
+        #expect(machine.take(.hearOwner(false), now: now + 4).isEmpty && machine.take(.callMicrophone(isOpen: true), now: now + 5).isEmpty)
+        #expect(machine.take(.hearOwner(true), now: now + 6) == [.listen(both)])
+        #expect(machine.take(.followsTalk(false), now: now + 7) == [.listen(.init(others: .own))] && machine.state().owner == .apart)
+    }
+
     @Test func bluetoothHeadphonesNeedAWordOfTheOwner() {
         var machine = HintMachine()
         _ = machine.take(.setOn(true), now: now)
@@ -100,6 +117,17 @@ struct HintMachineTests {
 }
 
 struct CardDeckTests {
+    @Test func oneTopicGivesWayToTheNextAndToEveryAnswer() {
+        var deck = CardDeck(life: 60)
+        let body = CardBody(lead: "Glass is lighter")
+        #expect(deck.showTopic("glass or steel", body, now: now) != nil && deck.showTopic("glass for the dome", body, now: now) != nil)
+        #expect(deck.cards.map(\.question) == ["glass for the dome"] && deck.repeated("Which glass for the dome?", now: now) == nil && deck.turn(now: now) == now)
+        deck.pin(deck.cards[0].id, true, now: now)
+        #expect(deck.showTopic("steel", body, now: now) != nil && deck.cards.count == 2)
+        for number in 0..<7 { deck.add("Question \(number)", isOwn: false, now: now) }
+        #expect(deck.cards.count == 8 && deck.cards.filter(\.isTopic).map(\.isPinned) == [true] && deck.showTopic("glass", body, now: now) == nil)
+    }
+
     @Test func thePointerStopsTheTimeAndAPinnedCardStays() {
         var deck = CardDeck(life: 60)
         let first = deck.add("What is the dome made of?", isOwn: false, now: now), second = deck.add("Who pays?", isOwn: true, now: now)

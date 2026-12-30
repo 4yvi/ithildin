@@ -317,6 +317,8 @@ protocol HintProviding: Provider {
     /// Begins the question of the owner, or ends it.
     func toggleMicrophone()
     func ask(_ text: String)
+    /// Whether his microphone is listened to in the call that is on, see `HintOwner`.
+    func hearOwner(_ isWanted: Bool)
     /// Closed by the owner, or the stack has no more room for it.
     func close(_ id: Int)
     func pin(_ id: Int, _ isOn: Bool)
@@ -332,6 +334,7 @@ protocol HintProviding: Provider {
 }
 
 extension HintProviding {
+    func hearOwner(_ isWanted: Bool) {}
     func lookForProjects() {}
     func voices() -> Voices { Voices() }
 }

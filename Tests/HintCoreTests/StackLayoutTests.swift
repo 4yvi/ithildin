@@ -19,6 +19,8 @@ struct StackLayoutTests {
 
     @Test func theOldestLeavesWhenNothingElseHelps() {
         #expect(arrange(270).dropped == [0])
+        // Nobody has asked for this one, so it goes before the older ones.
+        #expect(StackLayout.arrange(heights: [200, 200, 200], folded: [50, 50, 50], available: 110, minor: [2]).dropped == [2])
         // A pinned one stays, folded it is never.
         let pinned = arrange(420, pinned: [0])
         #expect(pinned.dropped == [1] && pinned.places.map(\.index) == [0, 2] && pinned.places.allSatisfy { !$0.isFolded })

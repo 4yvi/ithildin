@@ -11,6 +11,8 @@ enum HintAction: Equatable {
     /// In a meeting it begins the question or ends it, otherwise it turns the microphone on or off.
     case microphone
     case ask(String)
+    /// In a work call: whether what he says is followed too.
+    case hearOwner(Bool)
     case allowSound
 }
 
@@ -63,6 +65,9 @@ struct HintSection: View {
                 HStack(spacing: 10) {
                     modes
                     Spacer(minLength: 0)
+                    if let title = hints.ownerTitle {
+                        Button(title) { actions.hint(.hearOwner(hints.isOwnerMuted)) }.buttonStyle(PanelButtonStyle(isSmall: true))
+                    }
                     microphone
                 }
                 .padding(.top, 8)

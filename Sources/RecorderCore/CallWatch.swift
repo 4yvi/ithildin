@@ -44,6 +44,9 @@ public struct AudioSnapshot: Equatable, Sendable {
     /// Whether the call of a program may still be heard, though the owner says nothing.
     public func plays(_ app: String) -> Bool { apps { $0.usesOutput }.contains(app) }
 
+    /// Whether a program takes sound from a microphone.
+    public func listens(_ app: String) -> Bool { apps { $0.usesInput }.contains(app) }
+
     /// A process of the system may outlive the program it has worked for.
     func apps(where isIncluded: (AudioProcess) -> Bool = { _ in true }) -> Set<String> {
         Set(processes.filter(isIncluded).compactMap(\.app)).intersection(runningApps)

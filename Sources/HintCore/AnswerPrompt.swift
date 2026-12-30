@@ -17,7 +17,7 @@ public struct AnswerRequest: Equatable, Sendable {
     public var question: String
     public var mode: HintMode
     public var length: HintLength
-    /// The beginning of the `CLAUDE.md` of the main folder, or of all of them.
+    /// The names of the notes at the top of the folders, and what the `CLAUDE.md` of them say.
     public var map: String
     public var earlier: [Earlier]
     public var notes: [NoteHit]
@@ -72,9 +72,10 @@ public enum AnswerPrompt {
         })
     }
 
-    static func numbered(_ notes: [NoteHit], first: Int) -> String {
+    static func numbered(_ notes: [NoteHit], first: Int, withDays: Bool = false) -> String {
         notes.enumerated().map { index, note in
-            let place = ([note.file.shownPath] + (note.chunk.headings.isEmpty ? [] : [note.chunk.headings.joined(separator: " > ")])).joined(separator: ", ")
+            let headings = note.chunk.headings.isEmpty ? [] : [note.chunk.headings.joined(separator: " > ")]
+            let place = ([note.file.shownPath] + headings + (withDays ? [note.file.isoDay] : [])).joined(separator: ", ")
             return "[\(first + index)] \(CleanText.inside(place))\n\(CleanText.inside(note.chunk.text))"
         }.joined(separator: "\n\n")
     }
@@ -91,7 +92,8 @@ public enum AnswerPrompt {
     You write hint cards for a person in a live conversation. He reads a card in two seconds while somebody waits for his
     answer. Each message gives you:
     <settings mode="interview|work" length="short|normal|detailed"/>
-    <map>…</map>            optional: the owner's own description of where things are in his folders
+    <map>…</map>            optional: names of the owner's files with their headings, and his own description of
+                            where things are in his folders
     <earlier>…</earlier>    optional: the last questions and what the cards said
     <question>…</question>
     <notes>[1] file, heading … [2] …</notes>   optional: pieces of the owner's files; the numbers go on from message to message

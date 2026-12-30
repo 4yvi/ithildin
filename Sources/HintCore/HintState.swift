@@ -28,6 +28,17 @@ public enum RoomSilence: Equatable, Sendable {
 /// What the button of the microphone does now.
 public enum HintMicrophone: Equatable, Sendable { case ask, finish, listen, mute }
 
+/// In a work call without a recording: whether what the owner says is listened to, so that the topics of the talk are understood.
+public enum HintOwner: Equatable, Sendable {
+    /// Not such a call.
+    case apart
+    case heard
+    /// The program of the call has let go of the microphone, so it is closed here too.
+    case waiting
+    /// He has switched it off for this call.
+    case muted
+}
+
 public enum HintTrouble: Equatable, Sendable {
     case noClaude, oldClaude, needsLogin, limit(until: Date?)
     /// Claude gave no answer in time.
@@ -51,10 +62,11 @@ public struct HintState: Equatable, Sendable {
     public var microphone: HintMicrophone
     /// The microphone is open outside a meeting. Also while Claude Code is still starting.
     public var hearsRoom: Bool
+    public var owner: HintOwner
 
     public init(
         phase: HintPhase = .off, trouble: HintTrouble? = nil, isBusy: Bool = false, heard: String = "", since: Date? = nil,
-        microphone: HintMicrophone = .listen, hearsRoom: Bool = false
+        microphone: HintMicrophone = .listen, hearsRoom: Bool = false, owner: HintOwner = .apart
     ) {
         self.phase = phase
         self.trouble = trouble
@@ -63,6 +75,7 @@ public struct HintState: Equatable, Sendable {
         self.since = since
         self.microphone = microphone
         self.hearsRoom = hearsRoom
+        self.owner = owner
     }
 
     public var isOn: Bool { phase != .off }

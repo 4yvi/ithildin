@@ -8,6 +8,8 @@ struct ClaudeBinary: Sendable {
         case gate, answer, deep
         /// Tells questions from the rest and answers them in one go.
         case direct
+        /// Watches a work meeting for topics worth a card.
+        case topic
 
         /// What wakes it up.
         var warmUp: String { self == .gate ? GatePrompt.warmUp : AnswerPrompt.warmUp }
@@ -52,6 +54,7 @@ struct ClaudeBinary: Sendable {
         case .answer: AnswerPrompt.system
         case .deep: DeepPrompt.system
         case .direct: DirectPrompt.system
+        case .topic: TopicPrompt.system
         }
         return [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose",

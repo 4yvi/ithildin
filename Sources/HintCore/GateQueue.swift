@@ -41,9 +41,7 @@ public struct GateQueue: Sendable {
     private struct Held { var what: Waiting, since: Double }
 
     static let mostWaiting = 4, mostContext = 8, contextSeconds = 90.0, contextLength = 1200, mostWords = 40
-    static let replySeconds = 3.0, unfinishedSeconds = 6.0, previousSeconds = 180.0, echoSeconds = 3.0
-    /// How long the words of the others are waited for, and how long when they were speaking at the same time.
-    static let echoWait = 1.5, longestEchoWait = 10.0
+    static let replySeconds = 3.0, unfinishedSeconds = 6.0, goesOnSeconds = 1.5, previousSeconds = 180.0
 
     private var lines: [Line] = []
     private var waiting: [Waiting] = []
@@ -68,9 +66,9 @@ public struct GateQueue: Sendable {
     }
 
     /// Nil: it will be asked about, unless something better pushes it out or it turns out to be an echo. `now`: right after its
-    /// last word when nothing is said.
+    /// last word when nothing is said. `isContext`: it only helps to understand what comes after it, whatever it says.
     @discardableResult
-    public mutating func add(_ said: Utterance, now: Double? = nil) -> Skip? {
+    public mutating func add(_ said: Utterance, now: Double? = nil, isContext: Bool = false) -> Skip? {
         let now = now ?? said.end
         let isReply = said.voice == .them && lines.contains { line in
             line.said.voice == .me && !isEcho(line.said) && (0...Self.replySeconds).contains(said.start - line.said.end)
@@ -82,6 +80,7 @@ public struct GateQueue: Sendable {
         count += 1
         lines.append(Line(number: count, said: said))
         lines.removeAll { $0.said.end < said.end - Self.contextSeconds * 2 }
+        if isContext { return .context }
         if goesOn, let begun = unfinished?.what {
             unfinished = nil
             return wait(Self.join(begun, Waiting(lines: [count], said: said)), now: now)
@@ -119,7 +118,7 @@ public struct GateQueue: Sendable {
     public func nextDeadline(othersSince: Double? = nil) -> Double? { held.map { Self.end(of: $0, othersSince) }.min() }
 
     private static func end(of held: Held, _ othersSince: Double?) -> Double {
-        held.since + (othersSince.map { $0 < held.what.said.end } == true ? longestEchoWait : echoWait)
+        Echo.isKnown(held.what.said, since: held.since, othersSince: othersSince)
     }
 
     /// What to ask now. Nil while an answer is on its way. The others come first.
@@ -159,15 +158,37 @@ public struct GateQueue: Sendable {
             return question
         case nil:
             guard asked.what.said.isAsked || QuestionCue.isObvious(asked.what.said.text) else { return nil }
-            let words = asked.what.said.text.split(separator: " ").suffix(Self.mostWords).joined(separator: " ")
-            let question = GateQuestion(asked: words, mode: mode)
-            remember(question.text, now: now)
-            return question
+            return asItIs(asked.what, mode: mode, now: now)
         }
+    }
+
+    /// The model took a whole question for the beginning of one, and nothing has followed: it goes on as if the model had not
+    /// answered, once. `isGoingOn`: this side is saying something that is not whole yet.
+    public mutating func overdue(mode: HintMode, now: Double, isGoingOn: (Voice) -> Bool) -> (question: GateQuestion, said: Utterance)? {
+        guard let what = unfinished?.what, let deadline = unfinishedDeadline(isGoingOn: isGoingOn), deadline <= now else { return nil }
+        unfinished = nil
+        return (asItIs(what, mode: mode, now: now), what.said)
+    }
+
+    /// When to call `overdue`. Nil when nothing waits that was over by its sound or its mark.
+    public func unfinishedDeadline(isGoingOn: (Voice) -> Bool) -> Double? {
+        guard let unfinished, unfinished.what.said.endsAsQuestion else { return nil }
+        return isGoingOn(unfinished.what.said.voice) ? unfinished.until : unfinished.what.said.end + Self.goesOnSeconds
+    }
+
+    private mutating func asItIs(_ what: Waiting, mode: HintMode, now: Double) -> GateQuestion {
+        let question = GateQuestion(asked: what.said.text.split(separator: " ").suffix(Self.mostWords).joined(separator: " "), mode: mode)
+        remember(question.text, now: now)
+        return question
     }
 
     /// The owner has asked something himself.
     public mutating func remember(_ question: String, now: Double) { previous = (question, now) }
+
+    /// Something the others have said may be a question, and nobody has decided about it yet. `isSure`: it ended as one.
+    public func hasQuestion(isSure: Bool = false) -> Bool {
+        ([asked?.what, unfinished?.what].compactMap(\.self) + waiting).contains { $0.said.voice == .them && (!isSure || $0.said.endsAsQuestion) }
+    }
 
     /// Whether the answer to this one is still waited for.
     public func isAsking(_ id: Int) -> Bool { asked?.id == id }
@@ -192,7 +213,11 @@ public struct GateQueue: Sendable {
             unfinished = (what, now + Self.unfinishedSeconds)
             return
         }
-        guard next.said.start <= what.said.end + Self.unfinishedSeconds else { return }
+        guard next.said.start <= what.said.end + Self.unfinishedSeconds else {
+            // Too late to be the rest of it.
+            unfinished = (what, now)
+            return
+        }
         waiting.removeAll { $0.lines.contains(next.number) }
         held.removeAll { $0.what.lines.contains(next.number) }
         let both = Self.join(what, Waiting(lines: [next.number], said: next.said))
@@ -251,24 +276,9 @@ public struct GateQueue: Sendable {
         return context.reversed()
     }
 
-    /// Without headphones the microphone hears the others too, often in slightly other words.
     private func isEcho(_ mine: Utterance) -> Bool {
-        func words(_ text: String) -> Set<String> { Set(QuestionCue.words(text).filter { $0.count >= 3 }) }
-        var near = heard.map { Utterance(voice: .them, start: $0.start, end: $0.end, text: $0.text) }
-        near += lines.map(\.said).filter { $0.voice == .them }
-        near = near.filter { $0.start < mine.end + Self.echoSeconds && $0.end > mine.start - Self.echoSeconds }
-        // An echo sounds while they speak. What he says after them is his own, also in their words.
-        var together = 0.0, end = mine.start
-        for said in near.sorted(by: { $0.start < $1.start }) {
-            together += max(min(said.end, mine.end) - max(said.start, end), 0)
-            end = max(end, said.end)
-        }
-        let part = together / max(mine.end - mine.start, 0.1)
-        if part < 0.5 { return false }
-        let own = words(mine.text)
-        if own.isEmpty { return false }
-        let shared = own.intersection(near.reduce(into: Set<String>()) { $0.formUnion(words($1.text)) }).count
-        return shared * 2 > own.count || (part >= 0.7 && shared * 3 >= own.count)
+        let others = heard.map { Utterance(voice: .them, start: $0.start, end: $0.end, text: $0.text) } + lines.map(\.said).filter { $0.voice == .them }
+        return Echo.verdict(mine, others: others) == .echo
     }
 }
 

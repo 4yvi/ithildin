@@ -53,7 +53,7 @@ final class AskMicrophone: @unchecked Sendable {
             isOn = true
             plan.reset()
             if isForRoom { watchTheMac() }
-            open()
+            open(isUsual: true)
         }
     }
 
@@ -67,7 +67,7 @@ final class AskMicrophone: @unchecked Sendable {
         }
     }
 
-    private func open() {
+    private func open(isUsual: Bool = false) {
         close()
         if !isForRoom { return open(nil) }
         let wanted = Microphones.forRoom(withHeadphones: withHeadphones)
@@ -75,12 +75,12 @@ final class AskMicrophone: @unchecked Sendable {
             choice = wanted
             return onEvent(.silent(.headphones))
         }
-        if mayOpen() { open(wanted) }
+        if mayOpen(isUsual: isUsual) { open(wanted) }
     }
 
     /// Whatever goes wrong with the sound of the Mac, the microphone does not go on and off all the time.
-    private func mayOpen() -> Bool {
-        guard let pause = limit.pause(at: Self.now) else { return true }
+    private func mayOpen(isUsual: Bool = false) -> Bool {
+        guard let pause = limit.pause(at: Self.now, isUsual: isUsual) else { return true }
         if pause.isNew { NSLog("Ithildin has opened the microphone too often and waits for a minute") }
         close()
         onEvent(.silent(.resting))

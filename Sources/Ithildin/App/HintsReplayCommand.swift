@@ -15,8 +15,10 @@ struct HintsReplayOptions: Equatable {
       --from <mm:ss>, --to <mm:ss>  a part of it
       --hint-mode int|work
       --folders <a,b>       where to look for answers, the main one first. Not inside of ITHILDIN_HOME
+      --no-main-folder      none of them is the main one, as for somebody who has not chosen any
       --models <folder>     where the speech model lies, if not in ITHILDIN_HOME/models
       --no-claude           only listens
+      --no-topics           at work: answers questions only
       --log <file>          one JSON per line, otherwise it is printed
     """
 
@@ -25,9 +27,10 @@ struct HintsReplayOptions: Equatable {
     var from = 0.0
     var to: Double?
     var mode = HintMode.interview
-    var folders: [String] = []
+    var folders: [String] = [], hasMainFolder = true
     var models: String?
     var usesClaude = true
+    var followsTopics = true
     var log: String?
 
     init(_ arguments: [String]) throws {
@@ -40,8 +43,10 @@ struct HintsReplayOptions: Equatable {
             case "--to": to = try Self.seconds(name, reader.value(name))
             case "--hint-mode": mode = try reader.choice(name)
             case "--folders": folders = try reader.value(name).split(separator: ",").map { URL(fileURLWithPath: String($0)).path }
+            case "--no-main-folder": hasMainFolder = false
             case "--models": models = try reader.value(name)
             case "--no-claude": usesClaude = false
+            case "--no-topics": followsTopics = false
             case "--log": log = try reader.value(name)
             default: throw LaunchOptions.Problem(message: "\(name) is not for \(Self.name)")
             }
@@ -72,6 +77,7 @@ enum HintsReplayCommand {
         var isOnCall: Bool { running != nil }
         let othersUseMicrophone: Bool? = nil
         var hintsWantMicrophone = false
+        let callUsesMicrophone = false
 
         init(home: HomeFolder, models: String?) {
             usualFolder = home.url.appendingPathComponent("Recordings").path
@@ -168,6 +174,7 @@ enum HintsReplayCommand {
             var lines = [
                 "phrases \(count("phrase")), utterances \(count("utterance")), candidates \(count("candidate")), asked the gate \(count("gate")), directly \(count("direct")), "
                     + "cards \(count("question")), deep searches \(deep.count), dropped \(count("dropped")), errors \(count("error"))",
+                "topics: asked \(count("topic_asked")), cards \(count("topic")), dropped \(count("topic_dropped"))",
                 "from the end of a phrase to its text: \(spread(phraseDelays))",
                 "from the end of a question to the first words on the screen: \(spread(delays))",
                 "sound that was given up: \(lost) s"
@@ -184,9 +191,10 @@ enum HintsReplayCommand {
             + (options.me.map { [try Track(.me, $0, from: options.from, to: options.to)] } ?? [])
         let recorder = Recorder(home: home, models: options.models), log = try Log(options.log, from: options.from)
         var settings = Settings(), world = HintWorld.live(home: home)
-        (settings.hints.mode, settings.hints.mainFolder) = (options.mode, options.folders.first ?? "")
-        (settings.hints.folders, settings.hints.knowsProjects) = (Array(options.folders.dropFirst()), false)
+        (settings.hints.mode, settings.hints.mainFolder) = (options.mode, options.hasMainFolder ? options.folders.first ?? "" : "")
+        (settings.hints.folders, settings.hints.knowsProjects) = (Array(options.folders.dropFirst(options.hasMainFolder ? 1 : 0)), false)
         if !options.usesClaude { world.claude = { nil } }
+        world.followsTopics = options.followsTopics
         let service = HintService(world: world, recorder: recorder, settings: settings)
         service.journal = { [unowned service] in log.write($0, $1, at: service.clock) }
         try recorder.begin()

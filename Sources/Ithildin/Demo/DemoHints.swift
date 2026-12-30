@@ -28,7 +28,7 @@ final class DemoHints: HintProviding {
     private var heard = ""
     private var isHearing: Bool
     /// The microphone is off outside a meeting.
-    private var isMuted = false
+    private var isMuted = false, isOwnerMuted = false
     private var trouble: HintTrouble?
     private var lastID = 0
     private var hearing: Task<Void, Never>?
@@ -87,7 +87,8 @@ final class DemoHints: HintProviding {
         let isBusy = cards.contains { if case .waiting = $0.status { true } else { $0.status == .writing } }
         return HintState(
             phase: phase, trouble: isOn ? trouble : nil, isBusy: isBusy, heard: heard,
-            microphone: isHearing ? .finish : isInMeeting ? .ask : isMuted ? .listen : .mute, hearsRoom: hearsRoom
+            microphone: isHearing ? .finish : isInMeeting ? .ask : isMuted ? .listen : .mute, hearsRoom: hearsRoom,
+            owner: !isOn || !isInMeeting || world.active.contains(.rec) || settings.mode != .work ? .apart : isOwnerMuted ? .muted : .heard
         )
     }
 
@@ -104,6 +105,11 @@ final class DemoHints: HintProviding {
         }
         changed()
         if isOn { hearing = after(1.5) { $0.isStarting = false } }
+    }
+
+    func hearOwner(_ isWanted: Bool) {
+        isOwnerMuted = !isWanted
+        onChange()
     }
 
     func toggleMicrophone() {

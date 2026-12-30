@@ -85,7 +85,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case version, developmentBuild, aboutSummary, madeBy, sourceCode, reportBug, freeAndOpen, thirdParty
     // The hints: the panel, the cards, their page.
     case hints, hearingYou, hintsOff, hintsReady, hintsPaused, hintsHearOthers, hintsHearCall, hintsHearYou, interview
-    case hintsChecking, hintsNeedHeadphones, hintsResting
+    case hintsChecking, hintsNeedHeadphones, hintsResting, hintsHearBoth, hearMe, doNotHearMe
     case listenToMe, doNotListen
     case workMeeting, askByVoice, finishQuestion, question, typeQuestion, pinCard, unpinCard, closeCard, startingClaude
     case thinking, searchingDeeper, noAnswerFound, foldersChecked, claudeAtLimit, recordingGoesOn, questionKept
@@ -630,6 +630,9 @@ public enum Phrase: String, CaseIterable, Sendable {
     hintsResting|the microphone changes too often, trying again in a minute|микрофон слишком часто меняется, попробую через минуту
     hintsHearOthers|listening to the meeting|слушаю встречу
     hintsHearCall|listening to the others, without a recording|слушаю собеседников, без записи
+    hintsHearBoth|listening to both sides, without a recording|слушаю обе стороны, без записи
+    hearMe|Listen to me|Слушать меня
+    doNotHearMe|Don’t listen to me|Не слушать меня
     hintsHearYou|listening to you|слушаю тебя
     interview|Interview|Интервью
     workMeeting|Work meeting|Рабочая встреча
@@ -676,7 +679,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     add|Add|Добавить
     lookDeeper|Look deeper if the folders have no answer|Искать глубже, если в папках ответа нет
     lookDeeperNote|One more, longer search through the files of the same folders|Ещё один поиск, подольше, по файлам этих же папок
-    hintsPrivacy|Outside a call the microphone listens until you turn it off. What sounds like a question, with the lines before it, and the pieces found in the folders go to Claude as text. The sound stays on this Mac.|Вне звонка микрофон слушает, пока его не выключишь. То, что похоже на вопрос, вместе с репликами перед ним и найденными в папках кусками уходит текстом в Claude. Звук остаётся на этом Mac.
+    hintsPrivacy|Outside a call the microphone listens until you turn it off. What sounds like a question, with the lines before it, and the pieces found in the folders go to Claude as text. In a work meeting so do the last minutes of the talk, yours too. The sound stays on this Mac.|Вне звонка микрофон слушает, пока его не выключишь. То, что похоже на вопрос, вместе с репликами перед ним и найденными в папках кусками уходит текстом в Claude. На рабочей встрече туда же уходят последние минуты разговора, твои слова тоже. Звук остаётся на этом Mac.
     hintsInRussian|Live speech is understood only in Russian for now. A typed question may be in any language.|Живая речь пока распознаётся только русская. Напечатать вопрос можно на любом языке.
     hintCard|Card|Карточка
     answerLength|Answer|Ответ

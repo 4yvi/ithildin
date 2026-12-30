@@ -106,6 +106,9 @@ struct PanelState: Equatable {
         var problem, remedy: String?
         /// The button opens the settings. Otherwise it asks the system for the sound.
         var leadsToSettings = false
+        /// Of the button that keeps his own voice out of the hints for this call, or lets it in again.
+        var ownerTitle: String?
+        var isOwnerMuted = false
         var color = Palette.hint
     }
 
@@ -165,7 +168,7 @@ extension ContentBuilder {
         case .checking: .hintsChecking
         case .headphones: .hintsNeedHeadphones
         case .resting: .hintsResting
-        case .meeting(let isRecorded): isRecorded ? .hintsHearOthers : .hintsHearCall
+        case .meeting(let isRecorded): isRecorded ? .hintsHearOthers : now.owner == .heard ? .hintsHearBoth : .hintsHearCall
         case .hearing: .hintsHearYou
         }
         let button: Phrase = switch now.microphone {
@@ -179,6 +182,8 @@ extension ContentBuilder {
             isListening: now.phase == .hearing || now.hearsRoom, microphone: button(lang), heard: now.heard,
             problem: now.trouble?.text(lang), color: settings.hintColor
         )
+        if now.owner != .apart { hints.ownerTitle = (now.owner == .muted ? Phrase.hearMe : .doNotHearMe)(lang) }
+        hints.isOwnerMuted = now.owner == .muted
         switch now.trouble {
         case .needsMicrophone: hints.remedy = Phrase.allowMicrophone(lang)
         case .needsCallAudio: hints.remedy = Phrase.allowCallAudio(lang)

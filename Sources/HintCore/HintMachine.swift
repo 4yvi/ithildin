@@ -12,6 +12,8 @@ public struct HintMachine: Sendable {
         /// Outside a meeting: the microphone, and whoever speaks near it. That goes the way of the others of a call, because
         /// only their side is listened to by TinyASR and answered in one go.
         case room
+        /// The microphone of the owner during a work call without a recording. It stays open after a question he asks by voice.
+        case aside
     }
 
     public struct Listening: Equatable, Sendable {
@@ -35,6 +37,12 @@ public struct HintMachine: Sendable {
         case warm(Bool)
         /// Whether another program takes sound from a microphone. Nil: nobody knows yet.
         case others(useMicrophone: Bool?)
+        /// It is a work meeting whose topics are followed. Then the owner is listened to as well.
+        case followsTalk(Bool)
+        /// Whether the program of the call takes sound from the microphone.
+        case callMicrophone(isOpen: Bool)
+        /// Whether the owner wants to be listened to in this call.
+        case hearOwner(Bool)
         /// The button of the microphone, or its key: a question in a meeting, otherwise it goes off and on.
         case microphone
         /// It cannot be opened: there will be no question, and nobody listens to the room until something has changed.
@@ -99,6 +107,8 @@ public struct HintMachine: Sendable {
     private var isMuted = false, isDeaf = false
     private var othersUseMicrophone: Bool?, freeAt = Date.distantPast, unknownUntil = Date.distantPast
     private var silence: RoomSilence?
+    /// All about the owner's own microphone in a call. `isOwnerMuted` ends with the call.
+    private var followsTalk = false, callUsesMicrophone = false, isOwnerMuted = false, isOwnerDeaf = false
     private var listening = Listening.nothing
 
     public init() {}
@@ -110,7 +120,7 @@ public struct HintMachine: Sendable {
         case .setOn(false): return turnOff()
         case .meeting(let isOn, let isRecorded):
             if isOn || !self.isOn {
-                if isOn && !isMeeting { isDeaf = false }
+                if isOn && !isMeeting { (isDeaf, isOwnerMuted, isOwnerDeaf) = (false, false, false) }
                 if isOn && self.isOn && !isMeeting && now < unsureUntil { isSticky = false }
                 (isMeeting, self.isRecorded, overAt) = (isOn, isOn && isRecorded, nil)
             } else if isMeeting && overAt == nil {
@@ -122,8 +132,16 @@ public struct HintMachine: Sendable {
             if useMicrophone == nil && othersUseMicrophone != nil { unknownUntil = now.addingTimeInterval(Self.unknown) }
             if useMicrophone == true && listening.others == .room { effects.append(.forgetTheLast) }
             othersUseMicrophone = useMicrophone
-        case .deaf: if hearing != nil { hearing = nil } else { isDeaf = true }
-        case .microphoneBack: isDeaf = false
+        case .deaf:
+            let isAsking = hearing != nil
+            hearing = nil
+            if listening.me == .aside { isOwnerDeaf = true } else if !isAsking { isDeaf = true }
+        case .microphoneBack: (isDeaf, isOwnerDeaf) = (false, false)
+        case .followsTalk(let follows): followsTalk = follows
+        case .callMicrophone(let isOpen):
+            if isOpen != callUsesMicrophone { isOwnerDeaf = false }
+            callUsesMicrophone = isOpen
+        case .hearOwner(let isWanted): (isOwnerMuted, isOwnerDeaf) = (!isWanted, false)
         case .room(let silence): if listening.others == .room { self.silence = silence }
         case .warm(let isWarm): self.isWarm = isOn && isWarm
         case .microphone: effects += press(now: now)
@@ -158,6 +176,9 @@ public struct HintMachine: Sendable {
 
     /// Outside a meeting it listens to whoever speaks near the Mac, unless another program needs the microphone.
     public var wantsRoom: Bool { isOn && !isMeeting && hearing == nil && !isMuted && !isDeaf }
+    /// The microphone is wanted for the talk of a call, now or as soon as the program of the call uses it too.
+    public var wantsOwner: Bool { isOn && isMeeting && !isRecorded && followsTalk && !isOwnerMuted }
+    public var isInMeeting: Bool { isMeeting }
     public var hearsRoom: Bool { listening.others == .room && silence == nil }
 
     /// Nil as long as another program uses the microphone.
@@ -189,7 +210,12 @@ public struct HintMachine: Sendable {
     }
 
     public func state(trouble: HintTrouble? = nil, isBusy: Bool = false) -> HintState {
-        HintState(phase: phase, trouble: trouble, isBusy: isBusy, heard: hearing?.text ?? "", since: since, microphone: button, hearsRoom: hearsRoom)
+        HintState(phase: phase, trouble: trouble, isBusy: isBusy, heard: hearing?.text ?? "", since: since, microphone: button, hearsRoom: hearsRoom, owner: owner)
+    }
+
+    private var owner: HintOwner {
+        if !isOn || !isMeeting || isRecorded || !followsTalk { return .apart }
+        return isOwnerMuted ? .muted : listening.me == .aside ? .heard : .waiting
     }
 
     private var hearingDeadline: Date? {
@@ -254,9 +280,12 @@ public struct HintMachine: Sendable {
     private mutating func listen(now: Date) -> [Effect] {
         var wanted = Listening.nothing
         if wantsRoom, let opensAt = roomOpensAt, opensAt <= now || othersUseMicrophone == nil && listening.others == .room { wanted.others = .room }
-        if isOn && isMeeting { wanted = isRecorded ? Listening(others: .recording, me: .recording) : Listening(others: .own) }
-        // In a call without a recording the microphone is open for his question only.
-        if hearing != nil && (wanted.me == nil || overAt != nil) { wanted.me = .own }
+        if isOn && isMeeting {
+            wanted = isRecorded ? Listening(others: .recording, me: .recording) : Listening(others: .own)
+            if wantsOwner && callUsesMicrophone && !isOwnerDeaf { wanted.me = .aside }
+        }
+        // In a call without a recording that is not followed the microphone is open for his question only.
+        if hearing != nil && (wanted.me == nil || wanted.me == .recording && overAt != nil) { wanted.me = .own }
         if wanted == listening { return [] }
         if wanted.others != .room { silence = nil }
         listening = wanted

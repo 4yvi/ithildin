@@ -43,6 +43,34 @@ struct NoteIndexTests {
         // Neither a short word nor the beginning of another one.
         index.replace(file: file("/notes/c.md"), chunks: [NoteChunk(headings: [], line: 1, text: "The api of mongodb")])
         #expect(index.search(["апи"], now: now).hits.isEmpty && index.search(["монго"], now: now).hits.isEmpty)
+        // Unless somebody has said that it may be one.
+        #expect(index.search(["монго"], now: now, guessesNames: true).hits.map(\.file.name) == ["c.md"] && index.search(["апи"], now: now, guessesNames: true).hits.isEmpty)
+    }
+
+    @Test func theRegistersOfAllFoldersAreNamedFirst() {
+        var index = NoteIndex()
+        func add(_ path: String, _ root: String, _ title: String, age: Double) {
+            let file = NoteFile(path: path, root: root, isAtTop: true, modified: now - age, title: title)
+            index.replace(file: file, chunks: [NoteChunk(headings: [title], line: 1, text: "In progress: \(title)")])
+        }
+        add("/a/moon/TASKS.md", "/a/moon", "Tasks of the base", age: 9000)
+        add("/a/home/KANBAN.md", "/a/home", "Things to do at home", age: 9000)
+        for number in 0..<20 { for root in ["/a/moon", "/a/home"] { add("\(root)/note\(number).md", root, "Note \(number)", age: Double(number)) } }
+        // Without a main folder all are equal, and each is told by its folder and its heading.
+        let names = index.topNotes(longest: 120)
+        #expect(names.contains("moon/TASKS.md: Tasks of the base\n") && names.contains("home/KANBAN.md: Things to do at home\n"))
+        let found = index.search(["moon/TASKS.md", "home/KANBAN.md", "progress"], now: now)
+        #expect(Set(found.hits.prefix(2).map(\.file.name)) == ["TASKS.md", "KANBAN.md"])
+    }
+
+    @Test func aFileThatIsAskedForByItsNameComesFirst() {
+        var index = NoteIndex()
+        let tasks = NoteFile(path: "/notes/moon/TASKS.md", root: "/notes/moon", isAtTop: true, modified: now, title: "Register of tasks")
+        index.replace(file: tasks, chunks: [NoteChunk(headings: ["Register of tasks"], line: 1, text: "Done: the glass"), NoteChunk(headings: [], line: 9, text: "In progress: the dome")])
+        index.replace(file: file("/notes/a.md"), chunks: [NoteChunk(headings: [], line: 1, text: "What is in progress, progress of all and progress alone")])
+        let found = index.search(["TASKS.md", "progress"], now: now)
+        #expect(found.isHit && found.hits.map(\.file.name) == ["TASKS.md", "TASKS.md", "a.md"] && found.hits[0].chunk.line == 9)
+        #expect(index.topNotes(longest: 100) == "moon/TASKS.md: Register of tasks\n" && index.topNotes(longest: 10).isEmpty)
     }
 
     @Test func aLongPartIsCutAndAShortOneJoined() {

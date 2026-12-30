@@ -8,8 +8,12 @@ struct ProjectList: Sendable {
     var home: String
     /// Folders of this app: its data and the recordings. Nothing in them is read.
     var closed: [String]
+    /// Only for the summaries in it.
+    var recordings: String?
 
     static let largest = 8 << 20
+    /// Letters of a `CLAUDE.md` that are of any use.
+    static let least = 400
 
     init(home: HomeFolder, environment: [String: String], userHome: URL, recordings: URL?) {
         if home.isOverridden {
@@ -21,6 +25,7 @@ struct ProjectList: Sendable {
         }
         self.home = Self.real(userHome.path) ?? userHome.path
         closed = [home.url.path, recordings?.path].compactMap { $0.map { Self.real($0) ?? $0 } }
+        self.recordings = (recordings?.path).flatMap(Self.real)
     }
 
     /// For the page of the settings.
@@ -43,24 +48,28 @@ struct ProjectList: Sendable {
         if settings.knowsProjects { folders(settings).filter(\.isOn).forEach { add($0.path) } }
         // A project that is switched off is not read as a part of a folder around it either.
         let off = settings.knowsProjects ? settings.excludedProjects.map { Self.real($0) ?? $0 } : []
-        return HintIndexer.Plan(places: places, closed: closed + off.filter { path in !places.contains { $0.path == path } })
+        return HintIndexer.Plan(places: places, closed: closed + off.filter { path in !places.contains { $0.path == path } }, recordings: recordings)
     }
 
-    /// The beginning of the `CLAUDE.md` of the main folder. Without one, those of all places share the room.
-    static func map(_ settings: HintSettings, _ plan: HintIndexer.Plan, longest: Int = 6000) -> String {
-        if !settings.mainFolder.isEmpty { return beginning(of: settings.mainFolder, longest) }
+    /// Where things are: `names` of the notes first, and in the room that is left the beginning of the `CLAUDE.md` of the main
+    /// folder. Without one, those of as many places as get a piece worth reading share it.
+    static func map(_ settings: HintSettings, _ plan: HintIndexer.Plan, names: String = "", longest: Int = 6000) -> String {
+        let names = names.isEmpty ? "" : names + "\n"
+        var room = longest - names.count
+        if room < Self.least { return names }
+        if !settings.mainFolder.isEmpty { return names + beginning(of: settings.mainFolder, room) }
         let texts = plan.places.map { place in
             let text = beginning(of: place.path, longest)
             return text.isEmpty ? "" : "\((place.path as NSString).lastPathComponent)/CLAUDE.md:\n\(text)\n\n"
-        }
-        var parts = texts, room = longest, count = texts.count { !$0.isEmpty }
+        }.filter { !$0.isEmpty }.prefix(room / Self.least)
+        var parts = Array(texts), count = texts.count
         // What a short one leaves is for the longer ones.
-        for index in texts.indices.sorted(by: { texts[$0].count < texts[$1].count }) where !texts[index].isEmpty {
+        for index in texts.indices.sorted(by: { texts[$0].count < texts[$1].count }) {
             parts[index] = String(texts[index].prefix(room / count))
             room -= parts[index].count
             count -= 1
         }
-        return parts.joined()
+        return names + parts.joined()
     }
 
     private static func beginning(of folder: String, _ longest: Int) -> String {

@@ -1101,6 +1101,12 @@ final class RecorderService: RecorderProviding {
     /// Another program, also one that is not for calls. Nil while nobody looks or the sound system does not answer.
     var othersUseMicrophone: Bool? { isListening && isSoundKnown ? lastSnapshot?.isMicrophoneTaken : nil }
 
+    /// Not while the owner has muted himself in a program that lets go of the microphone for that.
+    var callUsesMicrophone: Bool {
+        guard isListening, isSoundKnown, let app = attended?.app else { return false }
+        return lastSnapshot?.listens(app) == true
+    }
+
     /// It cannot record, or has stopped by itself.
     var hasFailed: Bool {
         cutOff != nil || problem.map { [.cannotRecord, .diskIsFull, .diskIsFullStopped, .recordingCutOff].contains($0) } == true
@@ -1159,7 +1165,7 @@ final class RecorderService: RecorderProviding {
     private var depth = 0
     private var lastShown: Shown?
     private var lastCalls: [OngoingCall?] = [nil, nil]
-    private var lastMicrophone: (isOnCall: Bool, others: Bool?) = (false, nil)
+    private var lastMicrophone: (isOnCall: Bool, others: Bool?, call: Bool) = (false, nil, false)
 
     /// Tells the others once, when everything is in its place, and only if there is something to tell.
     private func change(_ edit: () -> Void) {
@@ -1172,7 +1178,7 @@ final class RecorderService: RecorderProviding {
             lastCalls = calls
             onCall()
         }
-        let microphone = (isOnCall: isOnCall, others: othersUseMicrophone)
+        let microphone = (isOnCall: isOnCall, others: othersUseMicrophone, call: callUsesMicrophone)
         if microphone != lastMicrophone {
             lastMicrophone = microphone
             onMicrophone()

@@ -1,5 +1,6 @@
 import Foundation
 import HintCore
+import RecorderCore
 import Testing
 @testable import Ithildin
 
@@ -47,8 +48,28 @@ struct HintIndexTests {
         // Nobody has chosen a main one: all of them tell what is where.
         try write(String(repeating: "x", count: 500), "code/CLAUDE.md", in: folder)
         try write("Tasks are in TASKS.md", "work/CLAUDE.md", in: folder)
-        let map = ProjectList.map(HintSettings(), .init(places: [.init(path: folder.path + "/code"), .init(path: folder.path + "/work")]), longest: 200)
-        #expect(map.count <= 200 && map.hasPrefix("code/CLAUDE.md:\nxxx") && map.contains("work/CLAUDE.md:\nTasks are in TASKS.md"))
+        let plan = HintIndexer.Plan(places: [.init(path: folder.path + "/code"), .init(path: folder.path + "/work")])
+        let map = ProjectList.map(HintSettings(), plan, names: "work/TASKS.md: Tasks", longest: 850)
+        #expect(map.count <= 850 && map.hasPrefix("work/TASKS.md: Tasks\ncode/CLAUDE.md:\nxxx") && map.contains("work/CLAUDE.md:\nTasks are in TASKS.md"))
+        // A piece too small to say anything is left out.
+        #expect(ProjectList.map(HintSettings(), plan, names: "work/TASKS.md: Tasks", longest: 100) == "work/TASKS.md: Tasks\n")
+    }
+
+    @Test func ofTheRecordingsOnlyFinishedSummariesAreRead() async throws {
+        let folder = URL(fileURLWithPath: try temporaryFolder().path.replacing("/var/", with: "/private/var/", maxReplacements: 1))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let old = "talks/2026-12-01_10-00-00", running = "talks/2026-12-02_10-00-00-2"
+        for (path, end) in [(old, Date() as Date?), (running, nil)] {
+            try write("The dome is decided", path + "/summary.md", in: folder)
+            for name in ["transcript.md", "notes.md"] { try write("The dome is talked about", path + "/" + name, in: folder) }
+            try SessionStore.write(RecordingManifest(startedAt: Date(), endedAt: end, trigger: .manual, tracks: []), in: folder.appendingPathComponent(path))
+        }
+        try write("The dome elsewhere", "talks/other/summary.md", in: folder)
+        let indexer = HintIndexer()
+        indexer.start(.init(places: [.init(path: folder.path)], closed: [folder.path + "/talks"], recordings: folder.path + "/talks"))
+        defer { indexer.stop() }
+        let hits = await indexer.search(["dome"]).hits
+        #expect(hits.map(\.file.path) == ["\(folder.path)/\(old)/summary.md"] && hits[0].file.label(isRussian: false, now: hits[0].file.day) == "2026-12-01_10-00-00, 1 December")
     }
 
     @Test func theProjectsOfClaudeCodeAreTakenAsTheirOwnerWants() throws {

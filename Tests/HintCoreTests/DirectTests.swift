@@ -25,7 +25,9 @@ struct DirectTests {
     }
 
     @Test func whatIsNotKnownIsLookedForInTheNotes() {
-        #expect(head("F: Who pays for the dome? | dome, budget") == .look(GateQuestion(text: "Who pays for the dome?", terms: ["dome", "budget"], kind: .notes)))
+        var wanted = GateQuestion(text: "Who pays for the dome?", terms: ["dome", "budget"], kind: .notes)
+        wanted.guessesNames = true
+        #expect(head("F: Who pays for the dome? | dome, budget") == .look(wanted))
         // One of common knowledge needs none, at work either.
         let question = GateQuestion(text: "What is a mutex?", terms: ["mutex"], kind: .general)
         #expect(HintRoute.first(question, mode: .work, found: NoteSearch(), searchesDeeper: true) == .answer(withNotes: false))

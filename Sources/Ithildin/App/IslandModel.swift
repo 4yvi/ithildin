@@ -198,6 +198,7 @@ final class IslandModel {
         case .mode(let mode): settings.hints.mode = mode
         case .microphone: hints.toggleMicrophone()
         case .ask(let question): hints.ask(question)
+        case .hearOwner(let isWanted): hints.hearOwner(isWanted)
         case .allowSound: shown.recorder.requestSoundAccess()
         }
     }

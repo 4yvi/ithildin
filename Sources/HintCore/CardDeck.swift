@@ -73,7 +73,19 @@ public struct CardDeck: Equatable, Sendable {
         guard expected.remove(id) != nil else { return }
         cards.append(HintCard(id: id, question: question, isOwn: isOwn, status: status))
         // What its owner has pinned stays, however many there are.
-        if cards.count > Self.most, let old = cards.dropLast().firstIndex(where: { !$0.isPinned && !$0.isHovered }) { cards.remove(at: old) }
+        func isFree(_ card: HintCard) -> Bool { !card.isPinned && !card.isHovered }
+        if cards.count > Self.most, let old = cards.dropLast().firstIndex(where: { $0.isTopic && isFree($0) }) ?? cards.dropLast().firstIndex(where: isFree) { cards.remove(at: old) }
+    }
+
+    /// A hint nobody has asked for, whole from the beginning. It takes the place of the one before and never that of an answer.
+    /// It is not remembered as a question, so it keeps none from being answered. Nil when there is no room.
+    public mutating func showTopic(_ subject: String, _ body: CardBody, now: Date) -> Int? {
+        cards.removeAll { $0.isTopic && !$0.isPinned && !$0.isHovered }
+        if cards.count >= Self.most { return nil }
+        count += 1
+        cards.append(HintCard(id: count, question: subject, isTopic: true, body: body, status: .done))
+        startTimer(cards.count - 1, now: now)
+        return count
     }
 
     /// Whether its answer is good for the same question.

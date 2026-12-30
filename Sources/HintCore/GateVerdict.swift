@@ -10,6 +10,8 @@ public struct GateQuestion: Equatable, Sendable {
     public var kind: Kind
     /// Of the question before. Worth a second try when the words of this one find nothing.
     public var earlierTerms: [String]
+    /// The terms may be names written by ear, and the beginning of a name is enough.
+    public var guessesNames = false
 
     public init(text: String, terms: [String], kind: Kind, earlierTerms: [String] = []) {
         self.text = text

@@ -9,9 +9,11 @@ public struct DirectRequest: Equatable, Sendable {
     public var length: HintLength
     public var earlier: [AnswerRequest.Earlier]
     public var notes: [NoteHit]
+    /// As in `AnswerRequest`.
+    public var map: String
 
-    public init(_ heard: GateRequest, open: [Utterance] = [], mode: HintMode, length: HintLength, earlier: [AnswerRequest.Earlier] = [], notes: [NoteHit] = []) {
-        (self.heard, self.open, self.mode, self.length, self.earlier, self.notes) = (heard, open, mode, length, earlier, notes)
+    public init(_ heard: GateRequest, open: [Utterance] = [], mode: HintMode, length: HintLength, earlier: [AnswerRequest.Earlier] = [], notes: [NoteHit] = [], map: String = "") {
+        (self.heard, self.open, self.mode, self.length, self.earlier, self.notes, self.map) = (heard, open, mode, length, earlier, notes, map)
     }
 
     /// The words to look for before anybody has put the question right: those of its last sentence.
@@ -23,9 +25,10 @@ public struct DirectRequest: Equatable, Sendable {
 /// One message instead of two: whether this is a question, and then its card. Only for what already sounds like one.
 public enum DirectPrompt {
     /// The notes are numbered from `first`, as in `AnswerPrompt`.
-    public static func message(_ request: DirectRequest, first: Int = 1) -> (text: String, notes: [NoteHit]) {
+    public static func message(_ request: DirectRequest, first: Int = 1, withMap: Bool = true) -> (text: String, notes: [NoteHit]) {
         func line(_ said: Utterance) -> String { "\(name(said.voice)): \(CleanText.inside(said.text))" }
         var parts = [AnswerPrompt.settings(request.mode, request.length)]
+        if withMap && !request.map.isEmpty { parts.append("<map>\n\(CleanText.inside(request.map))\n</map>") }
         let context = request.heard.context.map(line) + request.open.map { line($0) + " …" }
         if !context.isEmpty { parts.append("<context>\n\(context.joined(separator: "\n"))\n</context>") }
         if !request.heard.previous.isEmpty { parts.append("<previous>\(CleanText.inside(request.heard.previous))</previous>") }
@@ -63,6 +66,11 @@ public enum DirectPrompt {
       everybody, and has nothing to do with the owner's own projects, tasks, people, dates, statuses, numbers, systems or
       decisions: "What is a mutex?", "How do B-trees and hash indexes differ?". "Why is our queue slow?", "Which database do
       we use?", "What am I working on?" are F:. When in doubt, F:. A made-up fact about his work is worse than a slow answer.
+    - <map> names the owner's files, folder first, with their headings; the latest one counts. When one of them must hold the answer to an F:, such as the register of tasks
+      for "What am I working on?", its name as it is in <map> is the first of the words to look for: moon/TASKS.md, in progress.
+      Folders may have such files under different names, KANBAN.md in one and TASKS.md in another. Take the one whose folder
+      and heading fit the question, and when two may fit, name both: moon/TASKS.md, home/KANBAN.md, in progress.
+      The names in <map> alone answer nothing.
     - Requests to a computer count as questions when something is to be known: "Find the plan of the launch", "Show me…",
       "Remind me what…", "найди", "покажи", "напомни", "подскажи".
     - Keys of tasks and numbers that were spoken go to the words to look for as they are written, in Latin letters and
@@ -121,6 +129,7 @@ public struct DirectParser: Sendable {
         if !isAnswer, parts.count > 1 {
             let terms = parts[1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             if !terms.isEmpty { question.terms = Array(terms.prefix(6)) }
+            question.guessesNames = true
         }
         return isAnswer ? .answer(question) : .look(question)
     }

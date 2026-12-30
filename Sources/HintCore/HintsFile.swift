@@ -7,13 +7,16 @@ public struct HintsFile: Equatable, Sendable {
         public var time: Double
         public var question: String
         public var isOwn: Bool
+        /// Not a question: a subject of the talk.
+        public var isTopic: Bool
         public var body: CardBody
         public var status: CardStatus
 
-        public init(time: Double, question: String, isOwn: Bool, body: CardBody, status: CardStatus) {
+        public init(time: Double, question: String, isOwn: Bool, isTopic: Bool = false, body: CardBody, status: CardStatus) {
             self.time = time
             self.question = question
             self.isOwn = isOwn
+            self.isTopic = isTopic
             self.body = body
             self.status = status
         }
@@ -29,7 +32,7 @@ public struct HintsFile: Equatable, Sendable {
     public func text(isRussian: Bool) -> String {
         func say(_ english: String, _ russian: String) -> String { isRussian ? russian : english }
         let parts = entries.map { entry in
-            let seconds = max(Int(entry.time), 0), who = entry.isOwn ? say("Me", "Я") : say("Others", "Собеседники")
+            let seconds = max(Int(entry.time), 0), who = entry.isTopic ? say("Topic", "Тема") : entry.isOwn ? say("Me", "Я") : say("Others", "Собеседники")
             var lines = ["## [\(seconds / 60 < 10 ? "0" : "")\(seconds / 60):\(seconds % 60 < 10 ? "0" : "")\(seconds % 60)] \(who): \(line(entry.question))", ""]
             switch entry.status {
             case .none: lines.append(say("No answer in the notes.", "В заметках ответа нет."))

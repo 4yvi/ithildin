@@ -25,19 +25,22 @@ public struct StackLayout: Equatable, Sendable {
     /// Folds the old ones until everything fits, and then lets the oldest go. A pinned card and the latest always
     /// stay as they are. While the pointer is on a card, that one opens if there is room for it beside them, and those below
     /// it fold first: it must not move away.
-    public static func arrange(heights: [Double], folded: [Double], available: Double, hovered: Int? = nil, pinned: Set<Int> = []) -> StackLayout {
+    /// `minor` ones give way before all others, the latest too.
+    public static func arrange(heights: [Double], folded: [Double], available: Double, hovered: Int? = nil, pinned: Set<Int> = [], minor: Set<Int> = []) -> StackLayout {
         var isFolded = [Bool](repeating: false, count: heights.count), left = Array(heights.indices)
         func height(_ index: Int) -> Double { isFolded[index] ? folded[index] : heights[index] }
         func isTooHigh() -> Bool { left.reduce(-gap) { $0 + height($1) + gap } > available }
 
         let order = hovered.map { Array(heights.indices.dropLast().dropFirst($0 + 1).reversed()) + Array(heights.indices.prefix($0)) + ($0 < heights.count - 1 ? [$0] : []) }
             ?? Array(heights.indices.dropLast())
-        for index in order where !pinned.contains(index) {
+        let first = heights.indices.filter { minor.contains($0) && $0 != hovered }
+        for index in first + order.filter({ !first.contains($0) }) where !pinned.contains(index) {
             if !isTooHigh() { break }
             isFolded[index] = true
         }
         var layout = StackLayout()
-        while isTooHigh(), let oldest = left.first(where: { !pinned.contains($0) && $0 != hovered && $0 != heights.count - 1 }) {
+        while isTooHigh(), let oldest = left.first(where: { first.contains($0) && !pinned.contains($0) })
+            ?? left.first(where: { !pinned.contains($0) && $0 != hovered && $0 != heights.count - 1 }) {
             left.removeAll { $0 == oldest }
             layout.dropped.append(oldest)
         }
