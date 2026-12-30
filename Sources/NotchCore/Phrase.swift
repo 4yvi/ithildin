@@ -88,7 +88,7 @@ public enum Phrase: String, CaseIterable, Sendable {
     case hintsChecking, hintsNeedHeadphones, hintsResting, hintsHearBoth, hearMe, doNotHearMe
     case listenToMe, doNotListen
     case workMeeting, askByVoice, finishQuestion, question, typeQuestion, pinCard, unpinCard, closeCard, startingClaude
-    case thinking, searchingDeeper, noAnswerFound, foldersChecked, claudeAtLimit, recordingGoesOn, questionKept
+    case thinking, searchingDeeper, noAnswerFound, foldersChecked, closestFound, claudeAtLimit, recordingGoesOn, questionKept
     case noClaudeCode, oldClaudeCode, claudeNeedsLogin, claudeIsSilent, noSpeechModel, noMicrophoneAccess
     case hintsSpeechBroken, hintsCallLost, hintsCallEnded
     case noCallAudioAccess, allowMicrophone, allowCallAudio, openSettings, hintsNote, showHints, whereClaudeLooks
@@ -656,9 +656,10 @@ public enum Phrase: String, CaseIterable, Sendable {
     closeCard|Close|Закрыть
     startingClaude|starting Claude Code…|запускаю Claude Code…
     thinking|thinking…|думаю…
-    searchingDeeper|not in the folders, looking deeper…|в папках нет, ищу глубже…
+    searchingDeeper|looking deeper…|ищу глубже…
     noAnswerFound|There is no answer in the notes.|Ответа в записях нет.
     foldersChecked|the folders have been checked|проверены папки
+    closestFound|no exact answer, this is the closest|точного ответа нет, это ближайшее
     claudeAtLimit|Claude does not answer now: the limit is used up.|Claude сейчас не отвечает: закончился лимит.
     recordingGoesOn|The recording goes on as usual|Запись идёт как обычно
     questionKept|The question is kept and can be asked again later|Вопрос сохранён, можно повторить позже

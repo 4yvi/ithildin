@@ -35,7 +35,7 @@ public struct HintsFile: Equatable, Sendable {
             let seconds = max(Int(entry.time), 0), who = entry.isTopic ? say("Topic", "Тема") : entry.isOwn ? say("Me", "Я") : say("Others", "Собеседники")
             var lines = ["## [\(seconds / 60 < 10 ? "0" : "")\(seconds / 60):\(seconds % 60 < 10 ? "0" : "")\(seconds % 60)] \(who): \(line(entry.question))", ""]
             switch entry.status {
-            case .none: lines.append(say("No answer in the notes.", "В заметках ответа нет."))
+            case .none: if entry.body.isEmpty { lines.append(say("No answer in the notes.", "В заметках ответа нет.")) }
             case .limit: lines.append(say("No answer: the limit of Claude is used up.", "Ответа нет: лимит Claude кончился."))
             case .waiting, .writing, .trouble: if entry.body.isEmpty { lines.append(say("No answer.", "Ответа нет.")) }
             case .done: break
@@ -44,6 +44,7 @@ public struct HintsFile: Equatable, Sendable {
             lines += entry.body.points.map { "- " + line($0) }
             if !entry.body.example.isEmpty { lines.append(say("Example: ", "Пример: ") + line(entry.body.example)) }
             if !entry.body.source.isEmpty { lines += ["", say("Source: ", "Источник: ") + line(entry.body.source)] }
+            if entry.status == .none && !entry.body.isEmpty { lines += ["", say("No exact answer, this is the closest.", "Точного ответа нет, это ближайшее.")] }
             return lines.joined(separator: "\n")
         }
         return (["# " + say("Hints", "Подсказки")] + parts).joined(separator: "\n\n") + "\n"

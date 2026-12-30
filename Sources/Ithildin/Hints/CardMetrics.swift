@@ -103,8 +103,8 @@ struct CardText {
             return (body, true)
         case .done: break
         case .none:
-            if body.lead.isEmpty { body.lead = Phrase.noAnswerFound(lang) }
-            if body.source.isEmpty { body.source = Phrase.foldersChecked(lang) }
+            body.source = (body.isEmpty ? Phrase.foldersChecked : .closestFound)(lang)
+            if body.isEmpty { body.lead = Phrase.noAnswerFound(lang) }
         case .limit(let end):
             body.lead = HintTrouble.limit(until: end).text(lang)
             body.points = (style.isRecorded ? [Phrase.recordingGoesOn(lang)] : []) + [Phrase.questionKept(lang)]

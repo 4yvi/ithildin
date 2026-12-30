@@ -8,7 +8,7 @@ public struct AnswerParser: Equatable, Sendable {
     static let longestLead = 240, longestPoint = 160
 
     public private(set) var body = CardBody()
-    /// There is no answer. The body may hold the closest thing there was.
+    /// There is no answer. The body may hold the closest thing there was, and begins with it.
     public private(set) var isNone = false
     /// The numbers of the notes it names.
     public private(set) var sources: [Int] = []
@@ -65,6 +65,7 @@ public struct AnswerParser: Equatable, Sendable {
         }
         body.lead = CleanText.cut(body.lead, to: Self.longestLead)
         body.points = points.filter { !$0.isEmpty }.prefix(length == .short ? 1 : 4).map { CleanText.cut($0, to: Self.longestPoint) }
+        if isNone && body.lead.isEmpty && !body.points.isEmpty { body.lead = body.points.removeFirst() }
         body.example = length == .detailed ? CleanText.cut(body.example, to: Self.longestLead) : ""
         readSource(source)
     }

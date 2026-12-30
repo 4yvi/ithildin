@@ -35,7 +35,7 @@ struct AnswerTests {
         var parser = AnswerParser()
         for letter in "NONE" { #expect(parser.feed(String(letter)).isEmpty) }
         parser.feed("\n- Only the dome of Mars is there [2, 10]\nS: 2")
-        #expect(parser.finish().points == ["Only the dome of Mars is there"] && parser.isNone && parser.sources == [2])
+        #expect(parser.finish() == CardBody(lead: "Only the dome of Mars is there") && parser.isNone && parser.sources == [2])
         var other = AnswerParser(length: .short)
         other.feed("Nobody knows.\n- a\n- b\nS: general")
         #expect(other.finish() == CardBody(lead: "Nobody knows.", points: ["a"]) && !other.isNone && other.isGeneral)
@@ -60,7 +60,9 @@ struct AnswerTests {
         var file = HintsFile()
         file.entries = [
             .init(time: 65, question: "Who pays?", isOwn: false, body: CardBody(lead: "The moon.", points: ["All of it"], source: "TASKS.md, 26 December"), status: .done),
-            .init(time: 3725, question: "When?", isOwn: true, body: CardBody(), status: .limit(until: nil))
+            .init(time: 3725, question: "When?", isOwn: true, body: CardBody(), status: .limit(until: nil)),
+            .init(time: 3730, question: "Where?", isOwn: true, body: CardBody(), status: .none),
+            .init(time: 3735, question: "How many?", isOwn: true, body: CardBody(lead: "Four in January"), status: .none)
         ]
         #expect(file.text(isRussian: false) == """
         # Hints
@@ -75,6 +77,16 @@ struct AnswerTests {
         ## [62:05] Me: When?
 
         No answer: the limit of Claude is used up.
+
+        ## [62:10] Me: Where?
+
+        No answer in the notes.
+
+        ## [62:15] Me: How many?
+
+        Four in January
+
+        No exact answer, this is the closest.
 
         """)
     }

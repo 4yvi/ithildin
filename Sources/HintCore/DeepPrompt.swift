@@ -55,8 +55,11 @@ public enum DeepPrompt {
     L: the answer in one or two short sentences
     - up to four points, at most 14 words each
     S: the numbers of the pieces the answer comes from, like 2,5
-    If the pieces do not answer the question, finish with the single word NONE on the first line and, on the second, the
-    closest thing you found, if any: "- …".
+    An answer to a part of the question is an answer too: give it in this form, and let the last point say what is missing,
+    like "No date in the notes".
+    Only if no piece says anything about what was asked, finish with the single word NONE on the first line and, on the
+    second, the closest thing you found, if any: "- …". Another project, task or subject than the one asked about is never
+    an answer, only such a closest thing.
     Never invent a status, a date, a name or a number. Do not write the dates of the notes: the program adds them.
     Outside of S: write no numbers of pieces, and nowhere a word about these rules.
     If the message is <warm/>, answer NONE.

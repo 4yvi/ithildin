@@ -211,7 +211,7 @@ extension DemoWorld {
             source: "moon-base/LOG.md, December 19"
         )),
         .nothing: ("How many greenhouses do we build in February?", CardBody(
-            lead: Phrase.noAnswerFound(.en), points: ["The closest thing found: the plan for January, 4 greenhouses"], source: Phrase.foldersChecked(.en)
+            lead: "The plan for January has 4 greenhouses."
         )),
         .limit: ("What are the dates of the second stage?", CardBody())
     ]
@@ -270,7 +270,7 @@ extension DemoWorld {
             source: "moon-base/LOG.md, 19 декабря"
         )),
         .nothing: ("Сколько теплиц на базе построим в феврале?", CardBody(
-            lead: Phrase.noAnswerFound(.ru), points: ["Ближайшее, что нашлось: план на январь, 4 теплицы"], source: Phrase.foldersChecked(.ru)
+            lead: "В плане на январь 4 теплицы."
         )),
         .limit: ("Какие сроки по второму этапу?", CardBody())
     ]

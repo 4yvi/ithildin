@@ -127,7 +127,7 @@ Switch **Hints** on in the panel. It needs [Claude Code](https://code.claude.com
 - The summaries of your finished recordings are searched too, the transcripts are not.
 - **Outside a call** the microphone listens by itself: just ask, or say "find", "show me", "remind me". The button in the panel or ⌃⌥M turns it off and on. While another program uses the microphone, for a dictation or a voice message, Ithildin lets go of it. With Bluetooth headphones it takes the microphone of the Mac, so that the headphones keep their sound. If the lid is shut or the Mac has no microphone, it does not listen until you press the button; then it uses the headphones until you switch hints off. It also hears people beside you and a video from the loudspeakers.
 - You can always type the question.
-- Hints begin with **Work meeting** every time: your notes come first, and only what has nothing to do with your work is answered from general knowledge. **Interview** answers from general knowledge first and holds until you switch hints off. If the notes have no answer, the card says so.
+- Hints begin with **Work meeting** every time: your notes come first, and only what has nothing to do with your work is answered from general knowledge. **Interview** answers from general knowledge first and holds until you switch hints off. If the notes answer only a part, the card says what is missing. If they have no answer, it shows the closest thing found and says so.
 - A card leaves after a minute. It waits while the pointer is on it, and it can be pinned.
 - Hints switched on during a call switch themselves off after it, others stay on until you switch them off or quit Ithildin.
 

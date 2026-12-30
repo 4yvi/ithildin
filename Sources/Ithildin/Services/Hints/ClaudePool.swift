@@ -151,7 +151,11 @@ final class ClaudePool {
                 if !request.map.isEmpty { worker.map = request.map }
                 var parser = AnswerParser(length: request.length)
                 let patience = ClaudeProcess.Patience(words: limits.firstWords, whole: limits.answer)
-                let ending = await worker.process.ask(message.text, patience: patience) { onBody(parser.feed($0)) }
+                let ending = await worker.process.ask(message.text, patience: patience) {
+                    // Another search may follow, and the closest thing is only for its end.
+                    let body = parser.feed($0)
+                    if !parser.isNone { onBody(body) }
+                }
                 let isFine = settle(ending, slot, worker)
                 if isFine, case .done(let result) = ending {
                     // The whole text, whatever has come in pieces.
@@ -203,7 +207,9 @@ final class ClaudePool {
             parser.feed(delta)
             guard let head = parser.head else { return }
             tell(head)
-            if case .answer = told { onBody(card.feed(String(parser.rest.dropFirst(known)))) }
+            guard case .answer = told else { return }
+            let body = card.feed(String(parser.rest.dropFirst(known)))
+            if !card.isNone { onBody(body) }
         }
         timer.cancel()
         let isFine = settle(ending, slot, worker)

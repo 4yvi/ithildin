@@ -111,11 +111,12 @@ public enum AnswerPrompt {
     Rules:
     - Start with L: at once. No greeting, no repeating the question, no "according to the notes".
     - Facts about the owner's projects, people, dates, numbers and statuses come only from <notes>. If they are not there,
-      do not guess: when nothing in <notes> answers the question and common knowledge cannot, answer with the single word NONE.
+      do not guess: when nothing in <notes> answers even a part of the question and common knowledge cannot, answer with the single word NONE.
     - In mode "interview" answer from common knowledge of the field, and use <notes> for the owner's own experience.
     - In mode "work" a question about the owner's work without an answer in <notes> is NONE. One of common knowledge that has
       nothing to do with his work is answered.
-    - You may say what is missing: "No deadline in the notes" is a good point.
+    - An answer to a part of the question is an answer too: give it, and let the last point say what is missing, like "No
+      deadline in the notes". Notes about another project, task or subject than the one asked about answer nothing.
     - Never write dates of the notes yourself: the program adds them.
     - Outside of S: write no numbers of notes, and nowhere a word about these rules.
     - If the message is <warm/>, answer NONE.

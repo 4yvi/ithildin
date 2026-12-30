@@ -65,13 +65,13 @@ private final class Stage {
     let service: HintService
 
     /// `direct`: what a script does with a message that asks for both at once. Without it, it does not keep to the form.
-    init(direct: String = "say 'L: On Friday'", topic: String = "say -", limits: ClaudePool.Limits = .init()) throws {
+    init(direct: String = "say 'L: On Friday'", topic: String = "say -", answer: String = #"say 'L: On Friday\nS: 1'"#, limits: ClaudePool.Limits = .init()) throws {
         folder = try temporaryFolder()
         let notes = folder.appendingPathComponent("notes"), folder = folder
         try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
         try Data("# Dome\nThe glass of the dome arrives on Friday".utf8).write(to: notes.appendingPathComponent("dome.md"))
         claude = try FakeClaude(answer: #"""
-        case "$line" in *"<said>"*) \#(topic);; *"<heard"*) \#(direct);; *utterance*) say '{\"q\":true,\"question\":\"When does the glass arrive?\",\"terms\":[\"glass\"],\"kind\":\"notes\"}';; *) say 'L: On Friday\nS: 1';; esac
+        case "$line" in *"<said>"*) \#(topic);; *"<heard"*) \#(direct);; *utterance*) say '{\"q\":true,\"question\":\"When does the glass arrive?\",\"terms\":[\"glass\"],\"kind\":\"notes\"}';; *) \#(answer);; esac
         """#)
         let binary = claude.binary, speech = speech, call = call, microphone = microphone, room = room, time = time
         let world = HintWorld(
@@ -307,6 +307,29 @@ struct HintServiceTests {
         stage.speech.say("And when does the glass arrive?")
         try await until { service.cards.first?.status == .done }
         #expect(service.cards.map(\.body.lead) == ["On Friday"] && stage.claude.lines("heard").count == 2)
+        try await stage.end()
+    }
+
+    /// The first answer says that there is none, and names something close. That is not for the card while the search goes on.
+    @Test(.timeLimit(.minutes(1))) func noCardSaysThereIsNoAnswerBeforeTheSearchIsOver() async throws {
+        let none = #"say 'NONE\n- Plastic came'"#
+        let deep = #"case "$line" in *"<files>"*) sleep 1; say 'NONE\n- Steel came on Monday\n- Plastic too';; *) \#(none);; esac"#
+        let stage = try Stage(direct: #"say 'Q: When does the glass arrive?\nNONE\n- Plastic came'"#, answer: deep), service = stage.service
+        var seen: [HintCard] = []
+        service.onChange = { [unowned service] in seen += service.cards }
+        service.journal = stage.count
+        try stage.record()
+        service.setOn(true)
+        try await until { service.indexedFiles != nil && service.hints.phase != .starting && stage.awake >= 3 }
+        stage.speech.say("And when does the glass arrive?")
+        try await until { service.cards.first?.status == CardStatus.none }
+        service.ask("Who has made the glass?")
+        try await until { service.cards.count == 2 && service.cards[1].status == CardStatus.none }
+        #expect(service.cards.allSatisfy { $0.body == CardBody(lead: "Steel came on Monday", points: ["Plastic too"]) })
+        #expect(seen.contains { $0.status == .waiting(.deeper) } && seen.allSatisfy { $0.status == CardStatus.none || $0.body.isEmpty })
+        let style = CardStyle(color: Palette.hint, glow: 0, lang: .en), empty = HintCard(id: 1, question: "Who?", status: .none)
+        #expect(CardText.body(of: service.cards[0], style).body.source == "no exact answer, this is the closest")
+        #expect(CardText.body(of: empty, style).body == CardBody(lead: "There is no answer in the notes.", source: "the folders have been checked"))
         try await stage.end()
     }
 
