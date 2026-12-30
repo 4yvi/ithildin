@@ -68,12 +68,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             world?.hintSettings = new.hints
             preview?.languageChanged(new.language)
             controller?.settings = new
-            self?.hotKeys?.set(new.hints.hotKey)
+            self?.hotKeys?.set(new.shortcuts.active)
             stack?.update()
             settings?.languageChanged(new.language)
         }
         if let live { Self.connect(live, model, controller) }
-        if options.command == .run, live != nil { hotKeys = Self.makeHotKeys(model, settings.model) }
+        // Two copies would both answer to the same keys, so one with a folder of its own has them only when it is told to.
+        if options.command == .run, live != nil, !home.isOverridden || ProcessInfo.processInfo.environment["ITHILDIN_KEYS"] == "1" {
+            let runner = ShortcutRunner(model: model, panel: panel, controller: controller)
+            runner.endTrial = { [weak preview] in preview?.end() }
+            hotKeys = Self.makeHotKeys(runner, settings.model, model.settings)
+        }
         let item = RecordingItem(model: model) { [weak controller] in controller?.openSettings() }
         recordingItem = item
         let showItem = { [weak item, weak controller] in item?.update(hasNotch: controller?.hasNotch == true) ?? () }
@@ -144,15 +149,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    private static func makeHotKeys(_ model: IslandModel, _ settings: SettingsModel) -> HotKeyCenter {
+    private static func makeHotKeys(_ runner: ShortcutRunner, _ settings: SettingsModel, _ start: Settings) -> HotKeyCenter {
         let center = HotKeyCenter()
-        center.onPress = { [weak model] in
-            guard let model, model.settings.enabledParts.contains(.hint), model.services.hints.isReady else { return }
-            model.services.hints.toggleMicrophone()
-        }
-        settings.register = { [weak center] in center?.set($0) ?? true }
-        settings.recordsHotKey = { [weak center] in center?.isPaused = $0 }
-        center.set(model.settings.hints.hotKey)
+        center.onPress = { runner.run($0) }
+        settings.keys = ShortcutKeys(
+            isFree: { [weak center] in center?.isFree($0) ?? true }, ofSystem: SystemShortcuts.enabled, refused: { [weak center] in center?.refused ?? [] },
+            pause: { [weak center] in center?.isPaused = $0 }, tryAgain: { [weak center] in center?.tryAgain() }
+        )
+        center.listen()
+        center.set(start.shortcuts.active)
         return center
     }
 
@@ -188,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.hearsRoom = { [weak model] in model?.hearsRoom == true }
         controller.onSecond = { [weak model] in model?.secondPassed() }
         controller.onPress = { [weak model] in if let ago = $0 { model?.pressBegan(ago: ago) } else { model?.pressEnded() } }
+        controller.onWake = { [weak model] in model?.buttonsMoved() }
         controller.onTimeout = { [weak model] in model?.timedOut($0) }
         panel.draft.onTyping = { [weak controller] in controller?.send(.typing($0)) }
         panel.onInteraction = { [weak controller] in controller?.panelInteraction() }

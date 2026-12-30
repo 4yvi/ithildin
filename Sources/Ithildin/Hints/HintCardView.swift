@@ -18,6 +18,9 @@ final class HintCardView: NSView {
     private let isStill: Bool
     var isFolded = false { didSet { if isFolded != oldValue { needsDisplay = true } } }
 
+    /// The shortcut of the pin is about this one.
+    var isLatest = false { didSet { if isLatest != oldValue { describe() } } }
+
     var height: Double { text.height }
     var foldedHeight: Double { text.foldedHeight }
 
@@ -87,7 +90,8 @@ final class HintCardView: NSView {
         let pinTitle = (card.isPinned ? Phrase.unpinCard : .pinCard)(style.lang)
         pin.setAccessibilityLabel(pinTitle)
         cross.setAccessibilityLabel(Phrase.closeCard(style.lang))
-        (pin.toolTip, cross.toolTip) = (pinTitle, Phrase.closeCard(style.lang))
+        pin.toolTip = [pinTitle, isLatest ? style.pinKey : nil].compactMap(\.self).joined(separator: " ")
+        cross.toolTip = Phrase.closeCard(style.lang) + (style.clearKey.map { ". " + Phrase.keyClear(style.lang) + " " + $0 } ?? "")
         setAccessibilityLabel(text.spoken)
     }
 

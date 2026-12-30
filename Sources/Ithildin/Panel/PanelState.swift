@@ -71,6 +71,7 @@ struct PanelState: Equatable {
     }
 
     var mode = NotchMode.shut
+    var shortcuts = ShortcutTips()
     var lang = Lang.en
     /// The main one first.
     var items: [Item] = []
@@ -133,6 +134,7 @@ extension ContentBuilder {
         state.mode = presentation.mode
         state.lang = settings.language
         if presentation.mode == .shut { return state }
+        state.shortcuts = shortcutTips
         state.items = visible.filter { $0.spec.part != .hint }.map { PanelState.Item(id: $0, content: content(of: $0)) }
         if presentation.mode == .card {
             state.cardSecondsLeft = presentation.cardSecondsLeft

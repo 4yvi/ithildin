@@ -186,6 +186,7 @@ struct SettingsPage: View {
         case .sync: SyncPage(model: model)
         case .country: CountryPage(model: model)
         case .claude: ClaudePage(model: model)
+        case .shortcuts: ShortcutsPage(model: model)
         }
     }
 }

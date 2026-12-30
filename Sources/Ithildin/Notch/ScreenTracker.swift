@@ -8,6 +8,8 @@ final class ScreenTracker {
     /// The display is off, there is nobody to shine for.
     private(set) var isAsleep = false
     var onChange: () -> Void = {}
+    /// The display is on again.
+    var onWake: () -> Void = {}
 
     private var observers: [(NotificationCenter, any NSObjectProtocol)] = []
     private var recheck: Task<Void, Never>?
@@ -42,9 +44,10 @@ final class ScreenTracker {
         }))
     }
 
-    private func sleepChanged(_ isAsleep: Bool) {
+    func sleepChanged(_ isAsleep: Bool) {
         self.isAsleep = isAsleep
         onChange()
+        if !isAsleep { onWake() }
     }
 
     private func changed() {

@@ -669,7 +669,7 @@ struct RecorderTests {
         stage.recorder.lookAtQuestion()
         try await wait { stage.recorder.stopReason == .stillOn }
         #expect(RecordingItem(model: stage.model) {}.makeMenu().items.map(\.title)
-            == ["Keep recording", "Stop recording", "Without an answer it stops in 30 seconds", "Settings"])
+            == ["Keep recording\t⌃⌥⇧R", "Stop recording\t⌃⌥R", "Without an answer it stops in 30 seconds", "Settings\t⌃⌥,"])
     }
 
     @Test func aCallThatIsOverBeforeTheSoundIsThereIsAskedAboutAtOnce() async throws {
@@ -1036,10 +1036,10 @@ struct RecorderTests {
         stage.call()
         stage.sound(zoom, seconds: 12)
         #expect(item.title(at: stage.now).string == "■ Stop recording?")
-        #expect(item.makeMenu().items.map(\.title) == ["Keep recording", "Stop recording", "Settings"])
+        #expect(item.makeMenu().items.map(\.title) == ["Keep recording\t⌃⌥⇧R", "Stop recording\t⌃⌥R", "Settings\t⌃⌥,"])
         stage.recorder.keepRecording()
         let menu = item.makeMenu()
-        #expect(menu.items.map(\.title) == ["Stop recording", "Settings"])
+        #expect(menu.items.map(\.title) == ["Stop recording\t⌃⌥R", "Settings\t⌃⌥,"])
         menu.performActionForItem(at: 1)
         menu.performActionForItem(at: 0)
         try await wait { !stage.sound.isRunning }

@@ -136,12 +136,12 @@ private final class Stage {
 @MainActor
 @Test func theMenuOfTheFlag() {
     let stage = Stage()
-    #expect(stage.menu.items.map(\.title) == ["Checking the country", "", "Settings"])
+    #expect(stage.menu.items.map(\.title) == ["Checking the country", "", "Settings\t⌃⌥,"])
     stage.country.state = .offline
-    #expect(stage.menu.items.map(\.title) == ["No connection", "", "Settings"])
+    #expect(stage.menu.items.map(\.title) == ["No connection", "", "Settings\t⌃⌥,"])
     stage.country.state = known("NL")
     let menu = stage.menu
-    #expect(menu.items.map(\.title) == ["Netherlands", "203.0.113.42", "", "Settings"] && menu.items[2].isSeparatorItem)
+    #expect(menu.items.map(\.title) == ["Netherlands", "203.0.113.42", "", "Settings\t⌃⌥,"] && menu.items[2].isSeparatorItem)
     menu.performActionForItem(at: 3)
     #expect(stage.opened.value == 1)
 }

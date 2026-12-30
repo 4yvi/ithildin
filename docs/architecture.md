@@ -175,6 +175,16 @@ The kind of talk (`HintSettings.mode`) is not kept: `IslandModel` sets it back t
 
 `--hints-replay <others.m4a>` plays a file as if it were a call, in real time, and writes down when each step happened. It works only with `ITHILDIN_HOME`.
 
+## Keyboard shortcuts
+
+`ShortcutAction` in `NotchCore` lists every action with its texts, its group, the part it belongs to and its usual keys. `ShortcutSettings` keeps only what the owner has changed, by the name of the action, under `keys`: a missing one has the usual keys, `"none"` has none. `active` is what works: no keys belong to two actions, and chosen ones are stronger than usual ones. The single shortcut there was before, `hints.key`, goes to the microphone as long as there is no `keys`.
+
+`HotKeyCenter` registers them with Carbon, which needs no permission, and tells the system only what is different. While the settings wait for new keys all of them are given back. macOS refuses keys only when another program has them for itself alone and we ask for the same, so each one is asked for alone, given back and then registered as shared: kept alone it would silence other programs. A program that shares its keys cannot be found out. `SystemShortcuts` reads those of macOS with `CopySymbolicHotKeys` when the page or its window is opened; ones with 🌐 are other keys, except for arrows and function keys, which always report it.
+
+`ShortcutRunner` does the action. For whatever has a button in the notch it asks `ContentBuilder.target(of:)` for the button of this moment and presses that, so a shortcut can do no more than the panel could; the tooltips ask it too, but only about buttons there may be several of. Allow and Deny also want the Allow button to be inside the visible part of the panel (`PanelHost.showsRequest`) and the request to have stood still for a second (`IslandModel.performByShortcut`), counted anew when the display wakes up; there is no shortcut for "always".
+
+The demo, the pictures and the measurements register nothing. Neither does a copy with `ITHILDIN_HOME`, because the real app would answer to the same keys; `ITHILDIN_KEYS=1` switches them on there.
+
 ## Country
 
 `CountryService` asks `api.ipify.org` for the address every second and after a change of the network. `ip-api.com` is asked for the country of that very address, only when it is a new one: a VPN may lead to the two services by different ways. `CountryPlan` in `CountryCore` decides without network or timers what to ask next. It remembers the countries of 16 addresses, asks `ip-api.com` at most 20 times in 60 seconds and not twice within half a second, questions given up at a change of the network included, and not at all until `X-Ttl` has passed when `X-Rl` is 0 or the answer is 429. The address is checked all the same; when it is a new one, the old country is not shown any more.
@@ -205,7 +215,7 @@ Settings are one JSON value under `settings.v1` in the defaults of the app. Read
 
 - `--demo` runs the app with an invented day, `--state`, `--mix`, `--mode` and others choose the moment. An unknown option prints the full list.
 - `--snapshot <file.png>` paints the same into a file with the code that paints the screen, without any permission.
-- `scripts/snapshots.sh` makes the whole set: 18 states, 22 combinations, 8 calendars, 9 pages of settings, three states on the page of effects, three chosen lights of a recording and 5 pictures of the window with the texts in both languages, 260 pictures in `dist/snapshots`, about 260 MB. `SCALE=1` makes it smaller. `--readme` renews `docs/screenshots`.
+- `scripts/snapshots.sh` makes the whole set: 20 states and 30 combinations in every size, 8 calendars, 11 pages of settings, four states on the page of effects, 14 looks of the hints and 4 of them in the panel, three chosen lights of a recording and 5 pictures of the window with the texts, all in both languages: 358 pictures in `dist/snapshots`. `SCALE=1` makes it smaller. `--readme` renews `docs/screenshots`.
 - `--bench`, `--bench-work` and `--bench-hover` measure processor time and late frames on the real screen; use a release build.
 
 ## Release

@@ -25,6 +25,7 @@ struct PanelRoot: View {
         .frame(width: width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .environment(\.colorScheme, .dark)
+        .environment(\.shortcutTips, state.shortcuts)
     }
 }
 
@@ -223,10 +224,24 @@ struct DayHeader: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .modifier(DayTip(tab: tab.id, day: day))
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
         .padding(.bottom, 6)
+    }
+
+    /// The days beside this one have a shortcut, and so has today.
+    private struct DayTip: ViewModifier {
+        var tab: Int
+        var day: PanelState.Day
+
+        private var shortcut: ShortcutAction? {
+            guard let place = day.tabs.firstIndex(where: { $0.id == tab }), let now = day.tabs.firstIndex(where: { $0.id == day.offset }) else { return nil }
+            return place == now + 1 ? .dayForward : place == now - 1 ? .dayBack : place == 0 && now > 0 ? .today : nil
+        }
+
+        func body(content: Content) -> some View { if let shortcut { content.tip(of: shortcut) } else { content } }
     }
 }
 
@@ -251,6 +266,7 @@ struct SessionsList: View {
                 if let button = session.button {
                     Button(button.title) { actions.perform(button.action) }
                         .buttonStyle(PanelButtonStyle(isSmall: true))
+                        .tip(button: button.action)
                         .accessibilityLabel(button.title + ", " + session.name)
                 }
             }
@@ -294,6 +310,7 @@ struct RecorderHeader: View {
                 }
             }
             .buttonStyle(PanelButtonStyle(isSmall: true))
+            .tip(button: recorder.button.action)
         }
         .frame(height: 34)
         if let problem = recorder.problem { Line(problem, limit: 2).foregroundStyle(Ink.red).padding(.bottom, 6) }
@@ -327,6 +344,7 @@ struct FooterView: View {
                 Line(Phrase.settings(state.lang)).fixedSize().foregroundStyle(.white).frame(height: 30).contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .tip(of: .settings)
         }
         .foregroundStyle(Ink.dim)
         .padding(.top, 6)

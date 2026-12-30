@@ -73,14 +73,20 @@ final class RecordingItem: NSObject {
 
     func makeMenu() -> NSMenu {
         let menu = NSMenu(), lang = model.settings.language
-        func add(_ title: Phrase, _ action: Selector) { menu.addItem(withTitle: title(lang), action: action, keyEquivalent: "").target = self }
-        if isAsking { add(.keepRecording, #selector(keep)) }
-        add(.stopRecording, #selector(stop))
+        var shortcuts: [(NSMenuItem, HotKey?)] = []
+        func add(_ title: Phrase, _ action: Selector, _ shortcut: ShortcutAction) {
+            let item = menu.addItem(withTitle: title(lang), action: action, keyEquivalent: "")
+            item.target = self
+            shortcuts.append((item, model.settings.shortcuts[shortcut]))
+        }
+        if isAsking { add(.keepRecording, #selector(keep), .keep) }
+        add(.stopRecording, #selector(stop), .record)
         if isAsking && model.services.recorder.stopReason != .silence {
             menu.addItem(withTitle: Phrase.stopsWithoutAnswer(lang), action: nil, keyEquivalent: "")
         }
         if let trouble = model.services.recorder.recordingTrouble { menu.addItem(withTitle: trouble(lang), action: nil, keyEquivalent: "") }
-        add(.settings, #selector(settings))
+        add(.settings, #selector(settings), .settings)
+        menu.write(shortcuts)
         return menu
     }
 

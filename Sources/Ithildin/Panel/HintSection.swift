@@ -21,13 +21,15 @@ final class HintDraft {
     var isFocused = false { didSet { tell() } }
     /// Whether the panel has to stay as it is.
     @ObservationIgnored var onTyping: (Bool) -> Void = { _ in }
+    /// A shortcut has asked for the cursor, and the field may not be there yet.
+    var isWanted = false
     @ObservationIgnored private var wasTyping = false
 
     var isTyping: Bool { isFocused && !question.isEmpty }
     var question: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// The panel has closed, and the notch knows what that means.
-    func panelClosed() { (wasTyping, isFocused) = (false, false) }
+    func panelClosed() { (wasTyping, isFocused, isWanted) = (false, false, false) }
 
     private func tell() {
         if isTyping == wasTyping { return }
@@ -57,6 +59,7 @@ struct HintSection: View {
                         .buttonStyle(PanelButtonStyle(isSmall: true))
                 }
                 HintSwitch(name: Phrase.hints(lang), isOn: hints.isOn, color: Color(hints.color)) { actions.hint(.toggle) }
+                    .tip(of: .hints)
             }
             .frame(minHeight: 32)
             if hints.isOn {
@@ -83,6 +86,7 @@ struct HintSection: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .tip(of: .mode)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
@@ -93,7 +97,7 @@ struct HintSection: View {
     private var microphone: some View {
         Button { actions.hint(.microphone) } label: { MicrophoneIcon(hints: hints, frame: voice.frame) }
             .buttonStyle(.plain)
-            .help(hints.microphone)
+            .tip(hints.microphone, of: .microphone)
             .accessibilityLabel(hints.microphone)
             .accessibilityAddTraits(hints.isListening ? .isSelected : [])
     }
@@ -167,6 +171,15 @@ private struct HintField: View {
             .simultaneousGesture(TapGesture().onEnded(take))
             .onChange(of: isFocused) { draft.isFocused = isFocused }
             .onDisappear { draft.isFocused = false }
+            .tip(of: .ask)
+            .onChange(of: draft.isWanted, initial: true) {
+                if !draft.isWanted { return }
+                // Once the panel is laid out and its window has the keyboard.
+                DispatchQueue.main.async {
+                    draft.isWanted = false
+                    take()
+                }
+            }
     }
 
     @ViewBuilder private var field: some View {

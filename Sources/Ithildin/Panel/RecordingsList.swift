@@ -131,6 +131,7 @@ private struct RecordingLine: View {
                     ForEach(recording.buttons, id: \.action) { button in
                         Button(button.title) { actions.perform(button.action) }
                             .buttonStyle(PanelButtonStyle(isSmall: true))
+                            .tip(button: button.action)
                             .accessibilityLabel(button.title + ", " + recording.title)
                     }
                 }

@@ -5,23 +5,6 @@ public enum HintMode: String, Codable, CaseIterable, Sendable { case interview =
 
 public enum HintLength: Int, Codable, CaseIterable, Sendable { case short = 1, normal, detailed }
 
-/// A key with its modifiers, as Carbon counts them.
-public struct HotKey: Codable, Equatable, Sendable {
-    public var code: Int
-    public var mods: Int
-
-    public init(code: Int, mods: Int) {
-        self.code = code
-        self.mods = mods
-    }
-
-    /// ⌘, ⇧, ⌥ and ⌃.
-    private static let knownMods = 0x1b00
-
-    /// Another number in the file of the settings is no key at all.
-    var isPossible: Bool { (0...0xffff).contains(code) && mods & ~Self.knownMods == 0 }
-}
-
 public struct HintSettings: Codable, Equatable, Sendable {
     /// Not kept: it holds until the hints are switched off, and they always begin with this one.
     public var mode = HintMode.work
@@ -38,7 +21,6 @@ public struct HintSettings: Codable, Equatable, Sendable {
     public var includedProjects: [String] = []
     public var folders: [String] = []
     public var searchesDeeper = true
-    public var hotKey: HotKey?
 
     public static let lives = [30, 60, 120, 300, 0]
 
@@ -46,7 +28,7 @@ public struct HintSettings: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case length = "long", lifeSeconds = "life", glow, mainFolder = "dir", knowsProjects = "glob"
-        case excludedProjects = "off", includedProjects = "on", folders = "add", searchesDeeper = "deep", hotKey = "key"
+        case excludedProjects = "off", includedProjects = "on", folders = "add", searchesDeeper = "deep"
     }
 
     /// One wrong value does not lose the others: a folder that was switched off stays off.
@@ -63,6 +45,5 @@ public struct HintSettings: Codable, Equatable, Sendable {
         includedProjects = read(.includedProjects, includedProjects)
         folders = read(.folders, folders)
         searchesDeeper = read(.searchesDeeper, searchesDeeper)
-        hotKey = (try? box.decode(HotKey.self, forKey: .hotKey)).flatMap { $0.isPossible ? $0 : nil }
     }
 }

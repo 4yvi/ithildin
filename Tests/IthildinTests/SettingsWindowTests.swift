@@ -505,10 +505,6 @@ func titlesFit(lang: Lang) {
     #expect(hints.excludedProjects == [usual.path] && !bench.model.isOn(usual))
     try bench.press(all + bench.model.short(usual.path))
     #expect(hints.excludedProjects.isEmpty)
-    // A shortcut that is taken is not kept.
-    bench.model.register = { $0?.code != 4 }
-    bench.model.setHotKey(HotKey(code: 4, mods: 2048))
-    #expect(bench.model.hotKeyProblem == .hotKeyTaken && hints.hotKey == nil)
     // Their light is chosen among the others, and putting it back leaves the colour alone.
     bench.model.setLightColor(Palette.violet, of: .hint)
     try bench.press(Phrase.openEffects(.en))
@@ -516,4 +512,40 @@ func titlesFit(lang: Lang) {
     #expect(bench.island.settings.effects[.hint] == .init(light: .work(.crabs), lightColor: Palette.violet))
     try bench.press(Phrase.restoreSounds(.en) + ": " + EffectTab.state(.hint).name(.en))
     #expect(bench.island.settings.effects[.hint] == .init(lightColor: Palette.violet))
+}
+
+/// Whatever would not work is not taken, and the page says why. While the keys are awaited, all the shortcuts wait.
+@MainActor
+@Test func aShortcutIsChosen() throws {
+    let bench = Bench(.shortcuts), model = bench.model, new = HotKey(code: 38, mods: HotKey.control | HotKey.option)
+    var pauses: [Bool] = []
+    var shortcuts: ShortcutSettings { bench.island.settings.shortcuts }
+    let ofSystem = HotKey(code: 49, mods: HotKey.control), taken = HotKey(code: 40, mods: HotKey.control)
+    var looks = 0
+    model.keys = ShortcutKeys(isFree: { $0 != taken }, ofSystem: { looks += 1; return [ofSystem] }, refused: { [.panel] }, pause: { pauses.append($0) })
+    model.windowOpened()
+    let title = ShortcutAction.record.title(.en), usual = ShortcutAction.record.usual
+    let field = try #require(bench.controls.last { $0.label == Phrase.hotKey(.en) + ", " + title })
+    #expect(field.element.accessibilityPerformPress?() == true)
+    bench.settle()
+    #expect(model.takenFor == .record && pauses == [true])
+    for (key, problem) in [(ShortcutAction.hints.usual, .used(.hints)), (ofSystem, .ofSystem), (taken, .taken)] as [(HotKey?, ShortcutProblem)] {
+        model.beginShortcut(.record)
+        model.setShortcut(key, for: .record)
+        bench.settle()
+        #expect(model.shortcutProblem(.record) == problem && shortcuts[.record] == usual)
+        #expect(bench.controls.contains { ($0.label + " " + ($0.value as? String ?? "")).contains(problem.text(.en)) }, "\(problem)")
+    }
+    model.setShortcut(new, for: .record)
+    #expect(shortcuts[.record] == new && model.shortcutProblem(.record) == nil && model.shortcutProblem(.panel) == .taken)
+    // Nobody presses the keys any more: the others must not wait for ever.
+    model.beginShortcut(.pin)
+    model.windowLeft()
+    #expect(model.takenFor == nil && pauses.last == false)
+    bench.settle()
+    try bench.press(Phrase.remove(.en) + ", " + title)
+    #expect(shortcuts[.record] == nil)
+    try bench.press(Phrase.usualShortcuts(.en))
+    // Those of macOS are read when the window comes back, not with every change.
+    #expect(shortcuts == ShortcutSettings() && looks == 1)
 }

@@ -527,11 +527,14 @@ struct Rows<Content: View>: View {
 struct Row<Control: View>: View {
     var title: String
     var note: String?
+    /// What is wrong with it.
+    var warning: String?
     @ViewBuilder var control: () -> Control
 
-    init(_ title: String, note: String? = nil, @ViewBuilder control: @escaping () -> Control) {
+    init(_ title: String, note: String? = nil, warning: String? = nil, @ViewBuilder control: @escaping () -> Control) {
         self.title = title
         self.note = note
+        self.warning = warning
         self.control = control
     }
 
@@ -540,6 +543,7 @@ struct Row<Control: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 Line(title, limit: nil)
                 if let note { Line(note, size: 12, lineHeight: 16.2, limit: nil).foregroundStyle(Look.dim) }
+                if let warning { Line(warning, size: 12, lineHeight: 16.2, limit: nil).foregroundStyle(Look.warning) }
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

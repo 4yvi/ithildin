@@ -13,7 +13,7 @@ import SyncCore
 
 /// The pages of the settings. The names are those of the mock-up, `--settings` takes them.
 enum SettingsSection: String, CaseIterable, Sendable {
-    case general = "gen", notch, effects = "fx", sounds, calendar = "cal", recorder = "meet", hints = "hint", sync = "mirror", country = "flag", claude
+    case general = "gen", notch, effects = "fx", sounds, calendar = "cal", recorder = "meet", hints = "hint", sync = "mirror", country = "flag", claude, shortcuts = "keys"
 
     var title: Phrase {
         switch self {
@@ -27,6 +27,7 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .sync: .calendarSync
         case .country: .country
         case .claude: .claudeCode
+        case .shortcuts: .shortcuts
         }
     }
 
@@ -42,6 +43,7 @@ enum SettingsSection: String, CaseIterable, Sendable {
         case .sync: .sync
         case .country: .globe
         case .claude: .terminal
+        case .shortcuts: .keyboard
         }
     }
 }
@@ -97,6 +99,36 @@ enum EffectTab: Hashable, CaseIterable, Sendable {
     func name(_ lang: Lang) -> String { (group.map { $0(lang) + ": " } ?? "") + title(lang) }
 }
 
+/// Why a shortcut does not work, or was not taken.
+enum ShortcutProblem: Equatable {
+    /// These keys belong to the programs.
+    case tooCommon
+    case used(ShortcutAction)
+    case ofSystem, taken
+
+    func text(_ lang: Lang) -> String {
+        switch self {
+        case .tooCommon: Phrase.hotKeyTooCommon(lang)
+        case .used(let action): Phrase.hotKeyUsed(lang) + " " + action.title(lang)
+        case .ofSystem: Phrase.hotKeyOfSystem(lang)
+        case .taken: Phrase.hotKeyTaken(lang)
+        }
+    }
+}
+
+/// What the system says about shortcuts. Nothing in the demo, the pictures and the measurements.
+@MainActor
+struct ShortcutKeys {
+    var isFree: (HotKey) -> Bool = { _ in true }
+    /// Those macOS uses itself.
+    var ofSystem: () -> Set<HotKey> = { [] }
+    var refused: () -> Set<ShortcutAction> = { [] }
+    /// The old ones must not work while another one is taken.
+    var pause: (Bool) -> Void = { _ in }
+    /// Another program may have left its shortcut meanwhile.
+    var tryAgain: () -> Void = {}
+}
+
 /// The state of the window and everything its controls do.
 @MainActor @Observable
 final class SettingsModel {
@@ -129,6 +161,8 @@ final class SettingsModel {
         var lastSync: SyncReport?
         var otherCountryProgram: String?
         var hintProjects: [HintProject] = [], indexedFiles: Int?
+        /// Of those that are chosen or usual.
+        var shortcutProblems: [ShortcutAction: ShortcutProblem] = [:]
     }
 
     /// The answer to a button, under the buttons of the page. Any other click takes it away.
@@ -152,11 +186,13 @@ final class SettingsModel {
     /// Asks for a folder. The answer comes later or not at all.
     @ObservationIgnored var askForFolder: (@escaping (String) -> Void) -> Void = { _ in }
 
-    /// Takes a shortcut for the hints. False when it is not free. And whether another one is being recorded.
-    @ObservationIgnored var register: (HotKey?) -> Bool = { _ in true }
-    @ObservationIgnored var recordsHotKey: (Bool) -> Void = { _ in }
+    @ObservationIgnored var keys = ShortcutKeys()
+    /// Those of macOS as they were when the page or the window was opened.
+    @ObservationIgnored private var keysOfSystem: Set<HotKey> = []
+    /// The shortcut of this one is being taken: the next keys are for it.
+    private(set) var takenFor: ShortcutAction?
     /// Why the last one was not taken.
-    private(set) var hotKeyProblem: Phrase?
+    private(set) var refusal: (action: ShortcutAction, problem: ShortcutProblem)?
 
     @ObservationIgnored var openPage: (URL) -> Void = { _ in }
 
@@ -219,6 +255,7 @@ final class SettingsModel {
         new.otherCountryProgram = services.country.otherProgram
         new.hasHints = services.hints.isReady
         (new.hintProjects, new.indexedFiles) = (services.hints.projects, services.hints.indexedFiles)
+        if section == .shortcuts { new.shortcutProblems = shortcutProblems() }
         if new != facts { facts = new }
         if notice == .removing && facts.removal != nil { notice = .removed }
     }
@@ -235,6 +272,7 @@ final class SettingsModel {
         self.section = section
         if section == .hints { services.hints.lookForProjects() }
         endTrial()
+        if section == .shortcuts { lookAtShortcuts() }
     }
 
     /// The window comes to the front. Other programs may have written to the settings of Claude Code, and the owner may be
@@ -243,12 +281,13 @@ final class SettingsModel {
         services.claude.readHookStatus()
         services.login.readLoginState()
         if section == .hints { services.hints.lookForProjects() }
-        refresh()
+        if section == .shortcuts { lookAtShortcuts() } else { refresh() }
     }
 
     /// The window has been closed or put away.
     func endTrial() {
-        hotKeyProblem = nil
+        endShortcut()
+        refusal = nil
         notice = nil
         triedCountry = nil
         board.stop()
@@ -256,7 +295,11 @@ final class SettingsModel {
     }
 
     /// The window is behind another one or hidden.
-    func windowLeft() { preview?.endLight() }
+    func windowLeft() {
+        // Nobody would press the keys any more, and all the shortcuts wait for them.
+        endShortcut()
+        preview?.endLight()
+    }
 
     func select(_ tab: EffectTab) {
         if tab == self.tab { return }
@@ -453,14 +496,60 @@ final class SettingsModel {
         }
     }
 
-    /// Nil: none.
-    func setHotKey(_ hotKey: HotKey?) {
-        hotKeyProblem = register(hotKey) ? nil : .hotKeyTaken
-        // The old one works on.
-        if hotKeyProblem != nil { _ = register(settings.hints.hotKey) } else { change { $0.hints.hotKey = hotKey } }
+    // MARK: - Shortcuts
+
+    /// Those of the system are changed in another window, so it is enough to look when the owner comes back.
+    private func lookAtShortcuts() {
+        keysOfSystem = keys.ofSystem()
+        keys.tryAgain()
+        refresh()
     }
 
-    func refuseHotKey() { hotKeyProblem = .hotKeyTooCommon }
+    private func shortcutProblems() -> [ShortcutAction: ShortcutProblem] {
+        let refused = keys.refused(), ofSystem = keysOfSystem
+        return settings.shortcuts.active.compactMapValues { ofSystem.contains($0) ? .ofSystem : nil }
+            .merging(refused.map { ($0, .taken) }) { system, _ in system }
+    }
+
+    /// What stands under a row.
+    func shortcutProblem(_ action: ShortcutAction) -> ShortcutProblem? {
+        refusal.flatMap { $0.action == action ? $0.problem : nil } ?? facts.shortcutProblems[action]
+    }
+
+    func beginShortcut(_ action: ShortcutAction) {
+        refusal = nil
+        takenFor = action
+        keys.pause(true)
+    }
+
+    /// Nil: whichever it is.
+    func endShortcut(_ action: ShortcutAction? = nil) {
+        // Another field may have taken over already.
+        guard let takenFor, action == nil || action == takenFor else { return }
+        self.takenFor = nil
+        keys.pause(false)
+    }
+
+    /// Nil: none. One that would not work is not taken, the old one stays.
+    func setShortcut(_ key: HotKey?, for action: ShortcutAction) {
+        refusal = key.flatMap { problem($0, for: action) }.map { (action, $0) }
+        endShortcut()
+        if refusal == nil { change { $0.shortcuts.set(key, for: action) } }
+        refresh()
+    }
+
+    private func problem(_ key: HotKey, for action: ShortcutAction) -> ShortcutProblem? {
+        if let owner = settings.shortcuts.owner(of: key, besides: action) { return .used(owner) }
+        return keysOfSystem.contains(key) ? .ofSystem : keys.isFree(key) ? nil : .taken
+    }
+
+    func refuseShortcut(for action: ShortcutAction) { refusal = (action, .tooCommon) }
+
+    func restoreShortcuts() {
+        endShortcut()
+        refusal = nil
+        change { $0.shortcuts = ShortcutSettings() }
+    }
 
     /// Its light is chosen among the others.
     func openHintEffects() {

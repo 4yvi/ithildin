@@ -97,6 +97,15 @@ public enum Phrase: String, CaseIterable, Sendable {
     case answerDetailed, cardLife, cardLifeNote, timerGlow, glowNone, glowWeak, glowNormal, glowBright, colorAndLight
     case hintColorNote, lightOfTheNotch, openEffects, hotKey, hotKeyNote, hotKeyNone, hotKeyPress, hotKeyTooCommon, hotKeyTaken
     case hintLightNote
+    // The shortcuts.
+    case shortcuts, shortcutsNote, openShortcuts, usualShortcuts, hotKeyUsed, hotKeyOfSystem, partsOnAndOff
+    case keyPart, keyPartNote, keyHints, keyHintsNote, keyMicrophone, keyAsk, keyAskNote, keyMode
+    case keyModeNote, keyClear, keyClearNote, keyPin, keyPinNote, keyRecord, keyRecordNote, keyKeep
+    case keyKeepNote, keyDecline, keyDeclineNote, keySummary, keySummaryNote, keyTranscript
+    case keyTranscriptNote, keyTranscribe, keyTranscribeNote, keyLater, keyLaterNote, keyCutOff
+    case keyCutOffNote, keyPanel, keyPanelNote, keySettingsNote, keySounds, keySoundsNote, keyQuit
+    case keyQuitNote, keyJoin, keyJoinNote, keyHere, keyHereNote, keyDayBack, keyDayForward, keyDayNote, keyTodayNote
+    case keySyncNote, keySession, keySessionNote, keyAllow, keyDeny, keyAnswerNote
 
     public func callAsFunction(_ lang: Lang) -> String {
         guard let pair = Self.table[rawValue] else { return rawValue }
@@ -701,5 +710,62 @@ public enum Phrase: String, CaseIterable, Sendable {
     hotKeyTooCommon|⌘ and ⌘⇧ with a letter or a digit belong to the programs. Add ⌃ or ⌥.|⌘ и ⌘⇧ с буквой или цифрой нужны самим программам. Добавь ⌃ или ⌥.
     hotKeyTaken|Another program uses this shortcut already. Choose another one.|Это сочетание уже занято другой программой. Выбери другое.
     hintLightNote|The light around the notch while hints are on. The color is chosen on the page “Hints”.|Свет вокруг выреза, пока включены подсказки. Цвет выбирается на странице «Подсказки».
+    shortcuts|Keyboard Shortcuts|Горячие клавиши
+    shortcutsNote|They work in every program. ⌃ Control, ⌥ Option, ⇧ Shift, ⌘ Command.|Работают в любой программе. ⌃ Control, ⌥ Option, ⇧ Shift, ⌘ Command.
+    openShortcuts|Open “Keyboard Shortcuts”|Открыть «Горячие клавиши»
+    usualShortcuts|Put the usual ones back|Вернуть обычные
+    hotKeyUsed|Already used in Ithildin:|Уже занято в Ithildin:
+    hotKeyOfSystem|macOS uses this shortcut itself. Choose another one, or switch it off in System Settings > Keyboard.|Это сочетание использует сама macOS. Выбери другое или выключи его в Системных настройках, раздел «Клавиатура».
+    partsOnAndOff|Parts on and off|Включение и выключение частей
+    keyPart|Part|Часть
+    keyPartNote|Switches it on or off, as its own page does|Включает или выключает её, как на её странице
+    keyHints|Hints on or off|Включить или выключить подсказки
+    keyHintsNote|Like the switch in the panel|Как переключатель в панели
+    keyMicrophone|Microphone of the hints|Микрофон подсказок
+    keyAsk|Type a question|Напечатать вопрос
+    keyAskNote|Opens the panel with the cursor in the field, and switches the hints on if they are off|Открывает панель с курсором в поле и включает подсказки, если они выключены
+    keyMode|Work meeting or interview|Рабочая встреча или интервью
+    keyModeNote|Changes from one to the other while the hints are on|Переключает одно на другое, пока подсказки включены
+    keyClear|Put the cards away|Убрать карточки
+    keyClearNote|All except the pinned ones|Все, кроме закреплённых
+    keyPin|Pin or unpin the latest card|Закрепить или открепить последнюю карточку
+    keyPinNote|A pinned one stays until you close it|Закреплённая остаётся, пока её не закроешь
+    keyRecord|Start or stop recording|Начать или остановить запись
+    keyRecordNote|Like the buttons in the panel|Как кнопки в панели
+    keyKeep|Keep recording|Продолжить запись
+    keyKeepNote|When the notch asks whether to stop|Когда вырез спрашивает, остановить ли её
+    keyDecline|Do not record this meeting|Не записывать эту встречу
+    keyDeclineNote|When the notch offers to record it|Когда вырез предлагает её записать
+    keySummary|Summary of the last meeting|Конспект последней встречи
+    keySummaryNote|Opens it once it is ready. Not during a call|Открывает его, если он готов. Не во время звонка
+    keyTranscript|Transcript of the last meeting|Расшифровка последней встречи
+    keyTranscriptNote|Opens it once it is ready. Not during a call|Открывает её, если она готова. Не во время звонка
+    keyTranscribe|Transcribe the last meeting|Расшифровать последнюю встречу
+    keyTranscribeNote|When that has failed the first time|Когда в первый раз не получилось
+    keyLater|Read the new summary later|Прочитать новый конспект позже
+    keyLaterNote|Takes the news that it is ready off the notch|Убирает с выреза сообщение о том, что он готов
+    keyCutOff|Dismiss “Recording stopped”|Убрать «Запись остановилась»
+    keyCutOffNote|When a recording has ended by itself|Когда запись закончилась сама
+    keyPanel|Panel of the notch|Панель выреза
+    keyPanelNote|Opens and closes it|Открывает и закрывает её
+    keySettingsNote|Opens this window|Открывает это окно
+    keySounds|Sounds on or off|Включить или выключить звуки
+    keySoundsNote|All the sounds of Ithildin|Все звуки Ithildin
+    keyQuit|Quit Ithildin|Завершить Ithildin
+    keyQuitNote|Like the menu of the notch|Как в меню выреза
+    keyJoin|Join the nearest meeting|Войти в ближайшую встречу
+    keyJoinNote|The one that is on or begins within 15 minutes, if it has a link to a call|Ту, что идёт или начнётся в ближайшие 15 минут, если в ней есть ссылка на звонок
+    keyHere|I am in this meeting already|Я уже на этой встрече
+    keyHereNote|Puts out the light of a meeting that has begun|Гасит свет о начавшейся встрече
+    keyDayBack|The day before|На день назад
+    keyDayForward|The next day|На день вперёд
+    keyDayNote|In the panel. Opens it if it is shut|В панели. Открывает её, если она закрыта
+    keyTodayNote|Shows today in the panel|Показывает в панели сегодняшний день
+    keySyncNote|Like the button on the page “Calendar Sync”|Как кнопка на странице «Синхронизация календарей»
+    keySession|Open the session of Claude|Открыть сессию Claude
+    keySessionNote|The one that waits for an answer, otherwise the one that has finished last|Ту, что ждёт ответа, а если такой нет, ту, что закончила последней
+    keyAllow|Allow Claude’s request|Разрешить запрос Claude
+    keyDeny|Deny Claude’s request|Отклонить запрос Claude
+    keyAnswerNote|Only a request whose buttons you have had on the screen for a second|Только запрос, кнопки которого видны на экране хотя бы секунду
     """
 }

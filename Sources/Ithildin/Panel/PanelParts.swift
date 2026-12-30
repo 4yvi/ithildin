@@ -211,13 +211,21 @@ struct ButtonRow: View {
     var item: PanelState.Item
     var isSmall = false
     @Environment(PanelActions.self) private var actions
+    @Environment(PanelScroll.self) private var scroll
 
     var body: some View {
         ForEach(Array(item.content.buttons.prefix(isSmall && item.content.quote == nil ? 2 : 9).enumerated()), id: \.offset) { index, button in
             Button(button.title) { actions.perform(button.action) }
                 .buttonStyle(PanelButtonStyle(fill: index == 0 && !Self.isQuiet(button) ? Color(item.id.spec.color) : nil, isSmall: isSmall))
+                .tip(button: button.action)
+                .background { if case .allow = button.action { place } }
                 .accessibilityLabel(button.label ?? button.title)
         }
+    }
+
+    /// Whether the owner can see it decides whether a shortcut may answer.
+    private var place: some View {
+        Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(RecordingsScroll.space)) } action: { scroll.request = $0 }
     }
 
     /// Going to another program answers nothing, and neither does being there already: they do not call for a click.

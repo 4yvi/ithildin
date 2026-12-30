@@ -24,15 +24,14 @@ struct HintsPage: View {
         light
         Heading(Phrase.askByVoice(lang))
         Rows {
-            Row(Phrase.hotKey(lang), note: Phrase.hotKeyNote(lang)) {
-                if hints.hotKey != nil {
-                    TextButton(Phrase.remove(lang), name: Phrase.remove(lang) + ", " + Phrase.hotKey(lang)) { model.setHotKey(nil) }
-                }
-                HotKeyField(hotKey: hints.hotKey, lang: lang, isRecording: model.recordsHotKey, refuse: model.refuseHotKey) { model.setHotKey($0) }
-            }
+            Row(Phrase.hotKey(lang), note: shortcut) { TextButton(Phrase.openShortcuts(lang)) { model.open(.shortcuts) } }
         }
-        NoticeLine(text: model.hotKeyProblem?(lang))
         words(.hintsInRussian)
+    }
+
+    /// The key of the microphone and what it does.
+    private var shortcut: String {
+        (model.settings.shortcuts[.microphone].map { $0.title + ". " } ?? "") + ShortcutAction.microphone.note(lang)
     }
 
     private func words(_ phrase: Phrase) -> some View {

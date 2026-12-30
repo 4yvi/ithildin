@@ -27,7 +27,7 @@ A macOS app that lives in the notch and lights up when something needs you: Clau
 - **Sounds**: 24 short ones in eight sets for ten actions, chosen or switched off in Settings > Sounds. Silent during calls and recordings, as far as Meeting Recorder is on to notice them.
 - Every part can be switched off. English and Russian.
 
-The closed notch shows icons on the left and their values on the right. Click it to open the panel, or let it open on hover in Settings > Notch; Esc or a click elsewhere closes it. Right-click it for Settings and Quit. The menu bar has the flag of the country, with the address and Settings in its menu; it can be switched off in Settings > Country. The Dock shows an icon only while the settings or the texts of a recording are open.
+The closed notch shows icons on the left and their values on the right. Click it to open the panel, or let it open on hover in Settings > Notch; Esc or a click elsewhere closes it. Right-click it for Settings and Quit. Almost everything has a [keyboard shortcut](#keyboard-shortcuts). The menu bar has the flag of the country, with the address and Settings in its menu; it can be switched off in Settings > Country. The Dock shows an icon only while the settings or the texts of a recording are open.
 
 ![Five things at once in the closed notch](docs/screenshots/bar.png)
 
@@ -123,7 +123,7 @@ The first transcript needs about 3 GB of models, which are downloaded once: Whis
 Switch **Hints** on in the panel. It needs [Claude Code](https://code.claude.com) 2.1.248 or later, installed and logged in; there is no API key, and the hints use the limits of your Claude plan.
 
 - **In a call** Ithildin answers every question of substance it hears, whoever is asked, at the right edge of the screen: the point first, up to four details, the source with its date. A recording is not needed. While you record, your own questions are answered too. Without a recording the microphone is off during the call: press the yellow microphone in the panel to ask, and again when you have finished.
-- **Outside a call** the microphone listens by itself: just ask, or say "find", "show me", "remind me". The button in the panel or your keyboard shortcut turns it off and on. While another program uses the microphone, for a dictation or a voice message, Ithildin lets go of it. With Bluetooth headphones it takes the microphone of the Mac, so that the headphones keep their sound. If the lid is shut or the Mac has no microphone, it does not listen until you press the button; then it uses the headphones until you switch hints off. It also hears people beside you and a video from the loudspeakers.
+- **Outside a call** the microphone listens by itself: just ask, or say "find", "show me", "remind me". The button in the panel or ⌃⌥M turns it off and on. While another program uses the microphone, for a dictation or a voice message, Ithildin lets go of it. With Bluetooth headphones it takes the microphone of the Mac, so that the headphones keep their sound. If the lid is shut or the Mac has no microphone, it does not listen until you press the button; then it uses the headphones until you switch hints off. It also hears people beside you and a video from the loudspeakers.
 - You can always type the question.
 - Hints begin with **Work meeting** every time: your notes come first, and only what has nothing to do with your work is answered from general knowledge. **Interview** answers from general knowledge first and holds until you switch hints off. If the notes have no answer, the card says so.
 - A card leaves after a minute. It waits while the pointer is on it, and it can be pinned.
@@ -134,6 +134,33 @@ In Settings > Hints choose a main folder, other folders, or all folders where yo
 Live speech is understood **only in Russian** for now, with GigaAM, which is downloaded when you first need it (254 MB). TinyASR (33 MB, downloaded too) listens beside it and notices the end of a question sooner. Names and abbreviations are sometimes misheard, and an answer may be wrong: check what matters.
 
 > Ithildin asks macOS to leave the cards out when the screen is shared, recorded or photographed, so they are missing in your own screenshots too. Neither macOS nor the other programs guarantee it: do not rely on it, share a single window. The notch itself stays visible. Some companies do not allow such help in interviews or do not want the text of their calls sent to an outside service. Ask first; that is your responsibility.
+
+## Keyboard shortcuts
+
+They work in every program and are changed or removed in Settings > Keyboard Shortcuts. The letters are the first ones of the English words (V as in video call, Q as in quiet), X is the cross that closes, and ⇧ is for what is next to it. ⌃ is Control, ⌥ is Option, ⇧ is Shift.
+
+| Shortcut | What it does |
+| --- | --- |
+| ⌃⌥H | **H**ints on or off |
+| ⌃⌥M | **M**icrophone of the hints: in a call it begins and ends a question, at other times it turns the microphone off and on |
+| ⌃⌥A | **A**sk: opens the panel with the cursor in the field, and switches the hints on |
+| ⌃⌥W | **W**ork meeting or interview |
+| ⌃⌥X | puts away all cards that are not pinned |
+| ⌃⌥P | **P**ins or unpins the latest card |
+| ⌃⌥R, ⌃⌥⇧R | starts or stops the **r**ecording; goes on with it when the notch asks whether to stop |
+| ⌃⌥S, ⌃⌥⇧S | **s**ummary of the last meeting; its transcript |
+| ⌃⌥N | opens or closes the panel of the **n**otch |
+| ⌃⌥, | settings |
+| ⌃⌥Q | **q**uiet: all sounds off or on |
+| ⌃⌥V | joins the **v**ideo call that is on or begins within 15 minutes; of several the one whose beginning is nearest |
+| ⌃⌥[, ⌃⌥] | a day back or forward in the panel |
+| ⌃⌥Y | s**y**ncs the calendars now |
+| ⌃⌥O | **o**pens the session of Claude that waits for an answer, otherwise the one that has finished last |
+| ⌃⌥⇧A, ⌃⌥⇧D | **a**llows or **d**enies the request of Claude, only when its buttons have been on the screen for a second. There is none for *Always* |
+
+More actions, such as switching a part on or off, have no shortcut until you choose one. If a part is off or there is nothing to do, a shortcut does nothing.
+
+The page says when a shortcut is used by another action or by macOS. Of other programs it can only find those that keep a shortcut to themselves: if one shares it, both react, so choose another one. VoiceOver uses ⌃⌥ for its own commands; if you work with it, choose others here or set VoiceOver to Caps Lock.
 
 ## Which speech model to choose
 
