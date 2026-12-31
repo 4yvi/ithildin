@@ -28,8 +28,8 @@ import Testing
 /// The other tests keep the main thread busy, so nothing is on time here.
 @MainActor
 private func until(_ isTrue: () -> Bool) async throws {
-    let end = ContinuousClock.now + .seconds(20)
-    while !isTrue() && .now < end { try await Task.sleep(for: .milliseconds(20)) }
+    // Tries, not seconds: the others may keep the thread for longer than any limit.
+    for _ in 0..<1000 where !isTrue() { try await Task.sleep(for: .milliseconds(20)) }
 }
 
 @MainActor
